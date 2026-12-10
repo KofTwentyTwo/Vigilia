@@ -7,9 +7,10 @@
  * Shared architectural city mesh vertex layout matching `CityVertex` in MetropolisSceneMath.swift (48 bytes).
  * - positionAndBldId: xyz = world-space position, w = building identifier (>= 499.0 for suspended viaducts).
  * - normalAndRole:    xyz = surface normal, w = architectural role index (0 = city tower, 1 = primary host,
- *                     2 = bottleneck peer, 3 = secondary peer, 4 = tertiary peer).
+ *                     2 = bottleneck peer, 3 = secondary peer, 4 = tertiary peer, 5 = offline lattice).
  * - uvAndTowerMeta:   xy = facade UV coordinates, z = total tower height, w = structural part type
- *                     (0 = curtain wall, 1 = pilaster/roof, 2 = antenna/spire, 3 = light cove/dock, 4 = lattice).
+ *                     (0 = curtain wall, 1 = pilaster/roof, 2 = antenna/spire, 3 = light cove/dock,
+ *                      4 = lattice, 5 = anodized steel mechanical louvers).
  */
 typedef struct {
    simd_float4 positionAndBldId;
@@ -67,6 +68,9 @@ typedef struct {
  * - amberAndPadding:      xyz = tertiary peer warm amber accent color, w = unused padding.
  * - crimsonAndPadding:    xyz = bottleneck peer thermal crimson accent color, w = unused padding.
  * - viewportAndDrift:     xy = viewport dimensions in pixels, zw = OLED anti-burn-in pixel drift offset.
+ * - heroLoads0:           x = primary host load, y = bottleneck peer load, z = secondary peer load, w = tertiary peer load.
+ * - heroLoads1:           x = offline lattice load, y = hot primary, z = hot bottleneck, w = hot secondary.
+ * - heroBottleneckB:      x = hot tertiary, y = hot offline lattice, z/w = reserved padding.
  */
 typedef struct {
    simd_float4x4 viewProjection;
@@ -84,6 +88,9 @@ typedef struct {
    simd_float4 amberAndPadding;
    simd_float4 crimsonAndPadding;
    simd_float4 viewportAndDrift;
+   simd_float4 heroLoads0;
+   simd_float4 heroLoads1;
+   simd_float4 heroBottleneckB;
 } MetropolisFrameUniforms;
 
 /**

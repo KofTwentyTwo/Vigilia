@@ -4,7 +4,8 @@ using Vigilia.Core;
 namespace Vigilia.Windows;
 
 /// <summary>
-/// WinForms host window that drives the Direct3D 11 Metropolis renderer across fullscreen, preview, and windowed modes.
+/// WinForms host window that drives the Direct3D 11 Metropolis renderer on a dedicated per-monitor background thread
+/// so multi-monitor fullscreen arrays present in true parallel at native refresh rates without UI-thread VSync stalls.
 /// </summary>
 internal sealed class ScreenSaverForm : Form
 {
@@ -17,9 +18,10 @@ internal sealed class ScreenSaverForm : Form
    private const int WindowedMinWidth = 480;
    private const int WindowedMinHeight = 270;
    private const int EcoFpsThreshold = 35;
-   private const int EcoFrameIntervalMs = 33;
-   private const int StandardFrameIntervalMs = 16;
+   private const double EcoFrameBudgetMs = 1000.0 / 30.0;
+   private const double MinSleepThresholdMs = 1.5;
    private const int MinViewportDimension = 16;
+   private const int RenderThreadJoinTimeoutMs = 1500;
    private const nint NoParentHwnd = 0;
 
    private static readonly Color s_backgroundColor = Color.FromArgb(3, 6, 12);
@@ -32,17 +34,21 @@ internal sealed class ScreenSaverForm : Form
    private readonly Action _requestExit;
    private readonly WakeGuard _wakeGuard = new(graceSeconds: WakeGuardGraceSeconds, thresholdPixels: WakeGuardThresholdPixels);
    private readonly Stopwatch _clock;
-   private readonly System.Windows.Forms.Timer _renderTimer;
    private readonly bool _useSpanViewport;
+   private readonly bool _ecoPacing;
+   private readonly Lock _stateLock = new();
 
    private DisplaySpanViewport _displaySpan;
-   private MetropolisD3D11Renderer? _renderer;
    private CyberdeckPalette _palette;
    private MetropolisCameraMode _cameraMode;
    private bool _redacted;
    private bool _forceBottleneckSpike;
    private bool _forceNightWatch;
+   private int _pendingWidth;
+   private int _pendingHeight;
    private bool _cursorHidden;
+   private volatile bool _stopRenderLoop;
+   private Thread? _renderThread;
 
    /// <summary>
    /// Initializes a new screen saver host window bound to the telemetry client and display span configuration.
@@ -71,6 +77,7 @@ internal sealed class ScreenSaverForm : Form
       _previewParentHwnd = previewParentHwnd;
       _palette = initialPalette;
       _redacted = redacted;
+      _ecoPacing = targetFps <= EcoFpsThreshold;
       _fontFamilyName = fontFamilyName;
       _requestExit = requestExit;
       _cameraMode = initialCameraMode ?? (role == MonitorRole.Secondary ? MetropolisCameraMode.GrandAerial : MetropolisCameraMode.Flythrough);
@@ -78,10 +85,6 @@ internal sealed class ScreenSaverForm : Form
       BackColor = s_backgroundColor;
       SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
       ConfigureWindowChrome(launchMode, bounds);
-
-      int intervalMs = targetFps <= EcoFpsThreshold ? EcoFrameIntervalMs : StandardFrameIntervalMs;
-      _renderTimer = new System.Windows.Forms.Timer { Interval = intervalMs };
-      _renderTimer.Tick += OnRenderTick;
    }
 
    /// <summary>
@@ -98,7 +101,7 @@ internal sealed class ScreenSaverForm : Form
    }
 
    /// <summary>
-   /// Hides the cursor in fullscreen mode, initializes the D3D11 renderer, and starts the frame timer.
+   /// Hides the cursor in fullscreen mode and starts the dedicated background Direct3D 11 render thread.
    /// </summary>
    protected override void OnShown(EventArgs e)
    {
@@ -110,24 +113,26 @@ internal sealed class ScreenSaverForm : Form
          _cursorHidden = true;
       }
 
-      InitializeRenderer();
-      _renderTimer.Start();
+      StartRenderThread();
    }
 
    /// <summary>
-   /// Updates the single-screen viewport span and resizes the Direct3D swap chain to match client bounds.
+   /// Publishes updated client dimensions so the background render thread resizes its swap chain safely.
    /// </summary>
    protected override void OnResize(EventArgs e)
    {
       base.OnResize(e);
       if(ClientSize.Width > 0 && ClientSize.Height > 0)
       {
-         if(!_useSpanViewport)
+         lock(_stateLock)
          {
-            _displaySpan = DisplaySpanViewport.SingleScreen(ClientSize.Width, ClientSize.Height);
+            _pendingWidth = Math.Max(MinViewportDimension, ClientSize.Width);
+            _pendingHeight = Math.Max(MinViewportDimension, ClientSize.Height);
+            if(!_useSpanViewport)
+            {
+               _displaySpan = DisplaySpanViewport.SingleScreen(_pendingWidth, _pendingHeight);
+            }
          }
-
-         _renderer?.Resize(ClientSize.Width, ClientSize.Height);
       }
    }
 
@@ -136,7 +141,7 @@ internal sealed class ScreenSaverForm : Form
    /// </summary>
    protected override void OnPaint(PaintEventArgs e)
    {
-      // Rendering is driven directly by the D3D11 swapchain present loop.
+      // Rendering is driven directly by the background D3D11 swapchain present loop.
    }
 
    /// <summary>
@@ -194,21 +199,23 @@ internal sealed class ScreenSaverForm : Form
    }
 
    /// <summary>
-   /// Stops the render timer, restores the cursor if hidden, and disposes the Direct3D 11 renderer.
+   /// Signals the background render thread to stop, joins it cleanly, and restores the cursor if hidden.
    /// </summary>
    protected override void OnFormClosed(FormClosedEventArgs e)
    {
-      _renderTimer.Stop();
-      _renderTimer.Dispose();
+      _stopRenderLoop = true;
+      if(_renderThread is not null && _renderThread.IsAlive)
+      {
+         _renderThread.Join(RenderThreadJoinTimeoutMs);
+      }
+
+      _renderThread = null;
 
       if(_cursorHidden)
       {
          Cursor.Show();
          _cursorHidden = false;
       }
-
-      _renderer?.Dispose();
-      _renderer = null;
 
       base.OnFormClosed(e);
    }
@@ -260,47 +267,97 @@ internal sealed class ScreenSaverForm : Form
    }
 
    /// <summary>
-   /// Lazily constructs the Direct3D 11 renderer sized to the clamped client area.
+   /// Launches the dedicated background Direct3D 11 render thread bound to this form's native window handle.
    /// </summary>
-   private void InitializeRenderer()
+   private void StartRenderThread()
    {
-      if(_renderer is not null)
+      if(_renderThread is not null)
       {
          return;
       }
 
-      int w = Math.Max(MinViewportDimension, ClientSize.Width);
-      int h = Math.Max(MinViewportDimension, ClientSize.Height);
-      _renderer = new MetropolisD3D11Renderer(Handle, w, h, _fontFamilyName);
+      nint hwnd = Handle;
+      int initialW = Math.Max(MinViewportDimension, ClientSize.Width);
+      int initialH = Math.Max(MinViewportDimension, ClientSize.Height);
+      lock(_stateLock)
+      {
+         _pendingWidth = initialW;
+         _pendingHeight = initialH;
+      }
+
+      _stopRenderLoop = false;
+      _renderThread = new Thread(() => RunRenderLoop(hwnd, initialW, initialH))
+      {
+         IsBackground = true,
+         Priority = ThreadPriority.AboveNormal,
+         Name = $"VigiliaRender-{hwnd}",
+      };
+      _renderThread.Start();
    }
 
    /// <summary>
-   /// Reads the latest telemetry snapshot and submits one frame to the Direct3D 11 renderer.
+   /// Owns the <see cref="MetropolisD3D11Renderer"/> lifecycle on the background thread and presents frames at native VSync or Eco 30 FPS.
    /// </summary>
-   private void OnRenderTick(object? sender, EventArgs e)
+   private void RunRenderLoop(nint hwnd, int initialWidth, int initialHeight)
    {
-      if(_renderer is null || IsDisposed)
-      {
-         return;
-      }
+      using var renderer = new MetropolisD3D11Renderer(hwnd, initialWidth, initialHeight, _fontFamilyName);
+      int currentWidth = initialWidth;
+      int currentHeight = initialHeight;
 
-      (VigiliaSnapshot? snapshot, TelemetryConnectionState connState) = _telemetryClient.ReadCurrent();
-      DisplaySpanViewport span = _useSpanViewport
-         ? _displaySpan
-         : DisplaySpanViewport.SingleScreen(Math.Max(MinViewportDimension, ClientSize.Width), Math.Max(MinViewportDimension, ClientSize.Height));
-      _renderer.Render(
-         (float)_clock.Elapsed.TotalSeconds,
-         snapshot,
-         connState,
-         _palette,
-         _cameraMode,
-         _role,
-         _redacted,
-         _forceBottleneckSpike,
-         _forceNightWatch,
-         showDevHotkeys: _launchMode == LaunchMode.Windowed,
-         isPreview: _launchMode == LaunchMode.Preview,
-         displaySpan: span);
+      while(!_stopRenderLoop)
+      {
+         long frameStartTicks = Stopwatch.GetTimestamp();
+         (RenderStateSnapshot state, int targetW, int targetH) = ReadRenderState();
+         if(targetW != currentWidth || targetH != currentHeight)
+         {
+            renderer.Resize(targetW, targetH);
+            currentWidth = targetW;
+            currentHeight = targetH;
+         }
+
+         (VigiliaSnapshot? snapshot, TelemetryConnectionState connState) = _telemetryClient.ReadCurrent();
+         renderer.Render(
+            (float)_clock.Elapsed.TotalSeconds,
+            snapshot,
+            connState,
+            state.Palette,
+            state.CameraMode,
+            _role,
+            state.Redacted,
+            state.ForceBottleneckSpike,
+            state.ForceNightWatch,
+            showDevHotkeys: _launchMode == LaunchMode.Windowed,
+            isPreview: _launchMode == LaunchMode.Preview,
+            displaySpan: state.DisplaySpan);
+
+         if(_ecoPacing && !_stopRenderLoop)
+         {
+            double elapsedMs = (Stopwatch.GetTimestamp() - frameStartTicks) * 1000.0 / Stopwatch.Frequency;
+            double remainingMs = EcoFrameBudgetMs - elapsedMs;
+            if(remainingMs >= MinSleepThresholdMs)
+            {
+               Thread.Sleep((int)remainingMs);
+            }
+         }
+      }
+   }
+
+   /// <summary>
+   /// Copies the latest UI-configured rendering state and pending client dimensions under a lightweight lock.
+   /// </summary>
+   private (RenderStateSnapshot State, int Width, int Height) ReadRenderState()
+   {
+      lock(_stateLock)
+      {
+         var state = new RenderStateSnapshot(
+            _palette,
+            _cameraMode,
+            _redacted,
+            _forceBottleneckSpike,
+            _forceNightWatch,
+            _displaySpan);
+         return (state, _pendingWidth, _pendingHeight);
+      }
    }
 
    /// <summary>
@@ -308,35 +365,52 @@ internal sealed class ScreenSaverForm : Form
    /// </summary>
    private void HandleWindowedHotkey(Keys key)
    {
-      switch(key)
+      if(key == Keys.Escape)
       {
-         case Keys.D1:
-         case Keys.NumPad1:
-            _cameraMode = MetropolisCameraMode.Flythrough;
-            break;
-         case Keys.D2:
-         case Keys.NumPad2:
-            _cameraMode = MetropolisCameraMode.GrandAerial;
-            break;
-         case Keys.D3:
-         case Keys.NumPad3:
-            _cameraMode = MetropolisCameraMode.CanyonDive;
-            break;
-         case Keys.T:
-            _palette = _palette.Next();
-            break;
-         case Keys.S:
-            _forceBottleneckSpike = !_forceBottleneckSpike;
-            break;
-         case Keys.N:
-            _forceNightWatch = !_forceNightWatch;
-            break;
-         case Keys.R:
-            _redacted = !_redacted;
-            break;
-         case Keys.Escape:
-            _requestExit();
-            break;
+         _requestExit();
+         return;
+      }
+
+      lock(_stateLock)
+      {
+         switch(key)
+         {
+            case Keys.D1:
+            case Keys.NumPad1:
+               _cameraMode = MetropolisCameraMode.Flythrough;
+               break;
+            case Keys.D2:
+            case Keys.NumPad2:
+               _cameraMode = MetropolisCameraMode.GrandAerial;
+               break;
+            case Keys.D3:
+            case Keys.NumPad3:
+               _cameraMode = MetropolisCameraMode.CanyonDive;
+               break;
+            case Keys.T:
+               _palette = _palette.Next();
+               break;
+            case Keys.S:
+               _forceBottleneckSpike = !_forceBottleneckSpike;
+               break;
+            case Keys.N:
+               _forceNightWatch = !_forceNightWatch;
+               break;
+            case Keys.R:
+               _redacted = !_redacted;
+               break;
+         }
       }
    }
+
+   /// <summary>
+   /// Immutable cross-thread handoff payload carrying user interaction state from the WinForms thread to the render thread.
+   /// </summary>
+   private readonly record struct RenderStateSnapshot(
+      CyberdeckPalette Palette,
+      MetropolisCameraMode CameraMode,
+      bool Redacted,
+      bool ForceBottleneckSpike,
+      bool ForceNightWatch,
+      DisplaySpanViewport DisplaySpan);
 }

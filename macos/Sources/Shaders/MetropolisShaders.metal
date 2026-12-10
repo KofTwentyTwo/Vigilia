@@ -4,303 +4,249 @@
 using namespace metal;
 
 // ---------------------------------------------------------------------------
-// SHARED MATHEMATICAL, NOISE, PBR & ARCHITECTURAL CONSTANTS
+// SHARED MATHEMATICAL, HASH, PBR & ARCHITECTURAL CONSTANTS
 // ---------------------------------------------------------------------------
 constant float kPi = 3.14159265359f;
 constant float kTwoPi = 6.28318530718f;
+constant float kHalfScale = 0.5f;
+constant float kDoubleScale = 2.0f;
 constant float kInvSqrt2 = 0.70710678f;
+constant float kSafeLenSqEpsilon = 1e-10f;
 constant float kEpsilon = 1e-5f;
 constant float kSmallEpsilon = 1e-4f;
-constant float kSafeNdotVMin = 0.002f;
-constant float kHermiteCubicCoeff = 3.0f;
+constant float kMinNdotV = 0.001f;
+constant float kDirectMinNdotV = 0.002f;
+constant float kSmoothstepCubicA = 3.0f;
+constant float kSmoothstepCubicB = 2.0f;
 constant float kUvClampMin = 0.002f;
 constant float kUvClampMax = 0.998f;
-constant float kBottleneckMax = 1.35f;
 constant float kHdrSceneMax = 2.2f;
 constant float kSrgbGamma = 2.2f;
 constant float3 kRec709Luminance = float3(0.2126f, 0.7152f, 0.0722f);
-constant float3 kDielectricF0 = float3(0.04f);
+constant float3 kDielectricF0 = float3(0.04f, 0.04f, 0.04f);
+constant float3 kGlassDielectricF0 = float3(0.06f, 0.068f, 0.078f);
 
-// Shared world-space landmark coordinates for local light spill, fog glow, and wet plaza pools
-constant float3 kPrimaryHostLightPos = float3(0.0f, 26.0f, 0.0f);
-constant float2 kBottleneckPeerPosXZ = float2(-72.0f, -18.0f);
-constant float3 kBottleneckPeerLightPos = float3(-72.0f, 30.0f, -18.0f);
-constant float2 kSecondaryPeerPosXZ = float2(70.0f, -14.0f);
-constant float3 kSecondaryPeerLightPos = float3(70.0f, 22.0f, -14.0f);
+// Integer avalanche hash & continuous float hash constants (zero moire/banding)
+constant uint kHashXorSeed = 61u;
+constant uint kHashShift16 = 16u;
+constant uint kHashMul9 = 9u;
+constant uint kHashShift4 = 4u;
+constant uint kHashMulPrime = 0x27d4eb2du;
+constant uint kHashShift15 = 15u;
+constant int kHashCoordBias = 65536;
+constant uint kHashPrimeA = 374761393u;
+constant uint kHashPrimeB = 668265263u;
+constant uint kHashPrimeC = 2246822519u;
+constant uint kHashPrimeSalt = 3266489917u;
+constant uint kHashMantissaMask = 0x00FFFFFFu;
+constant float kHashInvScale = 1.0f / 16777216.0f;
 
-// Architectural role thresholds matching CityVertexData.normalAndRole.w
-constant float kRoleHeroMin = 0.5f;
-constant float kRolePrimaryMax = 1.5f;
-constant float kRoleBottleneckMin = 1.5f;
-constant float kRoleBottleneckMax = 2.5f;
-constant float kRoleSecondaryMin = 2.5f;
-constant float kRoleSecondaryMax = 3.5f;
-constant float kRoleTertiaryMin = 3.5f;
-constant float kRoleTertiaryMax = 4.5f;
+constant float2 kSkyHashScale = float2(123.34f, 456.21f);
+constant float kSkyHashOffset = 45.32f;
+constant float2 kFloorHashScale = float2(234.34f, 435.345f);
+constant float kFloorHashOffset = 34.23f;
+constant float2 kFxHashScale = float2(127.1f, 311.7f);
+constant float kFxHashOffset = 34.5f;
+constant float kFloatHashScale = 0.1031f;
+constant float kFloatHashBias2D = 33.33f;
 
-// Building part-type thresholds matching CityVertexData.uvAndTowerMeta.w
-constant float kPartCurtainMax = 0.5f;
-constant float kPartPilasterMin = 0.5f;
-constant float kPartPilasterMax = 1.5f;
-constant float kPartAntennaMin = 1.5f;
-constant float kPartAntennaMax = 2.5f;
-constant float kPartCoveMin = 2.5f;
-constant float kPartCoveMax = 3.5f;
-constant float kPartLatticeMin = 3.5f;
-
-// Shared thermal bottleneck activation curve parameters
-constant float kHeatSmoothMin = 0.12f;
-constant float kHeatSmoothMax = 0.75f;
-constant float kHeatSpikeWeight = 0.85f;
-
-// Hash and fractal Brownian motion (FBM) procedural noise constants
-constant float2 kHash21Scale = float2(123.34f, 456.21f);
-constant float kHash21Offset = 45.32f;
-constant float kHash12Scale = 0.1031f;
-constant float kHash12Offset = 33.33f;
-constant float kHash13Scale = 0.1031f;
-constant float kHash13Offset = 31.32f;
 constant float kFbmRotCos = 0.80f;
 constant float kFbmRotSin = 0.60f;
 constant int kFbmSkyOctaves = 5;
 constant float kFbmSkyLacunarity = 2.04f;
 constant int kFbm4Octaves = 4;
 constant float kFbm4Lacunarity = 2.05f;
-constant int kFbm3Octaves = 3;
-constant float kFbm3Lacunarity = 2.03f;
 
-// Cook-Torrance GGX PBR constants
-constant float kSchlickDirectKScale = 0.125f;
-constant float kDirectMinRoughness = 0.16f;
+// Architectural hero role thresholds matching CityVertexData.normalAndRole.w
+constant float kRoleBackgroundThreshold = 0.5f;
+constant float kRolePrimaryHost = 1.5f;
+constant float kRoleBottleneckPeer = 2.5f;
+constant float kRoleSecondaryPeer = 3.5f;
+constant float kRoleTertiaryPeer = 4.5f;
+constant float kHotActiveThreshold = 0.5f;
+constant float kStandbyLoadThreshold = 0.005f;
+
+// Building part-type thresholds matching CityVertexData.uvAndTowerMeta.w
+constant float kViaductBldIdMin = 499.0f;
+constant float kWallNormalYMax = 0.55f;
+constant float kRefUpNormalYLimit = 0.92f;
+constant float kPartPilasterMin = 0.5f;
+constant float kPartMastMin = 1.5f;
+constant float kPartMastMax = 2.5f;
+constant float kPartCoveMin = 2.5f;
+constant float kPartCoveMax = 3.5f;
+constant float kPartLatticeMin = 3.5f;
+constant float kPartLouverMin = 4.5f;
+
+// Cook-Torrance GGX PBR & Analytical Night-City Environment Map constants
+constant float kSmithKDivisor = 8.0f;
+constant float kDirectRoughnessFloor = 0.16f;
 constant float kDirectSpecDenomFactor = 4.0f;
-constant float kDirectSpecClamp = 1.6f;
+constant float kDirectSpecMaxClamp = 1.6f;
 
-// Analytical night-city IBL environment map constants
-constant float kEnvSharpRoughScale = 1.15f;
-constant float kEnvHorizExpRough = 2.2f;
-constant float kEnvHorizExpSharp = 4.4f;
-constant float kEnvHorizGain = 1.45f;
-constant float kEnvCenterAzScale = 2.1f;
-constant float kEnvWestAzOffset = 0.56f;
-constant float kEnvWestAzScale = 3.1f;
-constant float kEnvEastAzOffset = 0.52f;
-constant float kEnvEastAzScale = 3.2f;
-constant float kEnvCloudMinY = -0.04f;
-constant float kEnvCloudProjBias = 0.24f;
-constant float kEnvCloudUvScale = 1.35f;
-constant float2 kEnvCloudDriftRate = float2(0.008f, -0.004f);
-constant float kEnvCloudFbmFreq = 1.25f;
-constant float kEnvCloudMaskLo = 0.30f;
-constant float kEnvCloudMaskHi = 0.80f;
-constant float kEnvCloudElevLo = -0.02f;
-constant float kEnvCloudElevHi = 0.20f;
-constant float kEnvCloudElevFade = 0.60f;
-constant float kEnvCloudHorizGain = 1.55f;
-constant float kEnvCloudPrimaryGain = 0.075f;
-constant float kEnvCloudCrimsonGain = 0.11f;
-constant float kEnvCloudSecondaryGain = 0.048f;
-constant float kEnvCloudMixRough = 0.32f;
-constant float kEnvCloudMixSharp = 0.88f;
-constant float kEnvSkylineYOffset = 0.02f;
-constant float kEnvSkylineWidthRough = 5.5f;
-constant float kEnvSkylineWidthSharp = 16.0f;
-constant float kEnvSkylineRippleBase = 0.55f;
-constant float kEnvSkylineRippleAmp = 0.45f;
-constant float2 kEnvSkylineNoiseFreq = float2(14.0f, 12.0f);
-constant float kEnvCityHorizGain = 1.10f;
-constant float3 kEnvCityWarmBokeh = float3(0.45f, 0.36f, 0.24f);
-constant float kEnvCityWarmBokehGain = 0.14f;
-constant float kEnvCityPrimaryGlowGain = 0.14f;
-constant float kEnvCityPrimaryBaseGain = 0.045f;
-constant float kEnvCityCrimsonGain = 0.24f;
-constant float kEnvCitySecondaryGain = 0.085f;
-constant float kEnvSkylineMixRough = 0.45f;
-constant float kEnvSkylineMixSharp = 1.15f;
-constant float kEnvLowerHemiMaxY = 0.05f;
-constant float kEnvHwyBandAOffset = 0.13f;
-constant float kEnvHwyBandAWidthRough = 7.0f;
-constant float kEnvHwyBandAWidthSharp = 22.0f;
-constant float kEnvHwyBandBOffset = 0.24f;
-constant float kEnvHwyBandBWidthRough = 6.0f;
-constant float kEnvHwyBandBWidthSharp = 18.0f;
-constant float kEnvHwyStreakAzFreq = 16.0f;
-constant float kEnvHwyStreakTimeSpeed = 0.4f;
-constant float kEnvHwyBrightMix = 0.35f;
-constant float kEnvHwyBandABase = 0.22f;
-constant float kEnvHwyBandAStreak = 0.18f;
-constant float kEnvHwyBandBGain = 0.14f;
-constant float kEnvHwyCrimsonGain = 0.26f;
-constant float kEnvDarkGroundFloorGain = 2.2f;
-constant float kEnvDarkGroundZenithMix = 0.35f;
-constant float kEnvGroundBlendLo = 0.02f;
-constant float kEnvGroundBlendHi = 0.32f;
-constant float3 kEnvMoonDirRaw = float3(0.32f, 0.68f, 0.66f);
-constant float kEnvMoonExpRough = 6.0f;
-constant float kEnvMoonExpSharp = 64.0f;
-constant float kEnvMoonHorizGain = 2.4f;
-constant float3 kEnvMoonCoolTint = float3(0.14f, 0.19f, 0.26f);
-constant float kEnvMoonMixRough = 0.20f;
-constant float kEnvMoonMixSharp = 0.65f;
-constant float kEnvNightDimFactor = 0.26f;
+constant float kEnvHorizonExp = 4.5f;
+constant float kEnvSkyZenithBoost = 1.12f;
+constant float kEnvSkyHorizonBoost = 1.80f;
+constant float kEnvSkyGradExp = 2.8f;
+constant float kEnvCloudMinElev = 0.08f;
+constant float kEnvCloudElevBias = 0.30f;
+constant float kEnvCloudUvScale = 0.2875f;
+constant float2 kEnvCloudDrift = float2(0.001f, -0.0005f);
+constant float kEnvCloudLayer1Weight = 0.68f;
+constant float kEnvCloudLayer2Weight = 0.34f;
+constant float kEnvCloudMaskMin = 0.34f;
+constant float kEnvCloudMaskMax = 0.84f;
+constant float kEnvCloudHorizonFade = 0.22f;
+constant float kEnvCloudZenithFade = 0.68f;
+constant float kEnvCloudHorizonScale = 1.60f;
+constant float3 kEnvCloudBaseTint = float3(0.042f, 0.058f, 0.088f);
+constant float kEnvCloudPrimaryTint = 0.022f;
+constant float kEnvCloudRoughAtten = 0.65f;
+constant float kEnvBottleneckAzOffset = 0.55f;
+constant float kEnvSecondaryAzOffset = 0.52f;
+constant float kEnvUrbanAzScale = 2.6f;
+constant float3 kEnvUrbanBaseColor = float3(0.075f, 0.088f, 0.115f);
+constant float kEnvUrbanHorizonBoost = 1.05f;
+constant float kEnvUrbanBottleneckWeight = 0.065f;
+constant float kEnvUrbanPrimaryWeight = 0.040f;
+constant float kEnvUrbanSecondaryWeight = 0.032f;
+constant float kEnvUrbanBandElevCenter = 0.025f;
+constant float kEnvUrbanBandElevDecay = 8.5f;
+constant float3 kKeyMoonDir = float3(0.32f, 0.72f, 0.62f);
+constant float kEnvMoonSpecSharp = 28.0f;
+constant float kEnvMoonSpecRough = 3.5f;
+constant float3 kEnvMoonSpecColor = float3(0.20f, 0.28f, 0.42f);
+constant float kEnvGroundMaskHigh = 0.02f;
+constant float kEnvGroundMaskLow = -0.16f;
+constant float kEnvGroundZenithScale = 0.42f;
+constant float3 kEnvGroundGlowColor = float3(0.045f, 0.055f, 0.075f);
+constant float kEnvGroundGlowDecay = 3.5f;
+constant float kEnvSmoothZenithScale = 0.65f;
+constant float3 kEnvSmoothZenithTint = float3(0.010f, 0.014f, 0.022f);
+constant float kEnvSmoothHorizonScale = 1.25f;
+constant float3 kEnvSmoothHorizonTint = float3(0.024f, 0.028f, 0.038f);
+constant float kEnvSmoothHorizWeight = 0.65f;
+constant float kEnvSmoothUpWeight = 0.35f;
+constant float kEnvRoughBlendScale = 1.15f;
+constant float kEnvDiffuseOnlyRoughness = 0.74f;
+constant float kStructuralNoiseTexScale = 0.055f;
+constant float kDirectLightMinAtten = 0.02f;
+constant float kMirrorAmbientScale = 0.35f;
+constant float kMirrorInteriorScale = 0.82f;
+constant float kMirrorRoomGridX = 2.5f;
+constant float kMirrorRoomGridY = 1.65f;
+constant float kMirrorFogDensity = 0.0042f;
 
-// PCB micro-trace etched pattern constants
-constant float kPcbOrthoProb = 0.38f;
-constant float kPcbDiagPosProb = 0.69f;
-constant float kPcbEdgeMin = 0.012f;
-constant float kPcbEdgeAaScale = 0.75f;
-constant float kPcbLineOuter = 0.028f;
-constant float kPcbLineInner = 0.008f;
-constant float kPcbPadOuter = 0.068f;
-constant float kPcbPadInner = 0.036f;
-constant float kPcbPadThreshold = 0.80f;
-
-// 3D raycasted interior room mapping constants
-constant float kRoomMinRayZ = 0.06f;
-constant float kRoomFloorHashScale = 1.37f;
-constant float kRoomSuiteCellScale = 0.30f;
-constant float kRoomSuiteHashScale = 3.17f;
-constant float kRoomRndHashScale = 0.73f;
-constant float2 kRoomRnd2Offset = float2(17.3f, 9.1f);
-constant float kRoomRnd2HashScale = 1.19f;
-constant float kRoomDepthMin = 0.72f;
-constant float kRoomDepthRange = 0.58f;
-constant float kRoomDepthDecay = 0.78f;
-constant float kRoomDetailFadeLo = 0.10f;
-constant float kRoomDetailFadeHi = 0.38f;
-constant float kRoomBlindDetailLo = 0.015f;
-constant float kRoomBlindDetailHi = 0.085f;
-constant float kRoomEdgeAaScale = 1.15f;
-constant float kRoomEdgeAaMin = 0.015f;
-constant float kRoomEdgeAaMax = 0.30f;
-constant float kRoomHeroLitThreshold = 0.54f;
-constant float kRoomCityLitThreshold = 0.62f;
-constant float kRoomFloorLitProb = 0.40f;
-constant float kRoomSuiteLitProb = 0.42f;
-constant float kRoomSuiteThresholdBias = 0.14f;
-constant float kRoomStrayLitProb = 0.84f;
-constant float kRoomStrayFloorProb = 0.25f;
-constant float3 kRoomWarmTungsten = float3(1.00f, 0.76f, 0.46f);
-constant float3 kRoomNeutralLed = float3(0.95f, 0.89f, 0.79f);
-constant float3 kRoomCoolArchLed = float3(0.76f, 0.87f, 0.99f);
-constant float kRoomServerCoolMix = 0.34f;
-constant float kRoomPaletteTungstenMax = 0.34f;
-constant float kRoomPaletteNeutralMax = 0.68f;
-constant float kRoomPaletteCoolMax = 0.88f;
-constant float kRoomIntensityMin = 0.45f;
-constant float kRoomIntensityMax = 1.05f;
-constant float kPrimaryLobbyHeightDecay = 0.085f;
-constant float kPrimaryLobbyLitLo = 0.18f;
-constant float kPrimaryLobbyLitHi = 0.62f;
-constant float kPrimaryTintBrightMix = 0.28f;
-constant float kPrimaryTintBaseMix = 0.44f;
-constant float kPrimaryTintLobbyMix = 0.32f;
-constant float kPrimaryIntensityBase = 0.92f;
-constant float kPrimaryIntensityLobby = 0.48f;
-constant float kBottleneckCoreWidth = 2.6f;
-constant float kBottleneckThrobAmp = 0.14f;
-constant float kBottleneckThrobFreq = 3.4f;
-constant float kBottleneckThrobHeightFreq = 0.16f;
-constant float kBottleneckThrobSpike = 0.35f;
-constant float3 kBottleneckEmberOrange = float3(1.0f, 0.30f, 0.06f);
-constant float kBottleneckCoreMixScale = 0.55f;
-constant float kBottleneckRndMixScale = 0.25f;
-constant float kBottleneckTintBaseMix = 0.42f;
-constant float kBottleneckTintCoreMix = 0.52f;
-constant float kBottleneckStandbyLitScale = 0.82f;
-constant float kBottleneckCoreLitLo = 0.28f;
-constant float kBottleneckCoreLitHi = 0.42f;
-constant float kBottleneckCoreFloorBase = 0.55f;
-constant float kBottleneckCoreFloorAmp = 0.45f;
-constant float kBottleneckStandbyIntensity = 0.76f;
-constant float kBottleneckHotIntensityBase = 0.95f;
-constant float kBottleneckHotIntensityCore = 0.85f;
-constant float kLobbyHeightDecay = 0.10f;
-constant float kSecondaryTintMix = 0.28f;
-constant float kSecondaryLobbyBaseMix = 0.32f;
-constant float kSecondaryLobbyZoneMix = 0.25f;
-constant float kSecondaryIntensityBase = 0.86f;
-constant float kSecondaryIntensityLobby = 0.32f;
-constant float kTertiaryTintMix = 0.30f;
-constant float kTertiaryLobbyBaseMix = 0.38f;
-constant float kTertiaryLobbyZoneMix = 0.22f;
-constant float kTertiaryIntensityBase = 0.88f;
-constant float kTertiaryIntensityLobby = 0.30f;
-constant float kCityLobbyHeightDecay = 0.26f;
-constant float kCityLobbySeed = 4.7f;
-constant float kCityLobbyProb = 0.35f;
-constant float kCityLobbyLitScale = 0.72f;
-constant float kCityLobbyTintMix = 0.65f;
-constant float3 kRoomWallAlbedoCool = float3(0.14f, 0.15f, 0.17f);
-constant float3 kRoomWallAlbedoWarm = float3(0.22f, 0.20f, 0.18f);
-constant float3 kRoomUnlitAmbientBase = float3(0.014f, 0.018f, 0.024f);
-constant float kRoomUnlitDepthBase = 0.45f;
-constant float kRoomUnlitDepthAmp = 0.55f;
-constant float kRoomCeilingTroughZFreq = 2.2f;
-constant float kRoomTroughXLoOuter = 0.16f;
-constant float kRoomTroughXLoInner = 0.28f;
-constant float kRoomTroughXHiOuter = 0.84f;
-constant float kRoomTroughXHiInner = 0.72f;
-constant float kRoomTroughZLoOuter = 0.12f;
-constant float kRoomTroughZLoInner = 0.24f;
-constant float kRoomTroughZHiOuter = 0.88f;
-constant float kRoomTroughZHiInner = 0.76f;
-constant float kRoomCeilingFixtureFar = 0.32f;
-constant float kRoomCeilingBaseGain = 0.24f;
-constant float kRoomCeilingFixtureGain = 1.45f;
-constant float kRoomCeilingUnlitScale = 0.8f;
-constant float kRoomDeskXLoOuter = 0.24f;
-constant float kRoomDeskXLoInner = 0.32f;
-constant float kRoomDeskXHiOuter = 0.78f;
-constant float kRoomDeskXHiInner = 0.70f;
-constant float kRoomDeskZLoOuter = 0.20f;
-constant float kRoomDeskZLoInner = 0.28f;
-constant float kRoomDeskZHiOuter = 0.70f;
-constant float kRoomDeskZHiInner = 0.62f;
-constant float kRoomFloorBounceBase = 0.34f;
-constant float kRoomFloorDeskShadow = 0.14f;
-constant float kRoomFloorUnlitScale = 0.55f;
-constant float kRoomFloorBounceGain = 1.75f;
-constant float kRoomSideGradMin = 0.24f;
-constant float kRoomSideGradMax = 0.88f;
-constant float kRoomSideGradPow = 0.75f;
-constant float kRoomSideSeamStrength = 0.16f;
-constant float kRoomSideSeamLo = 0.90f;
-constant float kRoomSideSeamHi = 0.99f;
-constant float kRoomSideSeamFreq = 2.4f;
-constant float kRoomSideUnlitScale = 0.75f;
-constant float kRoomSideBounceGain = 1.95f;
-constant float kRoomBackGradMin = 0.28f;
-constant float kRoomBackGradMax = 0.92f;
-constant float kRoomBackGradPow = 0.80f;
-constant float kRoomBackRackCols = 3.0f;
-constant float kRoomBackRackHashScale = 0.31f;
-constant float kRoomBackRackColLoOuter = 0.06f;
-constant float kRoomBackRackColLoInner = 0.16f;
-constant float kRoomBackRackColHiOuter = 0.94f;
-constant float kRoomBackRackColHiInner = 0.84f;
-constant float kRoomBackRackHeightOuter = 0.82f;
-constant float kRoomBackRackHeightInner = 0.70f;
-constant float kRoomBackRackProb = 0.42f;
-constant float kRoomBackRackDarken = 0.42f;
-constant float kRoomBackBounceGain = 2.05f;
-constant float kRoomAvgUnlitScale = 0.75f;
-constant float kRoomAvgLitGain = 1.18f;
-constant float kRoomBlindDropMin = 0.64f;
-constant float kRoomBlindDropMax = 1.06f;
-constant float2 kRoomBlindHashOffset = float2(3.7f, 11.2f);
-constant float kRoomBlindEdgeScale = 1.25f;
-constant float kRoomBlindEdgeMin = 0.012f;
-constant float kRoomBlindEdgeMax = 0.18f;
-constant float kRoomBlindAlphaEpsilon = 0.001f;
-constant float kRoomBlindSlatBase = 0.84f;
-constant float kRoomBlindSlatAmp = 0.16f;
-constant float kRoomBlindSlatFreq = 34.0f;
-constant float3 kRoomBlindUnlitCol = float3(0.020f, 0.024f, 0.030f);
-constant float kRoomBlindLitScale = 0.22f;
-constant float kRoomBlindThroughScale = 0.18f;
-constant float kRoomBlindBlendWeight = 0.86f;
-constant float kRoomTopShadowStart = 0.86f;
-constant float kRoomTopShadowDarken = 0.64f;
+// 3D Interior Room Raycasting, Occupancy, Server Cabinets & Color-Temperature Constants
+constant uint kSaltRoomSeed = 1u;
+constant uint kSaltFloorSeed = 2u;
+constant uint kSaltSuiteSeed = 3u;
+constant uint kSaltRoomDepth = 4u;
+constant uint kSaltRoomTemp = 5u;
+constant uint kSaltBlindSeed = 6u;
+constant uint kSaltRoomBrightness = 7u;
+constant uint kSaltArchetype = 11u;
+constant uint kSaltBayWidth = 13u;
+constant int kSuiteCellStride = 3;
+constant float kLobbyMaxHeight = 3.4f;
+constant float kOccDefault = 0.64f;
+constant float kOccLobby = 0.20f;
+constant float kOccStandbyHero = 0.85f;
+constant float kOccHeroBase = 0.58f;
+constant float kOccHeroLoadWeight = 0.16f;
+constant float kOccHeroHotWeight = 0.14f;
+constant float kOccBgFloorActiveThresh = 0.34f;
+constant float kOccBgSuiteClusterThresh = 0.36f;
+constant float kOccBgActive = 0.46f;
+constant float kOccBgQuiet = 0.87f;
+constant float kRoomDepthBase = 1.45f;
+constant float kRoomDepthVar = 0.65f;
+constant float kRoomRayXScale = 0.72f;
+constant float kRoomRayZMax = -0.08f;
+constant float3 kRoomWarmAlabaster = float3(1.00f, 0.88f, 0.71f);
+constant float3 kRoomWarmTungsten = float3(0.98f, 0.76f, 0.52f);
+constant float3 kRoomCoolSlateBlue = float3(0.72f, 0.83f, 0.94f);
+constant float3 kRoomHeroCoreBlue = float3(0.64f, 0.80f, 0.96f);
+constant float3 kRoomSecondaryMint = float3(0.76f, 0.90f, 0.88f);
+constant float3 kRoomBottleneckOrange = float3(1.00f, 0.62f, 0.36f);
+constant float3 kRoomBottleneckRedBias = float3(0.25f, 0.12f, 0.08f);
+constant float kRoomTempTungstenMin = 0.36f;
+constant float kRoomTempCoolMin = 0.62f;
+constant float kLobbyWarmBlend = 0.55f;
+constant float kPrimaryHostBlueBlend = 0.50f;
+constant float kPrimaryHostHotWarmMix = 0.45f;
+constant float kPrimaryHostHotBlend = 0.45f;
+constant float kBottleneckHeatCenter = 0.52f;
+constant float kBottleneckHeatWidth = 2.5f;
+constant float kBottleneckHeatBase = 0.45f;
+constant float kBottleneckHeatBandWeight = 0.35f;
+constant float kBottleneckHeatHotWeight = 0.25f;
+constant float kBottleneckCrimsonScale = 0.95f;
+constant float kBottleneckCrimsonMix = 0.32f;
+constant float kSecondaryPeerMintBlend = 0.42f;
+constant float kTertiaryPeerWarmBlend = 0.45f;
+constant float kStandbyRoomDim = 0.48f;
+constant float kRoomCornerAoX = 0.28f;
+constant float kRoomCornerAoY = 0.22f;
+constant float kRoomDepthAttenRate = 1.15f;
+constant float kCeilPanelXOuter = 0.86f;
+constant float kCeilPanelXInner = 0.32f;
+constant float kCeilPanelDepthFar = 0.95f;
+constant float kCeilPanelDepthNear = 0.15f;
+constant float3 kCeilBaseColor = float3(0.14f, 0.15f, 0.18f);
+constant float kCeilWashBase = 0.62f;
+constant float kCeilPanelBoost = 1.35f;
+constant float kFloorPoolExp = 1.5f;
+constant float kFloorPoolDepthFade = 0.55f;
+constant float kFloorWashBase = 0.14f;
+constant float kFloorPoolBoost = 0.24f;
+constant float kWallDownwashLow = 0.30f;
+constant float kWallDownwashHigh = 0.98f;
+constant float kWallDownwashYMin = -0.95f;
+constant float kWallDownwashYMax = 0.88f;
+constant float kBackWallColStrength = 0.14f;
+constant float kBackWallColStart = 0.86f;
+constant float kBackWallColEnd = 0.96f;
+constant float3 kBackWallTint = float3(0.52f, 0.50f, 0.48f);
+constant float kSideWallDownwashLow = 0.28f;
+constant float kSideWallDownwashHigh = 0.92f;
+constant float3 kSideWallTint = float3(0.42f, 0.41f, 0.43f);
+constant float kDetailFadeCutoff = 0.02f;
+constant float kMidPartitionDepthFrac = 0.48f;
+constant float kRackFreqX = 1.5f;
+constant float kRackEdgeLow = 0.14f;
+constant float kRackEdgeHigh = 0.26f;
+constant float kRackTopLow = 0.76f;
+constant float kRackTopHigh = 0.64f;
+constant float kRackStatusBarY = 0.42f;
+constant float kRackStatusBarSharpness = 14.0f;
+constant float3 kRackCabinetBase = float3(0.035f, 0.042f, 0.054f);
+constant float kRackStatusBarGain = 0.45f;
+constant float kRackSilhouetteOpacity = 0.68f;
+constant float kDeskTopY = -0.28f;
+constant float kDeskBotY = -0.44f;
+constant float kDeskEdgeOuter = 0.84f;
+constant float kDeskEdgeInner = 0.66f;
+constant float kPillarStartX = 0.66f;
+constant float kPillarEndX = 0.80f;
+constant float kPillarSeedThresh = 0.50f;
+constant float kOfficeSilhouetteDarken = 0.58f;
+constant float kBlindSeedThresh = 0.62f;
+constant float kBlindDropBase = 0.28f;
+constant float kBlindDropHashMul = 5.7f;
+constant float kBlindDropVar = 0.36f;
+constant float kBlindDefaultDrop = 0.06f;
+constant float kBlindFeather = 0.05f;
+constant float kBlindShadeAtten = 0.42f;
+constant float3 kDarkInteriorBase = float3(0.014f, 0.020f, 0.030f);
+constant float kRoomBrightnessBase = 0.78f;
+constant float kRoomBrightnessVar = 0.42f;
+constant float kLobbyBrightnessBoost = 1.24f;
+constant float kBottleneckPulseAmp = 0.08f;
+constant float kBottleneckPulseSpeed = 2.6f;
+constant float kBottleneckPulseHeightFreq = 0.10f;
+constant float kBottleneckPulseSpikeBoost = 0.18f;
+constant float kAvgLitLuminanceScale = 0.46f;
 
 // ACES Filmic tonemapping polynomial coefficients (Narkowicz fit)
 constant float kAcesCoeffA = 2.51f;
@@ -310,186 +256,55 @@ constant float kAcesCoeffD = 0.59f;
 constant float kAcesCoeffE = 0.14f;
 
 // ---------------------------------------------------------------------------
-// SHARED NOISE, PBR MICROFACET BRDF & ANALYTICAL NIGHT ENVIRONMENT HELPERS
+// SHARED HASH, NOISE, PBR MICROFACET BRDF & ANALYTICAL NIGHT ENVIRONMENT
 // ---------------------------------------------------------------------------
 
 /**
- * Computes a deterministic pseudo-random scalar in [0, 1) from a 2D coordinate.
- * - p: 2D lattice coordinate.
- * - Returns: pseudo-random float in [0, 1).
+ * Applies a 32-bit unsigned integer avalanche mix for artifact-free procedural room and building seeds.
+ * - x: unsigned 32-bit seed integer.
+ * - Returns: well-mixed unsigned 32-bit hash value.
  */
-inline float hash21(float2 p) {
-   p = fract(p * kHash21Scale);
-   p += dot(p, p + kHash21Offset);
-   return fract(p.x * p.y);
+inline uint hashUint(uint x) {
+   x = (x ^ kHashXorSeed) ^ (x >> kHashShift16);
+   x *= kHashMul9;
+   x = x ^ (x >> kHashShift4);
+   x *= kHashMulPrime;
+   x = x ^ (x >> kHashShift15);
+   return x;
 }
 
 /**
- * Computes a low-correlation pseudo-random scalar in [0, 1) from a 2D input using Dave Hoskins' hash.
- * - p: 2D seed coordinate.
- * - Returns: pseudo-random float in [0, 1).
+ * Produces a deterministic [0, 1) float hash from signed room indices, building ID, and feature salt.
+ * - a, b: signed integer cell coordinates.
+ * - c:    unsigned building identifier.
+ * - salt: independent feature channel salt.
+ * - Returns: uniform pseudo-random float in [0, 1).
  */
-inline float hash12(float2 p) {
-   float3 p3 = fract(float3(p.x, p.y, p.x) * kHash12Scale);
-   p3 += dot(p3, p3.yzx + kHash12Offset);
-   return fract((p3.x + p3.y) * p3.z);
-}
-
-/**
- * Computes a low-correlation pseudo-random scalar in [0, 1) from a 3D input.
- * - p3: 3D seed coordinate.
- * - Returns: pseudo-random float in [0, 1).
- */
-inline float hash13(float3 p3) {
-   p3 = fract(p3 * kHash13Scale);
-   p3 += dot(p3, p3.zyx + kHash13Offset);
-   return fract((p3.x + p3.y) * p3.z);
-}
-
-/**
- * Evaluates smooth C1-continuous 2D value noise using cubic Hermite interpolation.
- * - p: continuous 2D sampling coordinate.
- * - Returns: interpolated noise sample in [0, 1].
- */
-inline float valueNoise(float2 p) {
-   float2 i = floor(p);
-   float2 f = fract(p);
-   f = f * f * (kHermiteCubicCoeff - 2.0f * f);
-   return mix(
-      mix(hash21(i), hash21(i + float2(1.0f, 0.0f)), f.x),
-      mix(hash21(i + float2(0.0f, 1.0f)), hash21(i + float2(1.0f, 1.0f)), f.x),
-      f.y
+inline float hashInt(int a, int b, uint c, uint salt) {
+   uint h = hashUint(
+      uint(a + kHashCoordBias) * kHashPrimeA
+      ^ hashUint(uint(b + kHashCoordBias) * kHashPrimeB)
+      ^ hashUint(c * kHashPrimeC + salt * kHashPrimeSalt)
    );
+   return float(h & kHashMantissaMask) * kHashInvScale;
 }
 
 /**
- * Evaluates 5-octave rotated fractal Brownian motion tailored for high-altitude sky clouds.
- * - p: 2D cloud-plane UV coordinate.
- * - Returns: accumulated FBM cloud density in approximately [0, 1].
- */
-inline float fbmSky(float2 p) {
-   float v = 0.0f;
-   float a = 0.5f;
-   float2x2 rot = float2x2(kFbmRotCos, -kFbmRotSin, kFbmRotSin, kFbmRotCos);
-   for (int i = 0; i < kFbmSkyOctaves; i++) {
-      v += a * valueNoise(p);
-      p = rot * p * kFbmSkyLacunarity;
-      a *= 0.5f;
-   }
-   return v;
-}
-
-/**
- * Evaluates 4-octave axis-aligned fractal Brownian motion for swirling vortex and mist turbulence.
- * - p: 2D sampling coordinate.
- * - Returns: accumulated FBM sample in approximately [0, 1].
- */
-inline float fbm4(float2 p) {
-   float v = 0.0f;
-   float a = 0.5f;
-   for (int i = 0; i < kFbm4Octaves; i++) {
-      v += a * valueNoise(p);
-      p *= kFbm4Lacunarity;
-      a *= 0.5f;
-   }
-   return v;
-}
-
-/**
- * Evaluates 3-octave rotated fractal Brownian motion for environment reflections and puddle masks.
- * - p: 2D sampling coordinate.
- * - Returns: accumulated FBM sample in approximately [0, 1].
- */
-inline float fbm3(float2 p) {
-   float v = 0.0f;
-   float a = 0.5f;
-   float2x2 rot = float2x2(kFbmRotCos, -kFbmRotSin, kFbmRotSin, kFbmRotCos);
-   for (int i = 0; i < kFbm3Octaves; i++) {
-      v += a * valueNoise(p);
-      p = rot * p * kFbm3Lacunarity;
-      a *= 0.5f;
-   }
-   return v;
-}
-
-/**
- * Safely normalizes a 3D vector, returning a caller-provided fallback if its length is near zero.
+ * Safely normalizes a 3D vector while guarding against zero-length NaN propagation.
  * - v:        input 3D vector to normalize.
- * - fallback: unit fallback vector used when length(v) <= kEpsilon.
- * - Returns:  normalized vector or fallback.
+ * - fallback: unit fallback vector returned when length squared <= kSafeLenSqEpsilon.
+ * - Returns:  unit-length direction vector.
  */
 inline float3 safeNormalize(float3 v, float3 fallback) {
-   float len = length(v);
-   return len > kEpsilon ? (v / len) : fallback;
+   float lenSq = dot(v, v);
+   return lenSq > kSafeLenSqEpsilon ? (v * rsqrt(lenSq)) : fallback;
 }
 
 /**
- * Evaluates the Trowbridge-Reitz GGX microfacet normal distribution function (NDF).
- * - NdotH:     clamped cosine between surface normal and half-vector.
- * - roughness: perceptual surface roughness in (0, 1].
- * - Returns:   microfacet normal distribution value D.
- */
-inline float distributionGGX(float NdotH, float roughness) {
-   float a = roughness * roughness;
-   float a2 = a * a;
-   float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
-   return a2 / max(kPi * denom * denom, kEpsilon);
-}
-
-/**
- * Evaluates the single-direction Schlick-GGX geometric shadowing/masking term for direct lighting.
- * - NdotX:     clamped cosine between surface normal and view or light vector.
- * - roughness: perceptual surface roughness in (0, 1].
- * - Returns:   geometry attenuation factor G1 in [0, 1].
- */
-inline float geometrySchlickGGX(float NdotX, float roughness) {
-   float r = roughness + 1.0f;
-   float k = (r * r) * kSchlickDirectKScale;
-   return NdotX / max(NdotX * (1.0f - k) + k, kEpsilon);
-}
-
-/**
- * Evaluates the separable Smith geometry term combining view masking and light shadowing.
- * - NdotV:     clamped cosine between surface normal and view vector.
- * - NdotL:     clamped cosine between surface normal and light vector.
- * - roughness: perceptual surface roughness in (0, 1].
- * - Returns:   combined geometry visibility term G in [0, 1].
- */
-inline float geometrySmith(float NdotV, float NdotL, float roughness) {
-   return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
-}
-
-/**
- * Evaluates Schlick's Fresnel reflectance approximation for direct microfacet lighting.
- * - cosTheta: cosine of the angle between half-vector and view vector.
- * - F0:       surface reflectance at normal incidence.
- * - Returns:  Fresnel reflectance RGB factor.
- */
-inline float3 fresnelSchlick(float cosTheta, float3 F0) {
-   float t = clamp(1.0f - cosTheta, 0.0f, 1.0f);
-   float t2 = t * t;
-   return F0 + (1.0f - F0) * (t2 * t2 * t);
-}
-
-/**
- * Evaluates roughness-attenuated Schlick Fresnel reflectance for split-sum IBL reflections.
- * - cosTheta:  cosine of the angle between surface normal and view vector.
- * - F0:        surface reflectance at normal incidence.
- * - roughness: perceptual surface roughness in [0, 1].
- * - Returns:   roughness-damped Fresnel reflectance RGB factor.
- */
-inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
-   float t = clamp(1.0f - cosTheta, 0.0f, 1.0f);
-   float t2 = t * t;
-   float3 maxSpec = max(float3(1.0f - roughness), F0);
-   return F0 + (maxSpec - F0) * (t2 * t2 * t);
-}
-
-/**
- * Guards HDR radiance values against NaN/Inf propagation and clamps to a safe upper bound.
- * - c:      input linear HDR RGB color.
- * - maxVal: maximum allowed channel radiance.
- * - Returns: finite clamped HDR RGB color in [0, maxVal].
+ * Clamps a linear HDR RGB color into [0, maxVal] and replaces NaN/Inf samples with black.
+ * - c:      linear HDR RGB radiance.
+ * - maxVal: upper radiance ceiling.
+ * - Returns: finite clamped linear HDR RGB color.
  */
 inline float3 sanitizeHdr(float3 c, float maxVal) {
    if (any(isnan(c)) || any(isinf(c))) {
@@ -499,18 +314,213 @@ inline float3 sanitizeHdr(float3 c, float maxVal) {
 }
 
 /**
- * Computes direct Cook-Torrance GGX specular plus energy-conserving Lambertian diffuse lighting.
- * - N:         unit surface shading normal.
- * - V:         unit view direction toward camera.
- * - L:         unit direction toward light source.
- * - radiance:  incoming light radiance RGB.
- * - albedo:    surface base color RGB.
- * - metallic:  metallicity factor in [0, 1].
+ * Computes a lightweight 2D-to-1D float hash for continuous value noise in architectural shaders.
+ * - p: 2D grid coordinates.
+ * - Returns: pseudo-random scalar in [0, 1).
+ */
+inline float hash12(float2 p) {
+   float3 p3 = fract(float3(p.x, p.y, p.x) * kFloatHashScale);
+   p3 += dot(p3, p3.yzx + kFloatHashBias2D);
+   return fract((p3.x + p3.y) * p3.z);
+}
+
+/**
+ * Evaluates smooth cubic-Hermite 2D value noise using hash12 for clouds and architectural surface variation.
+ * - p: continuous 2D coordinates.
+ * - Returns: smoothly interpolated noise value in [0, 1].
+ */
+inline float noise2D(float2 p) {
+   float2 i = floor(p);
+   float2 f = fract(p);
+   f = f * f * (kSmoothstepCubicA - kSmoothstepCubicB * f);
+   return mix(
+      mix(hash12(i), hash12(i + float2(1.0f, 0.0f)), f.x),
+      mix(hash12(i + float2(0.0f, 1.0f)), hash12(i + float2(1.0f, 1.0f)), f.x),
+      f.y
+   );
+}
+
+/**
+ * Computes a parameterized 2D-to-1D pseudo-random hash matching Windows HLSL sky, floor, and FX noise seeds.
+ * - p:      2D integer lattice coordinate.
+ * - scale:  hash dot-product scale pair.
+ * - offset: hash dot-product bias scalar.
+ * - Returns: pseudo-random scalar in [0, 1).
+ */
+inline float hash21Parameterized(float2 p, float2 scale, float offset) {
+   p = fract(p * scale);
+   p += dot(p, p + offset);
+   return fract(p.x * p.y);
+}
+
+/**
+ * Evaluates smooth 2D value noise using a caller-supplied parameterized lattice hash.
+ * - p:      continuous 2D sampling coordinate.
+ * - scale:  hash scale vector.
+ * - offset: hash dot-product bias.
+ * - Returns: interpolated noise sample in [0, 1].
+ */
+inline float valueNoiseParameterized(float2 p, float2 scale, float offset) {
+   float2 i = floor(p);
+   float2 f = fract(p);
+   f = f * f * (kSmoothstepCubicA - kSmoothstepCubicB * f);
+   return mix(
+      mix(hash21Parameterized(i, scale, offset), hash21Parameterized(i + float2(1.0f, 0.0f), scale, offset), f.x),
+      mix(hash21Parameterized(i + float2(0.0f, 1.0f), scale, offset), hash21Parameterized(i + float2(1.0f, 1.0f), scale, offset), f.x),
+      f.y
+   );
+}
+
+/**
+ * Evaluates 5-octave rotated fractal Brownian motion tailored for high-altitude nocturnal clouds.
+ * - p: 2D cloud-plane UV coordinate.
+ * - Returns: accumulated FBM cloud density.
+ */
+inline float fbmSky(float2 p) {
+   float v = 0.0f;
+   float a = kHalfScale;
+   float2x2 rot = float2x2(kFbmRotCos, -kFbmRotSin, kFbmRotSin, kFbmRotCos);
+   for (int i = 0; i < kFbmSkyOctaves; i++) {
+      v += a * valueNoiseParameterized(p, kSkyHashScale, kSkyHashOffset);
+      p = rot * p * kFbmSkyLacunarity;
+      a *= kHalfScale;
+   }
+   return v;
+}
+
+/**
+ * Evaluates 4-octave fractal Brownian motion for holographic shockwave arcs and mist plumes.
+ * - p: 2D sampling coordinate.
+ * - Returns: accumulated FBM sample.
+ */
+inline float fbm4Fx(float2 p) {
+   float v = 0.0f;
+   float a = kHalfScale;
+   for (int i = 0; i < kFbm4Octaves; i++) {
+      v += a * valueNoiseParameterized(p, kFxHashScale, kFxHashOffset);
+      p *= kFbm4Lacunarity;
+      a *= kHalfScale;
+   }
+   return v;
+}
+
+/**
+ * Resolves the live normalized compute load factor for a hero tower's encoded architectural role band.
+ * - role: hero role identifier (1..5).
+ * - u:    per-frame world uniforms containing heroLoads0 and heroLoads1.
+ * - Returns: normalized compute load in [0, 1].
+ */
+inline float getHeroLoad(float role, constant MetropolisFrameUniforms &u) {
+   if (role < kRolePrimaryHost) {
+      return u.heroLoads0.x;
+   }
+   if (role < kRoleBottleneckPeer) {
+      return u.heroLoads0.y;
+   }
+   if (role < kRoleSecondaryPeer) {
+      return u.heroLoads0.z;
+   }
+   if (role < kRoleTertiaryPeer) {
+      return u.heroLoads0.w;
+   }
+   return u.heroLoads1.x;
+}
+
+/**
+ * Resolves the temporally smoothed thermal bottleneck intensity for a hero tower's architectural role band.
+ * - role: hero role identifier (1..5).
+ * - u:    per-frame world uniforms containing heroLoads1 and heroBottleneckB.
+ * - Returns: normalized thermal envelope intensity in [0, 1].
+ */
+inline float getHeroBottleneck(float role, constant MetropolisFrameUniforms &u) {
+   if (role < kRolePrimaryHost) {
+      return u.heroLoads1.y;
+   }
+   if (role < kRoleBottleneckPeer) {
+      return u.heroLoads1.z;
+   }
+   if (role < kRoleSecondaryPeer) {
+      return u.heroLoads1.w;
+   }
+   if (role < kRoleTertiaryPeer) {
+      return u.heroBottleneckB.x;
+   }
+   return u.heroBottleneckB.y;
+}
+
+/**
+ * Evaluates the Trowbridge-Reitz GGX microfacet normal distribution function (NDF).
+ * - NdotH:     clamped cosine between normal and half-vector.
+ * - roughness: perceptual surface roughness in (0, 1].
+ * - Returns:   microfacet distribution density D.
+ */
+inline float distributionGGX(float NdotH, float roughness) {
+   float a = roughness * roughness;
+   float a2 = a * a;
+   float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
+   return a2 / max(kPi * denom * denom, kEpsilon);
+}
+
+/**
+ * Evaluates the single-direction Schlick-GGX geometric masking term.
+ * - NdotX:     clamped cosine between surface normal and view or light vector.
+ * - roughness: perceptual surface roughness in (0, 1].
+ * - Returns:   geometric attenuation factor in [0, 1].
+ */
+inline float geometrySchlickGGX(float NdotX, float roughness) {
+   float r = roughness + 1.0f;
+   float k = (r * r) / kSmithKDivisor;
+   return NdotX / max(NdotX * (1.0f - k) + k, kEpsilon);
+}
+
+/**
+ * Evaluates Smith's separable shadowing-masking geometry term combining view and light directions.
+ * - NdotV:     view cosine.
+ * - NdotL:     light cosine.
+ * - roughness: perceptual surface roughness in (0, 1].
+ * - Returns:   combined geometry visibility term G in [0, 1].
+ */
+inline float geometrySmith(float NdotV, float NdotL, float roughness) {
+   return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+/**
+ * Approximates Fresnel reflectance using Schlick's quintic curve.
+ * - cosTheta: cosine of the angle between half-vector and view vector.
+ * - F0:       surface reflectance at normal incidence.
+ * - Returns:  RGB Fresnel reflectance factor.
+ */
+inline float3 fresnelSchlick(float cosTheta, float3 F0) {
+   float t = clamp(1.0f - cosTheta, 0.0f, 1.0f);
+   float t2 = t * t;
+   return F0 + (1.0f - F0) * (t2 * t2 * t);
+}
+
+/**
+ * Approximates roughness-attenuated Fresnel reflectance for indirect environment lighting.
+ * - cosTheta:  view cosine.
+ * - F0:        normal-incidence reflectance.
+ * - roughness: perceptual surface roughness in [0, 1].
+ * - Returns:   RGB environment Fresnel reflectance factor.
+ */
+inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
+   float t = clamp(1.0f - cosTheta, 0.0f, 1.0f);
+   float t2 = t * t;
+   float3 maxF = max(float3(1.0f - roughness), F0);
+   return F0 + (maxF - F0) * (t2 * t2 * t);
+}
+
+/**
+ * Computes Cook-Torrance direct PBR specular + Lambertian diffuse outgoing radiance with firefly clamping.
+ * - N, V, L:   unit surface normal, view vector, and light direction.
+ * - radiance:  incident light radiance RGB.
+ * - albedo:    base surface albedo RGB.
+ * - metallic:  metallic factor in [0, 1].
  * - roughness: perceptual roughness in [0, 1].
  * - F0:        normal-incidence Fresnel reflectance.
- * - Returns:   reflected direct outgoing radiance RGB.
+ * - Returns:   direct outgoing linear RGB radiance.
  */
-inline float3 cookTorranceDirect(
+inline float3 evalPbrDirect(
    float3 N,
    float3 V,
    float3 L,
@@ -524,349 +534,320 @@ inline float3 cookTorranceDirect(
    if (NdotL <= kSmallEpsilon) {
       return float3(0.0f);
    }
-   float NdotV = max(dot(N, V), kSafeNdotVMin);
+
    float3 H = safeNormalize(V + L, N);
+   float NdotV = max(dot(N, V), kDirectMinNdotV);
    float NdotH = max(dot(N, H), 0.0f);
    float HdotV = max(dot(H, V), 0.0f);
 
-   float effRough = max(roughness, kDirectMinRoughness);
+   float effRough = max(roughness, kDirectRoughnessFloor);
    float D = distributionGGX(NdotH, effRough);
    float G = geometrySmith(NdotV, NdotL, effRough);
    float3 F = fresnelSchlick(HdotV, F0);
 
-   float3 specular = min((D * G * F) / max(kDirectSpecDenomFactor * NdotV * NdotL, kSmallEpsilon), float3(kDirectSpecClamp));
+   float3 spec = min((D * G * F) / max(kDirectSpecDenomFactor * NdotV * NdotL, kSmallEpsilon), float3(kDirectSpecMaxClamp));
    float3 kD = (1.0f - F) * (1.0f - metallic);
-   float3 diffuse = kD * albedo / kPi;
-   return (diffuse + specular) * radiance * NdotL;
+   return (kD * albedo / kPi + spec) * radiance * NdotL;
 }
 
 /**
- * Evaluates the analytical night-city IBL environment map for glass facades, titanium trim, and wet plaza.
- * Synthesizes storm clouds, skyline bokeh, reflected optical expressways, and moonlight rim highlights.
- * - R:         unit reflection direction vector.
- * - roughness: perceptual surface roughness controlling reflection sharpness.
- * - u:         per-frame scene uniforms.
- * - Returns:   incoming IBL environment radiance RGB.
+ * Evaluates the low-frequency hemispherical diffuse nocturnal environment irradiance without cloud or specular evaluation.
+ * - dir: unit surface normal or reflection direction.
+ * - u:   per-frame world uniforms supplying palette colors.
+ * - Returns: smooth linear RGB environment irradiance.
  */
-inline float3 sampleNightEnv(float3 R, float roughness, constant MetropolisFrameUniforms &u) {
-   float time = u.cameraPosAndTime.w;
-   float night = u.flags.z;
-   float bottleneck = clamp(u.flags.w, 0.0f, kBottleneckMax);
-   float sharp = clamp(1.0f - roughness * kEnvSharpRoughScale, 0.0f, 1.0f);
-
-   float elev = clamp(R.y, 0.0f, 1.0f);
-   float horiz = pow(max(1.0f - abs(R.y), 0.0f), mix(kEnvHorizExpRough, kEnvHorizExpSharp, sharp));
-   float3 skyCol = mix(u.skyZenithAndPadding.xyz, u.skyHorizonAndPadding.xyz * kEnvHorizGain, horiz);
-
-   float az = atan2(R.x, -R.z);
-   float centerGlow = exp(-pow(az * kEnvCenterAzScale, 2.0f));
-   float westGlow = exp(-pow((az + kEnvWestAzOffset) * kEnvWestAzScale, 2.0f)) * bottleneck;
-   float eastGlow = exp(-pow((az - kEnvEastAzOffset) * kEnvEastAzScale, 2.0f));
-
-   // Storm cloud deck reflection in upper hemisphere
-   if (R.y > kEnvCloudMinY) {
-      float2 cloudUv = R.xz / (max(R.y, 0.0f) + kEnvCloudProjBias) * kEnvCloudUvScale + time * kEnvCloudDriftRate;
-      float c = fbm3(cloudUv * kEnvCloudFbmFreq);
-      float cloudMask = smoothstep(kEnvCloudMaskLo, kEnvCloudMaskHi, c)
-         * smoothstep(kEnvCloudElevLo, kEnvCloudElevHi, R.y)
-         * (1.0f - elev * kEnvCloudElevFade);
-      float3 cloudLight = u.skyHorizonAndPadding.xyz * kEnvCloudHorizGain
-         + u.primaryAndPadding.xyz * (kEnvCloudPrimaryGain * centerGlow)
-         + u.crimsonAndPadding.xyz * (kEnvCloudCrimsonGain * westGlow)
-         + u.secondaryAndPadding.xyz * (kEnvCloudSecondaryGain * eastGlow);
-      skyCol += cloudLight * cloudMask * mix(kEnvCloudMixRough, kEnvCloudMixSharp, sharp);
-   }
-
-   // Horizon city skyline bokeh band
-   float skylineBand = exp(-pow((R.y + kEnvSkylineYOffset) * mix(kEnvSkylineWidthRough, kEnvSkylineWidthSharp, sharp), 2.0f));
-   float skylineRipple = kEnvSkylineRippleBase + kEnvSkylineRippleAmp * valueNoise(float2(az, R.y) * kEnvSkylineNoiseFreq);
-   float3 cityGlow = u.skyHorizonAndPadding.xyz * kEnvCityHorizGain
-      + kEnvCityWarmBokeh * kEnvCityWarmBokehGain * skylineRipple
-      + u.primaryAndPadding.xyz * (kEnvCityPrimaryGlowGain * centerGlow + kEnvCityPrimaryBaseGain)
-      + u.crimsonAndPadding.xyz * (kEnvCityCrimsonGain * westGlow)
-      + u.secondaryAndPadding.xyz * (kEnvCitySecondaryGain * eastGlow);
-   skyCol += cityGlow * skylineBand * mix(kEnvSkylineMixRough, kEnvSkylineMixSharp, sharp);
-
-   // Lower hemisphere reflected elevated fiber expressways and distant street glow
-   if (R.y < kEnvLowerHemiMaxY) {
-      float below = clamp(-R.y, 0.0f, 1.0f);
-      float hwyBandA = exp(-pow((R.y + kEnvHwyBandAOffset) * mix(kEnvHwyBandAWidthRough, kEnvHwyBandAWidthSharp, sharp), 2.0f));
-      float hwyBandB = exp(-pow((R.y + kEnvHwyBandBOffset) * mix(kEnvHwyBandBWidthRough, kEnvHwyBandBWidthSharp, sharp), 2.0f));
-      float streak = 0.5f + 0.5f * sin(az * kEnvHwyStreakAzFreq + time * kEnvHwyStreakTimeSpeed);
-      float3 hwyRefl = mix(u.primaryAndPadding.xyz, u.brightAndPadding.xyz, kEnvHwyBrightMix) * hwyBandA
-            * (kEnvHwyBandABase + kEnvHwyBandAStreak * streak)
-         + mix(u.amberAndPadding.xyz, u.secondaryAndPadding.xyz, 0.5f) * hwyBandB * kEnvHwyBandBGain
-         + u.crimsonAndPadding.xyz * westGlow * hwyBandA * kEnvHwyCrimsonGain;
-      float3 darkGround = mix(u.floorBaseAndPadding.xyz * kEnvDarkGroundFloorGain, u.skyZenithAndPadding.xyz, kEnvDarkGroundZenithMix);
-      skyCol = mix(skyCol, darkGround, smoothstep(kEnvGroundBlendLo, kEnvGroundBlendHi, below)) + hwyRefl * sharp;
-   }
-
-   // Subtle cool moonlight upper-sky rim highlight
-   float3 moonDir = normalize(kEnvMoonDirRaw);
-   float moonGlint = pow(max(dot(R, moonDir), 0.0f), mix(kEnvMoonExpRough, kEnvMoonExpSharp, sharp));
-   skyCol += (u.skyHorizonAndPadding.xyz * kEnvMoonHorizGain + kEnvMoonCoolTint)
-      * moonGlint * mix(kEnvMoonMixRough, kEnvMoonMixSharp, sharp);
-
-   return skyCol * (1.0f - night * kEnvNightDimFactor);
+inline float3 sampleNightEnvDiffuse(float3 dir, constant MetropolisFrameUniforms &u) {
+   float elev = dir.y;
+   float upMask = clamp(elev, 0.0f, 1.0f);
+   float horiz = pow(max(1.0f - abs(elev), kEpsilon), kEnvHorizonExp);
+   return mix(
+      u.skyZenithAndPadding.xyz * kEnvSmoothZenithScale + kEnvSmoothZenithTint,
+      u.skyHorizonAndPadding.xyz * kEnvSmoothHorizonScale + kEnvSmoothHorizonTint,
+      horiz * kEnvSmoothHorizWeight + upMask * kEnvSmoothUpWeight
+   );
 }
 
 /**
- * Generates an antialiased procedural architectural PCB micro-trace mask etched into the wet obsidian plaza.
- * - p:       scaled 2D world-space floor coordinate.
- * - aaWidth: screen-space filter width derived from fwidth(p) to prevent distant aliasing.
- * - Returns: etched trace/via-pad mask intensity in [0, 1].
+ * Evaluates a pre-baked-noise roughness-prefiltered nocturnal overcast sky and wet-ground environment reflection.
+ * - R:         reflection or surface normal direction.
+ * - roughness: perceptual surface roughness in [0, 1].
+ * - time:      elapsed animation seconds for subtle cloud drift.
+ * - u:         per-frame world uniforms supplying palette colors.
+ * - noiseTex:  pre-baked 256x256 tileable FBM noise texture.
+ * - wrapSamp:  bilinear repeat sampler for noise lookups.
+ * - Returns:   prefiltered linear RGB environment radiance.
  */
-inline float pcbMicroTrace(float2 p, float aaWidth) {
-   float2 cell = floor(p);
-   float2 f = fract(p) - 0.5f;
-   float r = hash21(cell);
-   float d = 1.0f;
-   if (r < kPcbOrthoProb) {
-      d = min(abs(f.x), abs(f.y));
-   } else if (r < kPcbDiagPosProb) {
-      d = abs(f.x + f.y) * kInvSqrt2;
-   } else {
-      d = abs(f.x - f.y) * kInvSqrt2;
-   }
-   float edge = max(kPcbEdgeMin, aaWidth * kPcbEdgeAaScale);
-   float line = smoothstep(kPcbLineOuter + edge, kPcbLineInner, d);
-   float pad = smoothstep(kPcbPadOuter + edge, kPcbPadInner, length(f)) * step(kPcbPadThreshold, r);
-   return max(line, pad);
-}
-
-/**
- * Evaluates 3D parallax raycasted interior rooms behind every smoked curtain-wall glass pane.
- * Strictly fwidth-antialiased with zero per-pixel hash noise so distant facades never flicker.
- * - f:          normalized pane-local UV in [0, 1].
- * - cell:       integer window bay and floor indices.
- * - paneFw:     screen-space window grid derivative (fwidth) for band-limiting.
- * - bldId:      unique building identifier.
- * - role:       architectural role index (city tower, primary host, bottleneck/secondary/tertiary peer).
- * - hNorm:      normalized vertical height along the tower in [0, 1].
- * - wy:         absolute world-space elevation above the plaza.
- * - V:          unit view vector toward camera.
- * - N, T, B:    orthonormal facade surface normal, tangent, and bitangent.
- * - time:       elapsed animation time in seconds.
- * - spike:      telemetry spike amplitude.
- * - bottleneck: clamped bottleneck peer load factor.
- * - u:          per-frame scene uniforms.
- * - Returns:    interior emitted/bounced radiance RGB visible through the glass pane.
- */
-inline float3 evalInteriorRoom(
-   float2 f,
-   float2 cell,
-   float2 paneFw,
-   float bldId,
-   float role,
-   float hNorm,
-   float wy,
-   float3 V,
-   float3 N,
-   float3 T,
-   float3 B,
+inline float3 sampleNightEnv(
+   float3 R,
+   float roughness,
    float time,
-   float spike,
-   float bottleneck,
-   constant MetropolisFrameUniforms &u
+   constant MetropolisFrameUniforms &u,
+   texture2d<float> noiseTex,
+   sampler wrapSamp
 ) {
-   // Transform view ray going INTO the room into tangent-space room coordinates
-   float3 rdWorld = -V;
-   float3 rd = float3(
-      dot(rdWorld, T),
-      dot(rdWorld, B),
-      max(dot(rdWorld, -N), kRoomMinRayZ)
+   float3 smoothEnv = sampleNightEnvDiffuse(R, u);
+   if (roughness >= kEnvDiffuseOnlyRoughness) {
+      return smoothEnv;
+   }
+
+   float elev = R.y;
+   float upMask = clamp(elev, 0.0f, 1.0f);
+   float3 skyCol = mix(
+      u.skyZenithAndPadding.xyz * kEnvSkyZenithBoost,
+      u.skyHorizonAndPadding.xyz * kEnvSkyHorizonBoost,
+      pow(max(1.0f - upMask, kEpsilon), kEnvSkyGradExp)
    );
 
-   // Coherent floor + suite + per-room occupancy (~25-35% lit overall with realistic clustering)
-   float floorRnd = hash12(float2(cell.y, bldId * kRoomFloorHashScale));
-   float suiteRnd = hash12(float2(floor(cell.x * kRoomSuiteCellScale), cell.y + bldId * kRoomSuiteHashScale));
-   float roomRnd = hash13(float3(cell, bldId * kRoomRndHashScale));
-   float roomRnd2 = hash13(float3(cell + kRoomRnd2Offset, bldId * kRoomRnd2HashScale));
+   float2 cloudUv = R.xz / (max(elev, kEnvCloudMinElev) + kEnvCloudElevBias) * kEnvCloudUvScale + time * kEnvCloudDrift;
+   float2 cloudSample = noiseTex.sample(wrapSamp, cloudUv).rg;
+   float cloudVal = smoothstep(kEnvCloudMaskMin, kEnvCloudMaskMax, cloudSample.r * kEnvCloudLayer1Weight + cloudSample.g * kEnvCloudLayer2Weight)
+      * smoothstep(0.0f, kEnvCloudHorizonFade, elev)
+      * (1.0f - upMask * kEnvCloudZenithFade);
+   float3 cloudLit = u.skyHorizonAndPadding.xyz * kEnvCloudHorizonScale + kEnvCloudBaseTint + u.primaryAndPadding.xyz * kEnvCloudPrimaryTint;
+   skyCol += cloudLit * cloudVal * (1.0f - roughness * kEnvCloudRoughAtten);
 
-   float roomDepth = kRoomDepthMin + kRoomDepthRange * roomRnd2;
+   float az = atan2(R.x, -R.z);
+   float bottleneckGlow = exp(-pow((az + kEnvBottleneckAzOffset) * kEnvUrbanAzScale, 2.0f));
+   float secondaryGlow = exp(-pow((az - kEnvSecondaryAzOffset) * kEnvUrbanAzScale, 2.0f));
+   float3 urbanBand = (
+      kEnvUrbanBaseColor
+      + u.skyHorizonAndPadding.xyz * kEnvUrbanHorizonBoost
+      + u.crimsonAndPadding.xyz * (kEnvUrbanBottleneckWeight * bottleneckGlow)
+      + u.primaryAndPadding.xyz * kEnvUrbanPrimaryWeight
+      + u.secondaryAndPadding.xyz * (kEnvUrbanSecondaryWeight * secondaryGlow)
+   ) * exp(-abs(elev - kEnvUrbanBandElevCenter) * kEnvUrbanBandElevDecay);
+   skyCol += urbanBand;
 
-   // Analytical 5-plane ray-box intersection inside unit cell x,y in [0,1], z in [0, roomDepth]
-   float safeRx = abs(rd.x) < kSmallEpsilon ? (rd.x >= 0.0f ? kSmallEpsilon : -kSmallEpsilon) : rd.x;
-   float safeRy = abs(rd.y) < kSmallEpsilon ? (rd.y >= 0.0f ? kSmallEpsilon : -kSmallEpsilon) : rd.y;
+   float3 moonDir = normalize(kKeyMoonDir);
+   float moonSpec = pow(max(dot(R, moonDir), kEpsilon), mix(kEnvMoonSpecSharp, kEnvMoonSpecRough, roughness));
+   skyCol += kEnvMoonSpecColor * moonSpec * (1.0f - roughness * kEnvCloudRoughAtten);
 
-   float tX = (rd.x > 0.0f ? (1.0f - f.x) : -f.x) / safeRx;
-   float tY = (rd.y > 0.0f ? (1.0f - f.y) : -f.y) / safeRy;
-   float tZ = roomDepth / rd.z;
+   float groundMask = smoothstep(kEnvGroundMaskHigh, kEnvGroundMaskLow, elev);
+   float3 groundRefl = u.skyZenithAndPadding.xyz * kEnvGroundZenithScale + kEnvGroundGlowColor * exp(elev * kEnvGroundGlowDecay);
 
-   float tHit = max(0.0f, min(min(tX, tY), tZ));
-   float3 hitPos = clamp(float3(f.x, f.y, 0.0f) + rd * tHit, float3(0.0f, 0.0f, 0.0f), float3(1.0f, 1.0f, roomDepth));
-   float depthAtten = exp(-hitPos.z * kRoomDepthDecay);
-
-   // Band-limiting factors derived from screen-space window derivatives
-   float maxPaneFw = max(paneFw.x, paneFw.y);
-   float roomDetail = 1.0f - smoothstep(kRoomDetailFadeLo, kRoomDetailFadeHi, maxPaneFw);
-   float blindDetail = 1.0f - smoothstep(kRoomBlindDetailLo, kRoomBlindDetailHi, paneFw.y);
-   float edgeAA = clamp(maxPaneFw * kRoomEdgeAaScale, kRoomEdgeAaMin, kRoomEdgeAaMax);
-
-   // Realistic ~26-34% lit occupancy with floor & suite clustering
-   float baseLitThreshold = (role > kRoleHeroMin && role < kRoleTertiaryMax) ? kRoomHeroLitThreshold : kRoomCityLitThreshold;
-   float suiteLit = step(kRoomFloorLitProb, floorRnd)
-      * step(kRoomSuiteLitProb, suiteRnd)
-      * step(baseLitThreshold - kRoomSuiteThresholdBias * suiteRnd, roomRnd);
-   float strayOffice = step(kRoomStrayLitProb, roomRnd) * step(kRoomStrayFloorProb, floorRnd);
-   float isLit = clamp(max(suiteLit, strayOffice), 0.0f, 1.0f);
-
-   // Natural architectural night-office palette (warm tungsten + neutral white + cool architectural LED)
-   float3 serverCool = mix(kRoomCoolArchLed, u.primaryAndPadding.xyz, kRoomServerCoolMix);
-
-   float3 lightCol = kRoomWarmTungsten;
-   if (roomRnd2 < kRoomPaletteTungstenMax) {
-      lightCol = kRoomWarmTungsten;
-   } else if (roomRnd2 < kRoomPaletteNeutralMax) {
-      lightCol = kRoomNeutralLed;
-   } else if (roomRnd2 < kRoomPaletteCoolMax) {
-      lightCol = kRoomCoolArchLed;
-   } else {
-      lightCol = serverCool;
-   }
-
-   float roomIntensity = mix(kRoomIntensityMin, kRoomIntensityMax, roomRnd);
-
-   // Hero architectural lighting accents by peer role (photorealistic interior mood, never flat neon blocks)
-   if (role > kRoleHeroMin && role < kRolePrimaryMax) {
-      // Primary Host flagship: grand illuminated lower glass atrium + modern cool/warm executive floors
-      float lobbyZone = exp(-wy * kPrimaryLobbyHeightDecay);
-      isLit = max(isLit, smoothstep(kPrimaryLobbyLitLo, kPrimaryLobbyLitHi, lobbyZone));
-      lightCol = mix(
-         lightCol,
-         mix(kRoomCoolArchLed, u.brightAndPadding.xyz, kPrimaryTintBrightMix),
-         kPrimaryTintBaseMix + kPrimaryTintLobbyMix * lobbyZone
-      );
-      roomIntensity *= (kPrimaryIntensityBase + kPrimaryIntensityLobby * lobbyZone);
-   } else if (role > kRoleBottleneckMin && role < kRoleBottleneckMax) {
-      // Bottleneck Peer: radiates molten thermal core ONLY when actively loaded/bottlenecked;
-      // in calm standby (bottleneck ~ 0), stays a dark-glass architectural skyscraper.
-      float activeHeat = smoothstep(kHeatSmoothMin, kHeatSmoothMax, bottleneck + spike * kHeatSpikeWeight);
-      float coreBand = exp(-pow((hNorm - 0.5f) * kBottleneckCoreWidth, 2.0f));
-      float throb = 1.0f + kBottleneckThrobAmp * sin(time * kBottleneckThrobFreq - wy * kBottleneckThrobHeightFreq)
-         + spike * kBottleneckThrobSpike;
-      float3 thermalCol = mix(
-         u.crimsonAndPadding.xyz,
-         kBottleneckEmberOrange,
-         clamp(coreBand * kBottleneckCoreMixScale + roomRnd2 * kBottleneckRndMixScale, 0.0f, 1.0f)
-      );
-      lightCol = mix(lightCol, thermalCol, activeHeat * (kBottleneckTintBaseMix + kBottleneckTintCoreMix * coreBand));
-      isLit = mix(
-         isLit * kBottleneckStandbyLitScale,
-         max(isLit, smoothstep(kBottleneckCoreLitLo, kBottleneckCoreLitHi, coreBand * (kBottleneckCoreFloorBase + kBottleneckCoreFloorAmp * floorRnd))),
-         activeHeat
-      );
-      roomIntensity *= mix(kBottleneckStandbyIntensity, (kBottleneckHotIntensityBase + kBottleneckHotIntensityCore * coreBand) * throb, activeHeat);
-   } else if (role > kRoleSecondaryMin && role < kRoleSecondaryMax) {
-      // Secondary Peer: calm architectural emerald-slate technical suites
-      float lobbyZone = exp(-wy * kLobbyHeightDecay);
-      lightCol = mix(
-         lightCol,
-         mix(kRoomCoolArchLed, u.secondaryAndPadding.xyz, kSecondaryTintMix),
-         kSecondaryLobbyBaseMix + kSecondaryLobbyZoneMix * lobbyZone
-      );
-      roomIntensity *= (kSecondaryIntensityBase + kSecondaryIntensityLobby * lobbyZone);
-   } else if (role > kRoleTertiaryMin && role < kRoleTertiaryMax) {
-      // Tertiary Peer: warm executive tungsten + architectural amber gateway atrium
-      float lobbyZone = exp(-wy * kLobbyHeightDecay);
-      lightCol = mix(
-         lightCol,
-         mix(kRoomWarmTungsten, u.amberAndPadding.xyz, kTertiaryTintMix),
-         kTertiaryLobbyBaseMix + kTertiaryLobbyZoneMix * lobbyZone
-      );
-      roomIntensity *= (kTertiaryIntensityBase + kTertiaryIntensityLobby * lobbyZone);
-   } else {
-      // City towers: subtle ground-floor lobby warmth on taller towers
-      float lobbyWarmth = exp(-wy * kCityLobbyHeightDecay) * step(kCityLobbyProb, hash12(float2(bldId, kCityLobbySeed)));
-      isLit = max(isLit, lobbyWarmth * kCityLobbyLitScale);
-      lightCol = mix(lightCol, kRoomWarmTungsten, lobbyWarmth * kCityLobbyTintMix);
-   }
-
-   // Shade the 5 hit interior room planes smoothly with zero high-frequency hash flicker
-   float3 roomCol = float3(0.0f);
-   float3 wallAlbedo = mix(kRoomWallAlbedoCool, kRoomWallAlbedoWarm, roomRnd);
-   float3 unlitAmbient = kRoomUnlitAmbientBase * (kRoomUnlitDepthBase + kRoomUnlitDepthAmp * depthAtten);
-
-   if (tY <= tX && tY <= tZ) {
-      if (rd.y > 0.0f) {
-         // CEILING: smooth recessed architectural linear LED light troughs
-         float fx = fract(hitPos.x * 2.0f);
-         float fz = fract(hitPos.z * kRoomCeilingTroughZFreq);
-         float troughX = smoothstep(kRoomTroughXLoOuter - edgeAA, kRoomTroughXLoInner + edgeAA, fx)
-            * smoothstep(kRoomTroughXHiOuter + edgeAA, kRoomTroughXHiInner - edgeAA, fx);
-         float troughZ = smoothstep(kRoomTroughZLoOuter - edgeAA, kRoomTroughZLoInner + edgeAA, fz)
-            * smoothstep(kRoomTroughZHiOuter + edgeAA, kRoomTroughZHiInner - edgeAA, fz);
-         float fixture = mix(kRoomCeilingFixtureFar, troughX * troughZ, roomDetail);
-         float ceilingBase = kRoomCeilingBaseGain * depthAtten;
-         roomCol = mix(
-            unlitAmbient * kRoomCeilingUnlitScale,
-            lightCol * (ceilingBase + fixture * kRoomCeilingFixtureGain * depthAtten) * roomIntensity,
-            isLit
-         );
-      } else {
-         // FLOOR: dark slate/carpet catching soft overhead bounce + smooth desk silhouette
-         float deskX = smoothstep(kRoomDeskXLoOuter, kRoomDeskXLoInner, hitPos.x)
-            * smoothstep(kRoomDeskXHiOuter, kRoomDeskXHiInner, hitPos.x);
-         float deskZ = smoothstep(kRoomDeskZLoOuter, kRoomDeskZLoInner, hitPos.z)
-            * smoothstep(kRoomDeskZHiOuter, kRoomDeskZHiInner, hitPos.z);
-         float deskMask = deskX * deskZ * roomDetail;
-         float floorBounce = (kRoomFloorBounceBase - kRoomFloorDeskShadow * deskMask) * depthAtten;
-         roomCol = mix(
-            unlitAmbient * kRoomFloorUnlitScale,
-            wallAlbedo * lightCol * floorBounce * kRoomFloorBounceGain * roomIntensity,
-            isLit
-         );
-      }
-   } else if (tX < tY && tX <= tZ) {
-      // SIDE WALLS: smooth top-down light falloff from ceiling troffers + filtered wall panel seam
-      float vGrad = mix(kRoomSideGradMin, kRoomSideGradMax, pow(clamp(hitPos.y, 0.0f, 1.0f), kRoomSideGradPow));
-      float seam = 1.0f - kRoomSideSeamStrength * roomDetail
-         * smoothstep(kRoomSideSeamLo, kRoomSideSeamHi, fract(hitPos.z * kRoomSideSeamFreq));
-      roomCol = mix(
-         unlitAmbient * kRoomSideUnlitScale,
-         wallAlbedo * lightCol * vGrad * seam * kRoomSideBounceGain * depthAtten * roomIntensity,
-         isLit
-      );
-   } else {
-      // BACK WALL: smooth architectural partition / shelf silhouettes (zero per-pixel static dots)
-      float vGrad = mix(kRoomBackGradMin, kRoomBackGradMax, pow(clamp(hitPos.y, 0.0f, 1.0f), kRoomBackGradPow));
-      float colIdx = floor(hitPos.x * kRoomBackRackCols);
-      float rackRnd = hash13(float3(cell, colIdx + bldId * kRoomBackRackHashScale));
-      float colF = fract(hitPos.x * kRoomBackRackCols);
-      float colMask = smoothstep(kRoomBackRackColLoOuter, kRoomBackRackColLoInner + edgeAA, colF)
-         * smoothstep(kRoomBackRackColHiOuter, kRoomBackRackColHiInner - edgeAA, colF);
-      float heightMask = smoothstep(kRoomBackRackHeightOuter + edgeAA, kRoomBackRackHeightInner - edgeAA, hitPos.y);
-      float rackSilhouette = step(kRoomBackRackProb, rackRnd) * colMask * heightMask * roomDetail;
-      float rackShade = mix(1.0f, kRoomBackRackDarken, rackSilhouette);
-
-      float3 litWall = wallAlbedo * lightCol * vGrad * rackShade * kRoomBackBounceGain * depthAtten * roomIntensity;
-      roomCol = mix(unlitAmbient * rackShade, litWall, isLit);
-   }
-
-   // Smoothly filter interior details into coherent average room radiance at long distance
-   float3 avgRoomRadiance = mix(unlitAmbient * kRoomAvgUnlitScale, wallAlbedo * lightCol * kRoomAvgLitGain * roomIntensity, isLit);
-   roomCol = mix(avgRoomRadiance, roomCol, roomDetail);
-
-   // Smooth fwidth-antialiased top roller blinds / horizontal architectural louvers
-   float blindDrop = mix(kRoomBlindDropMin, kRoomBlindDropMax, hash13(float3(cell + kRoomBlindHashOffset, bldId)));
-   float blindEdge = clamp(paneFw.y * kRoomBlindEdgeScale, kRoomBlindEdgeMin, kRoomBlindEdgeMax);
-   float blindMask = smoothstep(blindDrop - blindEdge, blindDrop + blindEdge, f.y);
-   if (blindMask > kRoomBlindAlphaEpsilon) {
-      float slat = kRoomBlindSlatBase + kRoomBlindSlatAmp * sin(f.y * kRoomBlindSlatFreq) * blindDetail;
-      float3 blindCol = mix(kRoomBlindUnlitCol, lightCol * kRoomBlindLitScale * roomIntensity, isLit);
-      roomCol = mix(roomCol, mix(roomCol * kRoomBlindThroughScale, blindCol * slat, kRoomBlindBlendWeight), blindMask);
-   }
-
-   // Subtle top-of-window slab shadow (spandrel overhang darkening top edge of pane)
-   float topShadow = smoothstep(1.0f, kRoomTopShadowStart, f.y);
-   roomCol *= mix(kRoomTopShadowDarken, 1.0f, topShadow);
-
-   return roomCol;
+   float3 sharpEnv = mix(skyCol, groundRefl, groundMask);
+   return mix(sharpEnv, smoothEnv, clamp(roughness * kEnvRoughBlendScale, 0.0f, 1.0f));
 }
 
 /**
- * Applies the Narkowicz ACES Filmic tone-mapping curve mapping linear HDR radiance into [0, 1].
- * - x:       input linear HDR RGB radiance.
+ * Resolves the cohesive nocturnal architectural color temperature for a lit interior room cell.
+ * - roomCell:      integer room (col, floor) coordinates.
+ * - bldIdU:        unsigned building ID.
+ * - role:          architectural hero role (0..5).
+ * - wy:            world-space elevation above plaza.
+ * - towerH:        total tower height.
+ * - heroHot:       temporally smoothed thermal bottleneck intensity for this hero tower.
+ * - isLobby:       true when this room sits within the ground-floor lobby zone.
+ * - isStandbyHero: true when this hero tower has no active telemetry load.
+ * - u:             per-frame world uniforms.
+ * - Returns:       linear RGB interior lighting tint.
+ */
+inline float3 resolveRoomLightColor(
+   int2 roomCell,
+   uint bldIdU,
+   float role,
+   float wy,
+   float towerH,
+   float heroHot,
+   bool isLobby,
+   bool isStandbyHero,
+   constant MetropolisFrameUniforms &u
+) {
+   float tempRnd = hashInt(roomCell.x, roomCell.y, bldIdU, kSaltRoomTemp);
+   float3 roomLightCol = kRoomWarmAlabaster;
+   if (tempRnd > kRoomTempTungstenMin && tempRnd <= kRoomTempCoolMin) {
+      roomLightCol = kRoomWarmTungsten;
+   } else if (tempRnd > kRoomTempCoolMin) {
+      roomLightCol = kRoomCoolSlateBlue;
+   }
+
+   if (isLobby) {
+      return mix(kRoomWarmTungsten, kRoomWarmAlabaster, kLobbyWarmBlend);
+   }
+
+   if (role > kRoleBackgroundThreshold && !isStandbyHero) {
+      if (role < kRolePrimaryHost) {
+         roomLightCol = mix(kRoomCoolSlateBlue, kRoomHeroCoreBlue, kPrimaryHostBlueBlend);
+         return mix(roomLightCol, mix(u.crimsonAndPadding.xyz, kRoomWarmTungsten, kPrimaryHostHotWarmMix), heroHot * kPrimaryHostHotBlend);
+      }
+      if (role < kRoleBottleneckPeer || heroHot > kHotActiveThreshold) {
+         float hNorm = clamp(wy / max(towerH, 1.0f), 0.0f, 1.0f);
+         float heatBand = exp(-pow((hNorm - kBottleneckHeatCenter) * kBottleneckHeatWidth, 2.0f));
+         float3 warmCompute = mix(
+            kRoomWarmAlabaster,
+            kRoomBottleneckOrange,
+            clamp(kBottleneckHeatBase + heatBand * kBottleneckHeatBandWeight + heroHot * kBottleneckHeatHotWeight, 0.0f, 1.0f)
+         );
+         return mix(warmCompute, u.crimsonAndPadding.xyz * kBottleneckCrimsonScale + kRoomBottleneckRedBias, heroHot * kBottleneckCrimsonMix);
+      }
+      if (role < kRoleSecondaryPeer) {
+         return mix(kRoomCoolSlateBlue, kRoomSecondaryMint, kSecondaryPeerMintBlend);
+      }
+      return mix(kRoomWarmAlabaster, kRoomWarmTungsten, kTertiaryPeerWarmBlend);
+   }
+
+   return isStandbyHero ? (kRoomCoolSlateBlue * kStandbyRoomDim) : roomLightCol;
+}
+
+/**
+ * Raycasts into a 3D parallax-mapped architectural room cavity behind lit curtain-wall smoked glass panes,
+ * with fast exits for unlit (~70%) and distant sub-pixel rooms matching Windows Direct3D 11 pixel-for-pixel.
+ * - uvRoom:     2-bay room UV in [0, 1].
+ * - uvPane:     single glass pane UV in [0, 1].
+ * - roomCell:   integer room (col, floor) coordinates.
+ * - bldIdU:     unsigned building ID.
+ * - role:       architectural hero role (0..5).
+ * - wy:         world-space elevation above plaza.
+ * - towerH:     total tower height.
+ * - heroLoad:   live normalized compute load for this hero tower.
+ * - heroHot:    temporally smoothed thermal bottleneck intensity for this hero tower.
+ * - I:          incoming unit view ray (-V).
+ * - T, B, Ngeo: orthonormal facade tangent frame.
+ * - detailFade: fwidth-derived micro-detail visibility in [0, 1].
+ * - time:       elapsed animation seconds.
+ * - spike:      bottleneck spike amplitude in [0, 1].
+ * - u:          per-frame world uniforms.
+ * - Returns:    linear RGB interior radiance transmitted toward the glass pane.
+ */
+inline float3 evalInteriorRoom(
+   float2 uvRoom,
+   float2 uvPane,
+   int2 roomCell,
+   uint bldIdU,
+   float role,
+   float wy,
+   float towerH,
+   float heroLoad,
+   float heroHot,
+   float3 I,
+   float3 T,
+   float3 B,
+   float3 Ngeo,
+   float detailFade,
+   float time,
+   float spike,
+   constant MetropolisFrameUniforms &u
+) {
+   float roomSeed = hashInt(roomCell.x, roomCell.y, bldIdU, kSaltRoomSeed);
+   float floorSeed = hashInt(0, roomCell.y, bldIdU, kSaltFloorSeed);
+   float suiteSeed = hashInt(roomCell.x / kSuiteCellStride, roomCell.y, bldIdU, kSaltSuiteSeed);
+
+   bool isLobby = wy < kLobbyMaxHeight;
+   bool isStandbyHero = (role > kRoleBackgroundThreshold) && (heroLoad <= kStandbyLoadThreshold) && (heroHot < kHotActiveThreshold);
+
+   float occThreshold = kOccDefault;
+   if (isLobby) {
+      occThreshold = kOccLobby;
+   } else if (isStandbyHero) {
+      occThreshold = kOccStandbyHero;
+   } else if (role > kRoleBackgroundThreshold) {
+      occThreshold = clamp(kOccHeroBase - heroLoad * kOccHeroLoadWeight - heroHot * kOccHeroHotWeight, 0.0f, 1.0f);
+   } else {
+      float floorActive = step(kOccBgFloorActiveThresh, floorSeed);
+      float suiteCluster = step(kOccBgSuiteClusterThresh, suiteSeed);
+      occThreshold = (floorActive * suiteCluster > kHalfScale) ? kOccBgActive : kOccBgQuiet;
+   }
+
+   if (roomSeed < occThreshold) {
+      return kDarkInteriorBase;
+   }
+
+   float3 roomLightCol = resolveRoomLightColor(roomCell, bldIdU, role, wy, towerH, heroHot, isLobby, isStandbyHero, u);
+   float brightness = kRoomBrightnessBase + kRoomBrightnessVar * hashInt(roomCell.x, roomCell.y, bldIdU, kSaltRoomBrightness);
+   if (isLobby) {
+      brightness *= kLobbyBrightnessBoost;
+   } else if (role > kRolePrimaryHost && role < kRoleBottleneckPeer && heroHot > kHotActiveThreshold) {
+      brightness *= (1.0f + kBottleneckPulseAmp * sin(time * kBottleneckPulseSpeed - wy * kBottleneckPulseHeightFreq) + spike * kBottleneckPulseSpikeBoost);
+   }
+
+   float3 avgLit = roomLightCol * kAvgLitLuminanceScale * brightness;
+   if (detailFade <= kDetailFadeCutoff) {
+      return avgLit;
+   }
+
+   // Raycast into 3D architectural room cavity [-1, 1] x [-1, 1] x [-roomDepth, 0]
+   float roomDepth = kRoomDepthBase + hashInt(roomCell.x, roomCell.y, bldIdU, kSaltRoomDepth) * kRoomDepthVar;
+   float2 clampedRoomUv = clamp(uvRoom, float2(kUvClampMin), float2(kUvClampMax));
+   float3 ro = float3(clampedRoomUv.x * kDoubleScale - 1.0f, clampedRoomUv.y * kDoubleScale - 1.0f, 0.0f);
+   float3 rd = float3(dot(I, T), dot(I, B), dot(I, Ngeo));
+   rd.x *= kRoomRayXScale;
+   rd.z = min(rd.z, kRoomRayZMax);
+
+   float tBack = -roomDepth / rd.z;
+   float safeRdX = rd.x >= 0.0f ? max(rd.x, kSmallEpsilon) : min(rd.x, -kSmallEpsilon);
+   float safeRdY = rd.y >= 0.0f ? max(rd.y, kSmallEpsilon) : min(rd.y, -kSmallEpsilon);
+   float tWallX = ((rd.x >= 0.0f ? 1.0f : -1.0f) - ro.x) / safeRdX;
+   float tWallY = ((rd.y >= 0.0f ? 1.0f : -1.0f) - ro.y) / safeRdY;
+
+   float tHit = max(0.0f, min(tBack, min(tWallX, tWallY)));
+   float3 hitP = clamp(ro + rd * tHit, float3(-1.0f, -1.0f, -roomDepth), float3(1.0f, 1.0f, 0.0f));
+   float depthFrac = clamp(-hitP.z / roomDepth, 0.0f, 1.0f);
+
+   // Physically plausible interior room plane shading
+   float3 surfaceCol = float3(0.0f);
+   float hx2 = hitP.x * hitP.x;
+   float hy2 = hitP.y * hitP.y;
+   float cornerAO = (1.0f - hx2 * hx2 * kRoomCornerAoX) * (1.0f - hy2 * hy2 * kRoomCornerAoY);
+   float depthAtten = 1.0f / (1.0f + depthFrac * kRoomDepthAttenRate);
+
+   if (tWallY <= tBack && tWallY <= tWallX) {
+      if (hitP.y > 0.0f) {
+         float centerPanel = smoothstep(kCeilPanelXOuter, kCeilPanelXInner, abs(hitP.x))
+            * smoothstep(kCeilPanelDepthFar, kCeilPanelDepthNear, depthFrac);
+         float3 ceilBase = kCeilBaseColor * depthAtten;
+         surfaceCol = ceilBase + roomLightCol * (kCeilWashBase + centerPanel * kCeilPanelBoost * detailFade) * depthAtten;
+      } else {
+         float pool = exp(-hitP.x * hitP.x * kFloorPoolExp) * (1.0f - depthFrac * kFloorPoolDepthFade);
+         surfaceCol = roomLightCol * (kFloorWashBase + pool * kFloorPoolBoost) * cornerAO;
+      }
+   } else if (tBack <= tWallX) {
+      float downwash = mix(kWallDownwashLow, kWallDownwashHigh, smoothstep(kWallDownwashYMin, kWallDownwashYMax, hitP.y));
+      float subtleColumn = 1.0f - kBackWallColStrength * smoothstep(kBackWallColStart, kBackWallColEnd, abs(hitP.x));
+      surfaceCol = roomLightCol * kBackWallTint * downwash * subtleColumn * depthAtten * cornerAO;
+   } else {
+      float downwash = mix(kSideWallDownwashLow, kSideWallDownwashHigh, smoothstep(kWallDownwashYMin, kWallDownwashYMax, hitP.y));
+      surfaceCol = roomLightCol * kSideWallTint * downwash * depthAtten * cornerAO;
+   }
+
+   // Mid-depth architectural server cabinet (hero towers) or office desk/pillar silhouettes
+   float tMid = (-roomDepth * kMidPartitionDepthFrac) / rd.z;
+   if (tMid > 0.0f && tMid < tHit) {
+      float3 midP = ro + rd * tMid;
+      if (abs(midP.x) < 1.0f && abs(midP.y) < 1.0f) {
+         if (role > kRoleBackgroundThreshold && !isLobby) {
+            float rackFrac = fract(midP.x * kRackFreqX + kHalfScale);
+            float rackCabinet = smoothstep(kRackEdgeLow, kRackEdgeHigh, rackFrac)
+               * smoothstep(1.0f - kRackEdgeLow, 1.0f - kRackEdgeHigh, rackFrac)
+               * smoothstep(kRackTopLow, kRackTopHigh, midP.y);
+            float statusBar = exp(-pow((midP.y - kRackStatusBarY) * kRackStatusBarSharpness, 2.0f)) * rackCabinet;
+            float3 barCol = (heroHot > kHotActiveThreshold || (role > kRolePrimaryHost && role < kRoleBottleneckPeer))
+               ? u.crimsonAndPadding.xyz
+               : kRoomHeroCoreBlue;
+            float3 rackCol = kRackCabinetBase + barCol * statusBar * kRackStatusBarGain;
+            surfaceCol = mix(surfaceCol, rackCol, rackCabinet * kRackSilhouetteOpacity * detailFade);
+         } else {
+            float deskMask = smoothstep(kDeskTopY, kDeskBotY, midP.y) * smoothstep(kDeskEdgeOuter, kDeskEdgeInner, abs(midP.x));
+            float pillarMask = smoothstep(kPillarStartX, kPillarEndX, abs(midP.x)) * step(kPillarSeedThresh, suiteSeed);
+            float occSil = clamp(deskMask + pillarMask, 0.0f, 1.0f);
+            surfaceCol *= (1.0f - occSil * kOfficeSilhouetteDarken * detailFade);
+         }
+      }
+   }
+
+   // Soft translucent roller shade at the top of select panes
+   float blindSeed = hashInt(roomCell.x, roomCell.y, bldIdU, kSaltBlindSeed);
+   float blindDrop = (blindSeed > kBlindSeedThresh && !isLobby)
+      ? (kBlindDropBase + fract(blindSeed * kBlindDropHashMul) * kBlindDropVar)
+      : kBlindDefaultDrop;
+   float inBlind = smoothstep(1.0f - blindDrop - kBlindFeather, 1.0f - blindDrop + kBlindFeather, uvPane.y);
+   surfaceCol *= mix(1.0f, kBlindShadeAtten, inBlind);
+
+   return mix(avgLit, surfaceCol * brightness, detailFade);
+}
+
+/**
+ * Applies the fitted ACES Filmic tone-mapping curve mapping linear HDR radiance into [0, 1].
+ * - x: input linear HDR RGB radiance.
  * - Returns: tonemapped display-referred linear RGB in [0, 1].
  */
 inline float3 acesFilmic(float3 x) {
@@ -874,16 +855,16 @@ inline float3 acesFilmic(float3 x) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. FULLSCREEN TRIANGLE & PITCH-OBSIDIAN NIGHT SKY DOME (ZERO LIGHTNING)
+// 1. FULLSCREEN TRIANGLE & PITCH-OBSIDIAN NIGHT SKY DOME
 // ---------------------------------------------------------------------------
 constant float kSkyFarPlaneZ = 0.9999f;
 constant float kSkyHorizonPower = 3.2f;
 constant float kSkyCloudProjBias = 0.22f;
 constant float kSkyCloudUvScale = 1.45f;
-constant float2 kSkyCloudDriftRate = float2(0.008f, -0.004f);
-constant float kSkyCloudLayer1Freq = 1.15f;
-constant float kSkyCloudLayer2Freq = 2.4f;
-constant float2 kSkyCloudLayer2Drift = float2(0.012f, 0.0f);
+constant float2 kSkyCloudDriftRate = float2(0.006f, -0.003f);
+constant float kSkyCloudLayer1TexScale = 0.2875f;
+constant float kSkyCloudLayer2TexScale = 0.29375f;
+constant float2 kSkyCloudLayer2Drift = float2(0.0025f, 0.0f);
 constant float kSkyCloudMaskLo = 0.32f;
 constant float kSkyCloudMaskHi = 0.82f;
 constant float kSkyCloudWeight1 = 0.72f;
@@ -898,15 +879,15 @@ constant float kSkyWestElevDecay = 6.5f;
 constant float kSkyEastAzOffset = 0.50f;
 constant float kSkyEastAzScale = 3.8f;
 constant float kSkyEastElevDecay = 6.8f;
-constant float kSkyCloudHorizGain = 1.35f;
-constant float kSkyCloudPrimaryGain = 0.048f;
-constant float kSkyCloudCrimsonGain = 0.055f;
-constant float kSkyCloudSecondaryGain = 0.032f;
-constant float kSkyCloudCompositeGain = 0.72f;
+constant float kSkyCloudHorizGain = 1.32f;
+constant float kSkyCloudPrimaryGain = 0.042f;
+constant float kSkyCloudCrimsonGain = 0.048f;
+constant float kSkyCloudSecondaryGain = 0.028f;
+constant float kSkyCloudCompositeGain = 0.70f;
 constant float kSkyMistElevDecay = 11.0f;
 constant float kSkyMistHorizGain = 0.38f;
-constant float kSkyMistPrimaryGain = 0.022f;
-constant float kSkyMistCrimsonGain = 0.030f;
+constant float kSkyMistPrimaryGain = 0.020f;
+constant float kSkyMistCrimsonGain = 0.026f;
 constant float kSkyNightDimFactor = 0.28f;
 
 /**
@@ -920,323 +901,284 @@ struct FullscreenOut {
 };
 
 /**
- * Generates an oversized single-triangle fullscreen quad placed at the far depth plane for sky rendering.
- * - vid:     vertex index in {0, 1, 2}.
+ * Generates an oversized single-triangle fullscreen quad placed at the far depth plane for Early-Z sky rendering.
+ * - vid: vertex index in {0, 1, 2}.
  * - Returns: FullscreenOut with screen-space UVs and far-plane clip coordinates.
  */
 vertex FullscreenOut skyVertex(uint vid [[vertex_id]]) {
    FullscreenOut out;
    float2 uv = float2(float((vid & 1u) * 2u), float((vid >> 1u) * 2u));
    out.uv = uv;
-   out.position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, kSkyFarPlaneZ, 1.0f);
+   out.position = float4(uv.x * kDoubleScale - 1.0f, 1.0f - uv.y * kDoubleScale, kSkyFarPlaneZ, 1.0f);
    return out;
 }
 
 /**
- * Renders the pitch-obsidian night sky dome with multi-layer storm clouds, directional city light pollution,
- * and low horizon mist band.
- * - in:      interpolated fullscreen triangle UV.
- * - u:       per-frame world uniforms containing inverse view-projection and palette colors.
- * - Returns: linear HDR sky radiance RGBA.
+ * Renders the pitch-obsidian night sky dome using pre-baked tileable FBM cloud noise and Early-Z depth rejection,
+ * with a fast analytical horizon gradient path for planar reflections.
+ * - in:       interpolated fullscreen triangle UV.
+ * - u:        per-frame world uniforms containing inverse view-projection and palette colors.
+ * - noiseTex: pre-baked 256x256 tileable FBM noise texture.
+ * - wrapSamp: bilinear repeat sampler for cloud lookups.
+ * - Returns:  linear HDR sky radiance RGBA.
  */
-fragment float4 skyFragment(
+fragment half4 skyFragment(
    FullscreenOut in [[stage_in]],
-   constant MetropolisFrameUniforms &u [[buffer(0)]]
+   constant MetropolisFrameUniforms &u [[buffer(0)]],
+   texture2d<float> noiseTex [[texture(0)]],
+   sampler wrapSamp [[sampler(0)]]
 ) {
-   float2 ndc = float2(in.uv.x * 2.0f - 1.0f, 1.0f - in.uv.y * 2.0f);
+   float2 ndc = float2(in.uv.x * kDoubleScale - 1.0f, 1.0f - in.uv.y * kDoubleScale);
    float4 nearH = u.invViewProjection * float4(ndc, 0.0f, 1.0f);
    float4 farH = u.invViewProjection * float4(ndc, 1.0f, 1.0f);
    float3 wNear = nearH.xyz / max(abs(nearH.w), kEpsilon);
    float3 wFar = farH.xyz / max(abs(farH.w), kEpsilon);
    float3 rd = safeNormalize(wFar - wNear, float3(0.0f, 0.0f, -1.0f));
-   if (u.flags.x < 0.0f) {
+   bool isMirrorPass = u.flags.x < 0.0f;
+   if (isMirrorPass) {
       rd.y = abs(rd.y);
    }
 
    float time = u.cameraPosAndTime.w;
    float night = u.flags.z;
-   float bottleneck = clamp(u.flags.w, 0.0f, kBottleneckMax);
    float elev = clamp(rd.y, 0.0f, 1.0f);
-   float horiz = pow(1.0f - elev, kSkyHorizonPower);
-   float3 col = mix(u.skyZenithAndPadding.xyz, u.skyHorizonAndPadding.xyz, horiz);
+   float horiz = pow(max(1.0f - elev, kEpsilon), kSkyHorizonPower);
+   half3 col = mix(half3(u.skyZenithAndPadding.xyz), half3(u.skyHorizonAndPadding.xyz), half(horiz));
+
+   if (isMirrorPass) {
+      half mirrorMist = half(exp(-elev * kSkyMistElevDecay));
+      col += half3(u.skyHorizonAndPadding.xyz) * half(kSkyMistHorizGain) * mirrorMist;
+      col *= half(1.0f - night * kSkyNightDimFactor);
+      return half4(col, half(1.0f));
+   }
 
    float2 cloudUv = rd.xz / (rd.y + kSkyCloudProjBias) * kSkyCloudUvScale + time * kSkyCloudDriftRate;
-   float c1 = fbmSky(cloudUv * kSkyCloudLayer1Freq);
-   float c2 = fbmSky(cloudUv * kSkyCloudLayer2Freq - time * kSkyCloudLayer2Drift);
-   float cloudMask = smoothstep(kSkyCloudMaskLo, kSkyCloudMaskHi, c1 * kSkyCloudWeight1 + c2 * kSkyCloudWeight2)
+   float c1 = noiseTex.sample(wrapSamp, cloudUv * kSkyCloudLayer1TexScale).r;
+   float c2 = noiseTex.sample(wrapSamp, cloudUv * kSkyCloudLayer2TexScale - time * kSkyCloudLayer2Drift).g;
+   half cloudMask = half(
+      smoothstep(kSkyCloudMaskLo, kSkyCloudMaskHi, c1 * kSkyCloudWeight1 + c2 * kSkyCloudWeight2)
       * smoothstep(0.0f, kSkyCloudElevHi, elev)
-      * (1.0f - elev * kSkyCloudElevFade);
+      * (1.0f - elev * kSkyCloudElevFade)
+   );
 
    float az = atan2(rd.x, -rd.z);
-   float centerGlow = exp(-pow(az * kSkyCenterAzScale, 2.0f)) * exp(-elev * kSkyCenterElevDecay);
-   float westGlow = exp(-pow((az + kSkyWestAzOffset) * kSkyWestAzScale, 2.0f))
-      * exp(-elev * kSkyWestElevDecay) * bottleneck;
-   float eastGlow = exp(-pow((az - kSkyEastAzOffset) * kSkyEastAzScale, 2.0f))
-      * exp(-elev * kSkyEastElevDecay);
+   half centerGlow = half(exp(-pow(az * kSkyCenterAzScale, 2.0f)) * exp(-elev * kSkyCenterElevDecay));
+   half westGlow = half(exp(-pow((az + kSkyWestAzOffset) * kSkyWestAzScale, 2.0f)) * exp(-elev * kSkyWestElevDecay));
+   half eastGlow = half(exp(-pow((az - kSkyEastAzOffset) * kSkyEastAzScale, 2.0f)) * exp(-elev * kSkyEastElevDecay));
 
-   float3 cloudTint = u.skyHorizonAndPadding.xyz * kSkyCloudHorizGain
-      + u.primaryAndPadding.xyz * (kSkyCloudPrimaryGain * centerGlow)
-      + u.crimsonAndPadding.xyz * (kSkyCloudCrimsonGain * westGlow)
-      + u.secondaryAndPadding.xyz * (kSkyCloudSecondaryGain * eastGlow);
+   half3 cloudTint = half3(u.skyHorizonAndPadding.xyz) * half(kSkyCloudHorizGain)
+      + half3(u.primaryAndPadding.xyz) * (half(kSkyCloudPrimaryGain) * centerGlow)
+      + half3(u.crimsonAndPadding.xyz) * (half(kSkyCloudCrimsonGain) * westGlow)
+      + half3(u.secondaryAndPadding.xyz) * (half(kSkyCloudSecondaryGain) * eastGlow);
 
-   col += cloudTint * cloudMask * kSkyCloudCompositeGain;
-   float mistBand = exp(-elev * kSkyMistElevDecay);
-   col += (u.skyHorizonAndPadding.xyz * kSkyMistHorizGain
-      + u.primaryAndPadding.xyz * kSkyMistPrimaryGain * centerGlow
-      + u.crimsonAndPadding.xyz * kSkyMistCrimsonGain * westGlow) * mistBand;
-   col *= (1.0f - night * kSkyNightDimFactor);
+   col += cloudTint * cloudMask * half(kSkyCloudCompositeGain);
+   half mistBand = half(exp(-elev * kSkyMistElevDecay));
+   col += (half3(u.skyHorizonAndPadding.xyz) * half(kSkyMistHorizGain)
+      + half3(u.primaryAndPadding.xyz) * half(kSkyMistPrimaryGain) * centerGlow
+      + half3(u.crimsonAndPadding.xyz) * half(kSkyMistCrimsonGain) * westGlow) * mistBand;
+   col *= half(1.0f - night * kSkyNightDimFactor);
 
-   return float4(col, 1.0f);
+   return half4(col, half(1.0f));
 }
 
 // ---------------------------------------------------------------------------
-// 2. AAA PBR ARCHITECTURAL SKYSCRAPERS, 3D INTERIOR MAPPING & VIADUCT STEEL
+// 2. AAA PBR ARCHITECTURAL SKYSCRAPERS, ANODIZED LOUVERS & 3D INTERIOR MAPPING
 // ---------------------------------------------------------------------------
-constant float kViaductBldIdMin = 499.0f;
-constant float kWallNormalYMax = 0.65f;
-constant float kBldTintHashSeed = 7.13f;
-constant float kTitaniumCoolMetalScale = 1.85f;
-constant float3 kTitaniumCoolOffset = float3(0.028f, 0.032f, 0.038f);
-constant float kTitaniumWarmMetalScale = 1.55f;
-constant float3 kTitaniumWarmOffset = float3(0.044f, 0.038f, 0.034f);
-constant float kDefaultMetalMetallic = 0.85f;
-constant float kDefaultMetalRoughness = 0.30f;
+constant float3 kDefaultAlbedoDark = float3(0.048f, 0.056f, 0.068f);
+constant float3 kDefaultAlbedoLight = float3(0.074f, 0.082f, 0.094f);
+constant float kDefaultMetallic = 0.62f;
+constant float kDefaultRoughness = 0.36f;
 
-// Suspended optical viaduct PBR constants
-constant float kViaductDeckUnderNormalMax = -0.55f;
-constant float kViaductDeckTopNormalMin = 0.55f;
-constant float kViaductJointFreq = 0.14f;
-constant float kViaductJointDetailLo = 0.12f;
-constant float kViaductJointDetailHi = 0.42f;
-constant float kViaductJointLineOuter = 0.035f;
-constant float kViaductJointLineInner = 0.008f;
-constant float kViaductBrushDetailLo = 0.06f;
-constant float kViaductBrushDetailHi = 0.25f;
-constant float kViaductBrushFreqY = 4.2f;
-constant float kViaductBrushFreqX = 18.0f;
-constant float3 kViaductTopAlbedo = float3(0.007f, 0.011f, 0.018f);
-constant float kViaductTopMetallic = 0.14f;
-constant float kViaductTopRoughness = 0.09f;
-constant float kViaductTopJointAo = 0.22f;
-constant float3 kViaductTopF0 = float3(0.055f);
-constant float kViaductUnderAlbedoScale = 0.62f;
-constant float kViaductUnderMetallic = 0.90f;
-constant float kViaductUnderRoughness = 0.24f;
-constant float kViaductUnderBaseAo = 0.72f;
-constant float kViaductSideAlbedoScale = 1.12f;
-constant float kViaductSideMetallic = 0.92f;
-constant float kViaductSideRoughness = 0.22f;
-constant float kViaductFrameJointAo = 0.24f;
-constant float kViaductBrushNormalAmp = 0.035f;
-constant float kViaductJointNormalAmp = 0.04f;
+constant float kViaductSeamScale = 0.16f;
+constant float kViaductSeamMinFw = 0.008f;
+constant float kViaductSeamFadeStart = 0.14f;
+constant float kViaductSeamFadeEnd = 0.48f;
+constant float kViaductSeamWidthMul = 1.5f;
+constant float kViaductSeamWidthBias = 0.012f;
+constant float3 kViaductRailAlbedo = float3(0.032f, 0.039f, 0.050f);
+constant float kViaductRailSeamDarken = 0.22f;
+constant float kViaductRailMetallic = 0.92f;
+constant float kViaductRailRoughness = 0.22f;
+constant float kViaductGlintUvY = 0.84f;
+constant float kViaductGlintSharpness = 28.0f;
+constant float3 kViaductGlintHighlight = float3(0.76f, 0.88f, 1.0f);
+constant float kViaductGlintMix = 0.55f;
+constant float kViaductGlintGain = 0.09f;
+constant float3 kViaductSpineAlbedo = float3(0.016f, 0.021f, 0.029f);
+constant float kViaductSpineSeamDarken = 0.28f;
+constant float kViaductSpineMetallic = 0.86f;
+constant float kViaductSpineRoughness = 0.28f;
+constant float kViaductUndersideNormalY = -0.25f;
+constant float kViaductUndersideAo = 0.45f;
+constant float kViaductTopAo = 0.88f;
 
-// Offline structural lattice PBR constants
-constant float kLatticeGrainFadeLo = 0.08f;
-constant float kLatticeGrainFadeHi = 0.32f;
-constant float2 kLatticeGrainFreq = float2(14.0f, 2.5f);
-constant float3 kLatticeBaseAlbedo = float3(0.042f, 0.048f, 0.056f);
-constant float kLatticeMetalScale = 0.9f;
-constant float kLatticeMetallic = 0.88f;
-constant float kLatticeRoughness = 0.36f;
-constant float kLatticeNormalPerturb = 0.05f;
+constant float kLouverHeightFreq = 4.5f;
+constant float kLouverFadeStart = 0.18f;
+constant float kLouverFadeEnd = 0.65f;
+constant float3 kLouverAlbedo = float3(0.026f, 0.031f, 0.039f);
+constant float kLouverMetallic = 0.72f;
+constant float kLouverRoughness = 0.42f;
+constant float kLouverAoBase = 0.64f;
+constant float kLouverAoSpan = 0.36f;
+constant float kLouverNormalPerturb = 0.16f;
 
-// Curtain wall smoked glass, mullions, and spandrels PBR constants
-constant float kCurtainHeroFloorFreq = 0.88f;
-constant float kCurtainCityFloorFreqMin = 0.82f;
-constant float kCurtainCityFloorFreqRange = 0.16f;
-constant float kCurtainFloorHashSeed = 2.3f;
-constant float kCurtainHeroBayFreq = 0.92f;
-constant float kCurtainCityBayFreqMin = 0.76f;
-constant float kCurtainCityBayFreqRange = 0.22f;
-constant float kCurtainBayHashSeed = 5.1f;
-constant float kCurtainGridDetailLo = 0.18f;
-constant float kCurtainGridDetailHi = 0.52f;
-constant float kCurtainFineDetailLo = 0.05f;
-constant float kCurtainFineDetailHi = 0.22f;
-constant float kCurtainFwScale = 0.85f;
-constant float kCurtainFwMin = 0.004f;
-constant float kCurtainFwMax = 0.45f;
-constant float kCurtainMullionWidth = 0.11f;
-constant float kCurtainSpandrelBottom = 0.14f;
-constant float kCurtainSpandrelTop = 0.86f;
-constant float kCurtainAvgGlassRatio = 0.56f;
-constant float kCurtainWyFwMin = 0.02f;
-constant float kCurtainMechOffset = 3.0f;
-constant float kCurtainMechPeriod = 18.0f;
-constant float kCurtainMechMinHeight = 14.0f;
-constant float kCurtainMechPhaseLo = 0.92f;
-constant float kCurtainMechPhaseHi = 0.94f;
-constant float kCurtainMechFwScale = 0.06f;
-constant float kCurtainMechFadeLo = 0.25f;
-constant float kCurtainMechFadeHi = 0.75f;
-constant float kCurtainMechFwDiv = 1.2f;
-constant float kCurtainTopCapMargin = 0.75f;
-constant float kCurtainBasePlinthHeight = 0.35f;
-constant float kCurtainMechMaskWeight = 0.85f;
-constant float kCurtainBrushFreqX = 24.0f;
-constant float kCurtainBrushFreqY = 3.2f;
-constant float kCurtainBrushAmp = 0.055f;
-constant float kCurtainLipOuter = 0.16f;
-constant float kCurtainLipInner = 0.04f;
-constant float kCurtainLipNormalAmp = 0.12f;
-constant float kCurtainWarpSeedX = 1.11f;
-constant float kCurtainWarpSeedY = 2.37f;
-constant float kCurtainWarpAmp = 0.026f;
-constant float3 kSmokedGlassBaseAlbedo = float3(0.014f, 0.020f, 0.028f);
-constant float kSmokedGlassMetalScale = 0.35f;
-constant float kCurtainFrameMetallic = 0.85f;
-constant float kCurtainGlassMetallic = 0.04f;
-constant float kCurtainFrameRoughness = 0.30f;
-constant float kCurtainGlassRoughness = 0.08f;
-constant float kCurtainFarRoughLift = 0.16f;
-constant float kCurtainRoughnessMax = 0.82f;
-constant float3 kCurtainGlassF0 = float3(0.05f);
-constant float kCurtainMullionAoMin = 0.78f;
-constant float kCurtainMullionAoWidth = 0.16f;
-constant float kCurtainGlassAoLift = 0.65f;
-constant float kCurtainGlassEvalThreshold = 0.01f;
-constant float kCurtainPaneSpanMin = 0.1f;
+constant float3 kOfflineLatticeAlbedo = float3(0.050f, 0.058f, 0.068f);
+constant float kOfflineLatticeMetallic = 0.86f;
+constant float kOfflineLatticeRoughness = 0.34f;
 
-// Pilasters, roofs, and rooftop antennas PBR constants
-constant float kRoofNormalYMin = 0.65f;
-constant float kRoofTileFreq = 0.85f;
-constant float kRoofAlbedoScale = 0.58f;
-constant float3 kRoofTileTint = float3(0.012f, 0.014f, 0.018f);
-constant float kRoofMetallic = 0.28f;
-constant float kRoofRoughness = 0.68f;
-constant float kPilasterSeamFreq = 0.35f;
-constant float kPilasterDetailFadeLo = 0.08f;
-constant float kPilasterDetailFadeHi = 0.32f;
-constant float kPilasterDetailFwXFreq = 12.0f;
-constant float kPilasterBrushFreqX = 20.0f;
-constant float kPilasterBrushFreqY = 3.5f;
-constant float kPilasterBrushAmp = 0.055f;
-constant float kPilasterSeamLo = 0.94f;
-constant float kPilasterSeamHi = 0.99f;
-constant float kPilasterSeamFadeLo = 0.15f;
-constant float kPilasterSeamFadeHi = 0.45f;
-constant float kPilasterAlbedoBase = 1.10f;
-constant float kPilasterSeamDarken = 0.20f;
-constant float kPilasterMetallic = 0.86f;
-constant float kPilasterRoughnessMin = 0.28f;
-constant float kPilasterFarRoughLift = 0.10f;
-constant float kPilasterRoughnessMax = 0.65f;
-constant float kPilasterSeamNormalAmp = 0.08f;
-constant float3 kAntennaSteelAlbedo = float3(0.16f, 0.18f, 0.21f);
-constant float kAntennaMetallic = 0.92f;
-constant float kAntennaRoughness = 0.22f;
+constant float kStructuralToneBase = 0.92f;
+constant float kStructuralToneAmp = 0.14f;
+constant float3 kRoofConcreteAlbedo = float3(0.026f, 0.030f, 0.037f);
+constant float kRoofConcreteMetallic = 0.06f;
+constant float kRoofRoughMin = 0.42f;
+constant float kRoofRoughMax = 0.82f;
+constant float kRoofRoughToneLow = 0.30f;
+constant float kRoofRoughToneHigh = 0.75f;
+constant float kStoneArchetypeMin = 0.48f;
+constant float kStoneArchetypeMax = 0.78f;
+constant float3 kStoneFrameAlbedo = float3(0.048f, 0.052f, 0.060f);
+constant float kMetalFrameBoost = 1.45f;
+constant float3 kMetalFrameBias = float3(0.024f, 0.030f, 0.040f);
+constant float kStoneMetallic = 0.10f;
+constant float kMetalFrameMetallic = 0.78f;
+constant float kStoneRoughness = 0.74f;
+constant float kMetalFrameRoughness = 0.34f;
 
-// Building direct lighting, IBL, local spill, emissive coves, and aerial fog constants
-constant float kStreetAoMin = 0.28f;
-constant float kStreetAoHeight = 20.0f;
-constant float kHemiZenithWeight = 0.45f;
-constant float kHemiHorizonGain = 1.15f;
-constant float3 kHemiSkyBias = float3(0.016f, 0.022f, 0.032f);
-constant float kIblSpecMetalGain = 0.95f;
-constant float kIblSpecGlassGain = 1.38f;
-constant float3 kKeyLightDirRaw = float3(0.34f, 0.66f, 0.67f);
-constant float kKeyLightHorizGain = 2.1f;
-constant float3 kKeyLightTintBias = float3(0.08f, 0.12f, 0.18f);
-constant float kKeyLightNightDim = 0.24f;
-constant float3 kRimLightDirRaw = float3(-0.55f, 0.42f, -0.72f);
-constant float kRimLightHorizGain = 0.95f;
-constant float3 kRimLightTintBias = float3(0.03f, 0.05f, 0.09f);
-constant float kRimLightNightDim = 0.25f;
-constant float kViaductSpillScale = 0.42f;
-constant float kPrimarySpillFalloff = 0.00055f;
-constant float kPrimarySpillGain = 2.6f;
-constant float kBottleneckSpillTrigger = 0.04f;
-constant float kBottleneckSpillFalloff = 0.00038f;
-constant float kBottleneckPulseAmp = 0.14f;
-constant float kBottleneckPulseFreq = 3.2f;
-constant float kBottleneckPulseSpike = 0.40f;
-constant float kBottleneckLoadSpikeWeight = 0.8f;
-constant float kBottleneckSpillGain = 4.8f;
-constant float kSecondarySpillFalloff = 0.00068f;
-constant float kSecondarySpillGain = 2.2f;
-constant float kHwyBounceCenterY = 19.5f;
-constant float kHwyBounceWidthY = 0.11f;
-constant float kHwyProxZOffset = 34.0f;
-constant float kHwyProxZScale = 0.025f;
-constant float kHwyProxZWeight = 0.65f;
-constant float kHwyProxDiagOffset = 22.0f;
-constant float kHwyProxDiagScale = 0.02f;
-constant float kHwyProxDiagWeight = 0.35f;
-constant float kHwyBounceTintMix = 0.35f;
-constant float kHwyBounceAlbedoGain = 1.45f;
-constant float kHwyBounceSpecGain = 0.18f;
-constant float kHwyBounceTotalGain = 0.65f;
-constant float3 kGlassTransmittanceTint = float3(0.84f, 0.88f, 0.92f);
-constant float kBuildingNightEmissiveDim = 0.16f;
-constant float kCoveVignetteBase = 0.58f;
-constant float kCoveVignetteAmp = 0.42f;
-constant float kPrimaryDockLoOuter = 41.8f;
-constant float kPrimaryDockLoInner = 42.3f;
-constant float kPrimaryDockHiOuter = 45.8f;
-constant float kPrimaryDockHiInner = 45.3f;
-constant float kPrimaryCovePulseBase = 0.92f;
-constant float kPrimaryCovePulseAmp = 0.08f;
-constant float kPrimaryCovePulseHeightFreq = 0.08f;
-constant float kPrimaryCoveBrightMix = 0.42f;
-constant float kPrimaryCoveBaseStrength = 0.56f;
-constant float kPrimaryCoveAtriumBase = 0.85f;
-constant float kPrimaryCoveAtriumDecay = 0.07f;
-constant float kPrimaryCoveAtriumAmp = 0.35f;
-constant float kPrimaryDockStrength = 1.38f;
-constant float kBottleneckDockLoOuter = 33.8f;
-constant float kBottleneckDockLoInner = 34.3f;
-constant float kBottleneckDockHiOuter = 37.8f;
-constant float kBottleneckDockHiInner = 37.3f;
-constant float kBottleneckCovePulseAmp = 0.16f;
-constant float kBottleneckCovePulseFreq = 3.8f;
-constant float kBottleneckCovePulseHeightFreq = 0.14f;
-constant float kBottleneckCovePulseSpike = 0.38f;
-constant float kBottleneckStandbyHorizGain = 2.4f;
-constant float kBottleneckStandbyBrightMix = 0.32f;
-constant float kBottleneckStandbyCoveStrength = 0.30f;
-constant float kBottleneckStandbyDockStrength = 0.95f;
-constant float3 kBottleneckHotFinEmber = float3(1.0f, 0.26f, 0.04f);
-constant float kBottleneckHotFinMix = 0.26f;
-constant float kBottleneckHotCoveStrength = 1.35f;
-constant float kBottleneckHotDockStrength = 1.75f;
-constant float kSecondaryDockLoOuter = 33.4f;
-constant float kSecondaryDockLoInner = 33.9f;
-constant float kSecondaryDockHiOuter = 37.2f;
-constant float kSecondaryDockHiInner = 36.7f;
-constant float kSecondaryCoveBrightMix = 0.30f;
-constant float kPeerCoveBaseStrength = 0.72f;
-constant float kPeerDockStrength = 1.32f;
-constant float kTertiaryDockLoOuter = 36.9f;
-constant float kTertiaryDockLoInner = 37.4f;
-constant float kTertiaryDockHiOuter = 40.6f;
-constant float kTertiaryDockHiInner = 40.1f;
-constant float kTertiaryCoveBrightMix = 0.25f;
-constant float kAntennaTipStart = 0.88f;
-constant float kAntennaBottleneckTrigger = 0.15f;
-constant float kAntennaSpikeTrigger = 0.05f;
-constant float kAntennaTipIntensity = 0.58f;
-constant float kBldFogDistScale = 0.0031f;
-constant float kBldFogDistPow = 1.72f;
-constant float kBldFogHeightDecay = 0.062f;
-constant float kBldFogHeightDistScale = 0.0062f;
-constant float kBldFogHeightGain = 0.34f;
-constant float kBldFogMaxAmt = 0.95f;
-constant float kBldFogCrimsonGain = 0.075f;
-constant float kBldFogCrimsonDecay = 0.028f;
-constant float kBldFogCrimsonSpike = 0.35f;
-constant float kBldFogPrimaryGain = 0.040f;
-constant float kBldFogPrimaryDecay = 0.028f;
-constant float kBldFogSecondaryGain = 0.032f;
-constant float kBldFogSecondaryDecay = 0.032f;
-constant float kBldFogNightDim = 0.25f;
+constant float kHeroFloorHeight = 1.65f;
+constant float kBgFloorHeightMin = 1.55f;
+constant float kBgFloorHeightMax = 1.85f;
+constant float kHeroBayWidth = 1.25f;
+constant float kBgBayWidthMin = 1.08f;
+constant float kBgBayWidthMax = 1.48f;
+constant float2 kGridMinFwidth = float2(0.002f, 0.002f);
+constant float kMullionFadeStart = 0.28f;
+constant float kMullionFadeEnd = 0.72f;
+constant float kDetailFadeStart = 0.14f;
+constant float kDetailFadeEnd = 0.58f;
+constant float kArchetypeSleekMax = 0.42f;
+constant float kArchetypeClassicMax = 0.75f;
+constant float kMullionWidthSleek = 0.080f;
+constant float kMullionWidthClassic = 0.135f;
+constant float kMullionWidthModern = 0.095f;
+constant float kSpandrelBotLobby = 0.07f;
+constant float kSpandrelBotSleek = 0.18f;
+constant float kSpandrelBotStandard = 0.25f;
+constant float kSpandrelTopSleek = 0.92f;
+constant float kSpandrelTopStandard = 0.89f;
+constant float kMullionAaScale = 1.35f;
+constant float kMullionAaMin = 0.018f;
+constant float kFacadeBaseFadeLow = 0.35f;
+constant float kFacadeBaseFadeHigh = 0.55f;
+constant float kFacadeTopFadeOuter = 0.55f;
+constant float kFacadeTopFadeInner = 0.85f;
+constant float kPaneDivisorFloor = 0.1f;
+constant float kGlassPillowX = 0.012f;
+constant float kGlassPillowY = 0.010f;
+constant float kStonePierArchetypeMax = 0.72f;
+constant float kFacadeMetalBoost = 1.35f;
+constant float3 kFacadeMetalBias = float3(0.022f, 0.028f, 0.038f);
+constant float3 kSmokedGlassAlbedo = float3(0.011f, 0.018f, 0.028f);
+constant float kSmokedGlassMetallic = 0.04f;
+constant float kFacadeStoneRough = 0.72f;
+constant float kSmokedGlassRough = 0.12f;
+constant float kSubpixelRoughLift = 0.18f;
+constant float kFacadeRoughMax = 0.85f;
+constant float kGlassMaskEpsilon = 0.01f;
+
+constant float3 kCoveBezelAlbedo = float3(0.045f, 0.054f, 0.066f);
+constant float kCoveBezelMetallic = 0.88f;
+constant float kCoveBezelRoughness = 0.24f;
+constant float kCoveSoftBase = 0.55f;
+constant float kCoveSoftSpan = 0.45f;
+constant float kCoveSoftExp = 0.6f;
+constant float kCoveStandbyGain = 0.08f;
+constant float kCovePrimaryPulseBase = 0.92f;
+constant float kCovePrimaryPulseAmp = 0.08f;
+constant float kCovePrimaryPulseSpeed = 1.8f;
+constant float kCovePrimaryPulseYFreq = 0.08f;
+constant float3 kCovePrimaryHighlight = float3(0.75f, 0.92f, 1.0f);
+constant float kCovePrimaryMix = 0.45f;
+constant float kCovePrimaryGain = 0.42f;
+constant float kCoveBottleneckPulseBase = 0.92f;
+constant float kCoveBottleneckPulseAmp = 0.12f;
+constant float kCoveBottleneckPulseSpeed = 2.8f;
+constant float kCoveBottleneckPulseYFreq = 0.10f;
+constant float kCoveBottleneckSpikeBoost = 0.22f;
+constant float3 kCoveBottleneckAccent = float3(1.0f, 0.42f, 0.16f);
+constant float kCoveBottleneckMix = 0.35f;
+constant float kCoveBottleneckGain = 0.58f;
+constant float kCoveSecondaryGain = 0.44f;
+constant float kCoveTertiaryMix = 0.30f;
+constant float kCoveTertiaryGain = 0.44f;
+
+constant float3 kMastAlbedo = float3(0.032f, 0.038f, 0.046f);
+constant float kMastMetallic = 0.88f;
+constant float kMastRoughness = 0.30f;
+constant float kMastTipExtraHeight = 14.0f;
+constant float kMastTipSmoothStart = 0.94f;
+constant float kMastBeaconPulseSpeed = 2.2f;
+constant float kMastBeaconPhaseMul = 1.7f;
+constant float3 kMastBeaconColor = float3(1.0f, 0.14f, 0.06f);
+constant float kMastBeaconGain = 1.35f;
+
+constant float kCanyonAoMin = 0.32f;
+constant float kCanyonAoHeight = 24.0f;
+constant float kEnvSpecRoughAtten = 0.76f;
+constant float kEnvSpecOpaqueGain = 0.78f;
+constant float kEnvSpecGlassGain = 1.42f;
+constant float kEnvDiffWeight = 0.65f;
+constant float3 kRimLightDir = float3(-0.62f, 0.38f, -0.58f);
+constant float3 kKeyLightRadiance = float3(0.44f, 0.54f, 0.74f) * 1.05f;
+constant float3 kRimLightRadiance = float3(0.14f, 0.22f, 0.34f) * 0.72f;
+constant float kBounceDecay = 0.038f;
+constant float3 kBounceLightColor = float3(0.16f, 0.15f, 0.18f);
+
+constant float kViaductSpillScale = 0.28f;
+constant float kBuildingSpillScale = 0.72f;
+constant float3 kPrimaryHostLightPos = float3(0.0f, 32.0f, 0.0f);
+constant float kPrimaryHostLightFalloff = 0.00072f;
+constant float kPrimaryHostLightGain = 1.25f;
+constant float3 kBottleneckPeerLightPos = float3(-66.0f, 34.0f, -18.0f);
+constant float kBottleneckPeerLightFalloff = 0.00050f;
+constant float kBottleneckPeerMinIntensity = 0.08f;
+constant float kBottleneckPeerLoadWeight = 0.70f;
+constant float kBottleneckPeerHotWeight = 0.75f;
+constant float kBottleneckPeerLightPulseAmp = 0.08f;
+constant float kBottleneckPeerLightPulseSpeed = 2.8f;
+constant float kBottleneckPeerLightSpikeBoost = 0.24f;
+constant float kBottleneckPeerLightGain = 1.65f;
+constant float3 kSecondaryPeerLightPos = float3(64.0f, 28.0f, -16.0f);
+constant float kSecondaryPeerLightFalloff = 0.00078f;
+constant float kSecondaryPeerMinIntensity = 0.08f;
+constant float kSecondaryPeerLoadWeight = 0.75f;
+constant float kSecondaryPeerLightGain = 1.20f;
+
+constant float3 kGlassInteriorTint = float3(0.84f, 0.86f, 0.90f);
+constant float kNightInteriorDim = 0.16f;
+constant float kNightEmissiveDim = 0.15f;
+constant float kDistFogDensity = 0.0030f;
+constant float kDistFogExp = 1.70f;
+constant float kHeightFogDecay = 0.068f;
+constant float kHeightFogDistDensity = 0.0058f;
+constant float kHeightFogWeight = 0.32f;
+constant float kFogMaxAmt = 0.94f;
+constant float kFogBaseBoost = 1.12f;
+constant float kFogBottleneckGain = 0.045f;
+constant float kFogBottleneckDecay = 0.028f;
+constant float kFogBottleneckSpikeBoost = 0.26f;
+constant float kFogPrimaryGain = 0.028f;
+constant float kFogPrimaryDecay = 0.028f;
+constant float kFogSecondaryGain = 0.022f;
+constant float kFogSecondaryDecay = 0.032f;
+constant float kNightFogDim = 0.24f;
 
 /**
- * Rasterizer output for architectural skyscrapers, hero peer towers, and suspended viaducts.
+ * Rasterizer output for architectural skyscrapers, hero peer towers, mechanical louvers, and lattices.
  * - position: clip-space vertex position.
  * - worldPos: world-space position (Y-mirrored during planar reflection pass).
  * - normal:   normalized world-space surface normal.
  * - uv:       facade metric UV coordinates.
- * - meta:     flat per-primitive metadata (x = bldId, y = role, z = towerH, w = partType) with zero ULP drift.
+ * - meta:     flat per-primitive metadata (x = bldId, y = role, z = towerH, w = partType).
  */
 struct BuildingOut {
    float4 position [[position]];
@@ -1276,394 +1218,337 @@ vertex BuildingOut buildingVertex(
 }
 
 /**
- * Shades PBR skyscrapers, smoked glass curtain walls with 3D raycasted interiors, anodized titanium pilasters,
- * offline structural lattices, suspended optical viaducts, recessed light coves, and atmospheric valley fog.
- * - in:      interpolated BuildingOut fragment payload.
- * - u:       per-frame world uniforms.
+ * Shades PBR skyscrapers, smoked glass curtain walls with 3D raycasted interiors, anodized steel mechanical louvers,
+ * proud titanium/stone pilasters, offline structural lattices, recessed architectural light coves, aviation masts,
+ * and smooth atmospheric aerial perspective haze matching Windows Direct3D 11.
+ * - in: interpolated BuildingOut fragment payload.
+ * - u:  per-frame world uniforms.
  * - Returns: sanitized linear HDR radiance RGBA.
  */
 fragment float4 buildingFragment(
    BuildingOut in [[stage_in]],
-   constant MetropolisFrameUniforms &u [[buffer(0)]]
+   constant MetropolisFrameUniforms &u [[buffer(0)]],
+   texture2d<float> noiseTex [[texture(0)]],
+   sampler wrapSamp [[sampler(0)]]
 ) {
    float3 wp = in.worldPos;
    float wy = abs(wp.y);
-   float3 N = safeNormalize(in.normal, float3(0.0f, 1.0f, 0.0f));
-   bool isMirrorPass = u.flags.x < 0.0f;
-   if (isMirrorPass) {
+   float3 Ngeo = safeNormalize(in.normal, float3(0.0f, 1.0f, 0.0f));
+   float mirrorY = u.flags.x;
+   float spike = u.flags.y;
+   float night = u.flags.z;
+   float time = u.cameraPosAndTime.w;
+   float3 camPos = u.cameraPosAndTime.xyz;
+
+   if (mirrorY < 0.0f) {
       if (wp.y > 0.0f) {
          discard_fragment();
       }
-      N.y = -N.y;
+      Ngeo.y = -Ngeo.y;
    }
 
-   float3 camPos = u.cameraPosAndTime.xyz;
-   float time = u.cameraPosAndTime.w;
-   float spike = u.flags.y;
-   float night = u.flags.z;
-   float bottleneck = clamp(u.flags.w, 0.0f, kBottleneckMax);
+   float3 pEval = float3(wp.x, wy, wp.z);
+   float3 camEval = mirrorY < 0.0f ? float3(camPos.x, -camPos.y, camPos.z) : camPos;
+   float3 V = safeNormalize(camEval - pEval, float3(0.0f, 0.0f, 1.0f));
+   float3 I = -V;
 
-   // Un-mirrored world position and physically accurate view vector for both main and reflection passes
-   float3 evalPos = float3(wp.x, wy, wp.z);
-   float3 rawToCam = camPos - wp;
-   float3 V = isMirrorPass
-      ? safeNormalize(float3(rawToCam.x, -rawToCam.y, rawToCam.z), float3(0.0f, 0.0f, 1.0f))
-      : safeNormalize(rawToCam, float3(0.0f, 0.0f, 1.0f));
-
-   float bldId = in.meta.x;
+   float bldId = rint(in.meta.x);
+   uint bldIdU = uint(max(0.0f, bldId));
    float role = in.meta.y;
    float towerH = max(in.meta.z, 1.0f);
    float partType = in.meta.w;
-   float hNorm = clamp(wy / towerH, 0.0f, 1.0f);
-
    bool isViaduct = bldId >= kViaductBldIdMin;
-   bool isWall = abs(N.y) < kWallNormalYMax;
-   bool isCurtainFacade = (!isViaduct && partType < kPartCurtainMax && isWall && role < kRoleTertiaryMax);
+   float isWall = step(abs(Ngeo.y), kWallNormalYMax);
 
-   // Orthonormal facade tangent frame matching CityMeshBuilder UV axes
-   float3 T = isWall
-      ? safeNormalize(cross(float3(0.0f, 1.0f, 0.0f), N), float3(1.0f, 0.0f, 0.0f))
-      : float3(1.0f, 0.0f, 0.0f);
-   float3 B = safeNormalize(cross(N, T), float3(0.0f, 1.0f, 0.0f));
+   float3 refUp = abs(Ngeo.y) < kRefUpNormalYLimit ? float3(0.0f, 1.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f);
+   float3 T = safeNormalize(cross(refUp, Ngeo), float3(1.0f, 0.0f, 0.0f));
+   float3 B = safeNormalize(cross(Ngeo, T), float3(0.0f, 1.0f, 0.0f));
+   if (B.y < 0.0f && isWall > kHalfScale) {
+      B = -B;
+      T = -T;
+   }
 
-   // Per-building subtle architectural facade variation (smoked obsidian, charcoal titanium, bronze-slate)
-   float bldTintSeed = hash12(float2(bldId, kBldTintHashSeed));
-   float3 titaniumTint = mix(
-      u.metalBaseAndPadding.xyz * kTitaniumCoolMetalScale + kTitaniumCoolOffset,
-      u.metalBaseAndPadding.xyz * kTitaniumWarmMetalScale + kTitaniumWarmOffset,
-      bldTintSeed
-   );
+   float heroLoad = role > kRoleBackgroundThreshold ? getHeroLoad(role, u) : 0.0f;
+   float heroHot = role > kRoleBackgroundThreshold ? getHeroBottleneck(role, u) : 0.0f;
 
-   // Default PBR material properties (anodized titanium trim / penthouse / roof / lattice)
-   float3 albedo = titaniumTint;
-   float metallic = kDefaultMetalMetallic;
-   float roughness = kDefaultMetalRoughness;
-   float3 F0 = mix(kDielectricF0, albedo, metallic);
-   float glassMask = 0.0f;
-   float3 shadedN = N;
-   float3 interiorRadiance = float3(0.0f);
-   float microAO = 1.0f;
-
-   if (isViaduct) {
-      // Sleek suspended brushed-titanium and dark smoked-glass optical bus channels
-      bool isDeckUnder = N.y < kViaductDeckUnderNormalMax;
-      bool isDeckTop = N.y > kViaductDeckTopNormalMin;
-
-      // Band-limited anodized titanium panel joints along channel length (zero distant moire)
-      float jointFw = fwidth(in.uv.y * kViaductJointFreq);
-      float jointDetail = 1.0f - smoothstep(kViaductJointDetailLo, kViaductJointDetailHi, jointFw);
-      float jointPhase = fract(in.uv.y * kViaductJointFreq);
-      float jointLine = smoothstep(kViaductJointLineOuter + jointFw, kViaductJointLineInner, min(jointPhase, 1.0f - jointPhase))
-         * jointDetail;
-      float brushDetail = 1.0f - smoothstep(
-         kViaductBrushDetailLo,
-         kViaductBrushDetailHi,
-         max(fwidth(in.uv.y * kViaductBrushFreqY), fwidth(in.uv.x * kViaductBrushFreqX))
-      );
-      float brushed = (valueNoise(float2(in.uv.y * kViaductBrushFreqY, in.uv.x * kViaductBrushFreqX)) - 0.5f) * brushDetail;
-
-      if (isDeckTop) {
-         // Deep smoked obsidian optical glass channel bed between laser fibers
-         albedo = kViaductTopAlbedo;
-         metallic = kViaductTopMetallic;
-         roughness = kViaductTopRoughness;
-         microAO = 1.0f - kViaductTopJointAo * jointLine;
-         F0 = kViaductTopF0;
-      } else if (isDeckUnder) {
-         // Sleek dark gunmetal brushed-titanium optical spine underside
-         albedo = titaniumTint * kViaductUnderAlbedoScale;
-         metallic = kViaductUnderMetallic;
-         roughness = kViaductUnderRoughness;
-         microAO = kViaductUnderBaseAo * (1.0f - kViaductFrameJointAo * jointLine);
-         F0 = mix(kDielectricF0, albedo, metallic);
-      } else {
-         // Slim dark anodized brushed-titanium side fascia and optical guardrail trim
-         albedo = titaniumTint * kViaductSideAlbedoScale;
-         metallic = kViaductSideMetallic;
-         roughness = kViaductSideRoughness;
-         microAO = (1.0f - kViaductFrameJointAo * jointLine);
-         F0 = mix(kDielectricF0, albedo, metallic);
+   // Fast reflection-pass shading: skips 3D parallax raycasting and full GGX PBR for 1/4-res blurred wet puddles
+   if (mirrorY < 0.0f) {
+      float3 mirrorCol = sampleNightEnvDiffuse(Ngeo, u) * kDefaultAlbedoDark * kMirrorAmbientScale;
+      if (!isViaduct && partType <= kPartPilasterMin && isWall > kHalfScale) {
+         int2 mirrorCell = int2(int(floor(in.uv.x / kMirrorRoomGridX)), int(floor(wy / kMirrorRoomGridY)));
+         float roomSeed = hashInt(mirrorCell.x, mirrorCell.y, bldIdU, kSaltRoomSeed);
+         bool isLobby = wy < kLobbyMaxHeight;
+         bool isStandbyHero = (role > kRoleBackgroundThreshold) && (heroLoad <= kStandbyLoadThreshold) && (heroHot < kHotActiveThreshold);
+         float occThresh = isLobby
+            ? kOccLobby
+            : (isStandbyHero ? kOccStandbyHero : (role > kRoleBackgroundThreshold ? clamp(kOccHeroBase - heroLoad * kOccHeroLoadWeight - heroHot * kOccHeroHotWeight, 0.0f, 1.0f) : kOccDefault));
+         if (roomSeed >= occThresh) {
+            float3 lightCol = resolveRoomLightColor(mirrorCell, bldIdU, role, wy, towerH, heroHot, isLobby, isStandbyHero, u);
+            mirrorCol += lightCol * kAvgLitLuminanceScale * kMirrorInteriorScale * (1.0f - night * kNightInteriorDim);
+         }
+      } else if (partType > kPartCoveMin && partType < kPartCoveMax) {
+         float3 coveCol = (role < kRolePrimaryHost && heroHot < kHotActiveThreshold)
+            ? u.primaryAndPadding.xyz
+            : ((role < kRoleBottleneckPeer || heroHot > kHotActiveThreshold)
+               ? u.crimsonAndPadding.xyz
+               : (role < kRoleSecondaryPeer ? u.secondaryAndPadding.xyz : u.amberAndPadding.xyz));
+         mirrorCol += coveCol * kCovePrimaryGain * (1.0f - night * kNightEmissiveDim);
+      } else if (partType > kPartMastMin && partType < kPartMastMax) {
+         float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(wy / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
+         mirrorCol += kMastBeaconColor * topTip * kMastBeaconGain;
       }
 
-      shadedN = safeNormalize(N + T * (brushed * kViaductBrushNormalAmp) + B * (jointLine * kViaductJointNormalAmp), N);
+      float mirrorDist = length(camPos - wp);
+      float mirrorFog = min(1.0f - exp(-mirrorDist * kMirrorFogDensity), kFogMaxAmt);
+      mirrorCol = mix(mirrorCol, u.fogColorAndPadding.xyz * kFogBaseBoost * (1.0f - night * kNightFogDim), mirrorFog);
+      return float4(sanitizeHdr(mirrorCol, kHdrSceneMax), 1.0f);
+   }
+
+   float archetype = hashInt(1, 0, bldIdU, kSaltArchetype);
+
+   float3 N = Ngeo;
+   float3 albedo = mix(kDefaultAlbedoDark, kDefaultAlbedoLight, archetype);
+   float metallic = kDefaultMetallic;
+   float roughness = kDefaultRoughness;
+   float3 F0 = kDielectricF0;
+   float surfaceAO = 1.0f;
+   float3 emissive = float3(0.0f);
+   float3 glassInterior = float3(0.0f);
+   float glassMask = 0.0f;
+
+   if (isViaduct) {
+      float seamCoord = in.uv.x * kViaductSeamScale;
+      float seamFw = max(fwidth(seamCoord), kViaductSeamMinFw);
+      float seamFade = 1.0f - smoothstep(kViaductSeamFadeStart, kViaductSeamFadeEnd, seamFw);
+      float seamDist = min(fract(seamCoord), 1.0f - fract(seamCoord));
+      float jointLine = (1.0f - smoothstep(seamFw * kHalfScale, seamFw * kViaductSeamWidthMul + kViaductSeamWidthBias, seamDist)) * seamFade;
+
+      if (partType > kPartLouverMin) {
+         albedo = kViaductRailAlbedo * (1.0f - jointLine * kViaductRailSeamDarken);
+         metallic = kViaductRailMetallic;
+         roughness = kViaductRailRoughness;
+         float edgeGlint = exp(-pow((in.uv.y - kViaductGlintUvY) * kViaductGlintSharpness, 2.0f));
+         emissive += mix(u.primaryAndPadding.xyz, kViaductGlintHighlight, kViaductGlintMix) * edgeGlint * kViaductGlintGain;
+      } else {
+         albedo = kViaductSpineAlbedo * (1.0f - jointLine * kViaductSpineSeamDarken);
+         metallic = kViaductSpineMetallic;
+         roughness = kViaductSpineRoughness;
+         surfaceAO *= (Ngeo.y < kViaductUndersideNormalY) ? kViaductUndersideAo : kViaductTopAo;
+      }
+   } else if (partType > kPartLouverMin) {
+      // Dark matte anodized steel architectural mechanical louvers & chiller penthouses
+      float louverFreq = wy * kLouverHeightFreq;
+      float louverFw = fwidth(louverFreq);
+      float louverFade = 1.0f - smoothstep(kLouverFadeStart, kLouverFadeEnd, louverFw);
+      float louverWave = sin(louverFreq * kTwoPi) * louverFade;
+
+      albedo = kLouverAlbedo;
+      metallic = kLouverMetallic;
+      roughness = kLouverRoughness;
+      surfaceAO *= (kLouverAoBase + kLouverAoSpan * clamp(louverWave * kHalfScale + kHalfScale, 0.0f, 1.0f));
+      N = safeNormalize(Ngeo + B * (louverWave * kLouverNormalPerturb), Ngeo);
    } else if (partType > kPartLatticeMin) {
-      // Offline Lattice weathered structural steel frame
-      float grainFade = 1.0f - smoothstep(
-         kLatticeGrainFadeLo,
-         kLatticeGrainFadeHi,
-         max(fwidth(in.uv.x * kLatticeGrainFreq.x), fwidth(in.uv.y * kLatticeGrainFreq.y))
-      );
-      float grain = (valueNoise(in.uv * kLatticeGrainFreq) - 0.5f) * grainFade;
-      albedo = kLatticeBaseAlbedo + u.metalBaseAndPadding.xyz * kLatticeMetalScale;
-      metallic = kLatticeMetallic;
-      roughness = kLatticeRoughness;
-      shadedN = safeNormalize(N + B * (grain * kLatticeNormalPerturb), N);
-      F0 = mix(kDielectricF0, albedo, metallic);
-   } else if (isCurtainFacade) {
-      // Photorealistic smoked glass curtain wall + band-limited anodized titanium mullions & spandrels
-      float floorFreq = (role > kRoleHeroMin)
-         ? kCurtainHeroFloorFreq
-         : (kCurtainCityFloorFreqMin + kCurtainCityFloorFreqRange * hash12(float2(bldId, kCurtainFloorHashSeed)));
-      float bayFreq = (role > kRoleHeroMin)
-         ? kCurtainHeroBayFreq
-         : (kCurtainCityBayFreqMin + kCurtainCityBayFreqRange * hash12(float2(bldId, kCurtainBayHashSeed)));
-      float2 grid = float2(in.uv.x * bayFreq, wy * floorFreq);
+      // Dark structural steel lattice mast for offline peer nodes
+      albedo = kOfflineLatticeAlbedo;
+      metallic = kOfflineLatticeMetallic;
+      roughness = kOfflineLatticeRoughness;
+   } else if (partType > kPartPilasterMin || isWall < kHalfScale) {
+      // Architectural corner pilasters, setback ledges, rooftop concrete & mechanical trim
+      float2 toneUv = (isWall > kHalfScale ? float2(in.uv.x, wy) : wp.xz) * kStructuralNoiseTexScale + bldId * kStructuralNoiseTexScale;
+      float lowTone = kStructuralToneBase + kStructuralToneAmp * noiseTex.sample(wrapSamp, toneUv).b;
+      if (isWall < kHalfScale) {
+         albedo = kRoofConcreteAlbedo * lowTone;
+         metallic = kRoofConcreteMetallic;
+         roughness = mix(kRoofRoughMin, kRoofRoughMax, smoothstep(kRoofRoughToneLow, kRoofRoughToneHigh, lowTone));
+      } else {
+         bool isStoneFrame = archetype > kStoneArchetypeMin && archetype < kStoneArchetypeMax && role < kRoleBackgroundThreshold;
+         albedo = isStoneFrame
+            ? kStoneFrameAlbedo * lowTone
+            : (u.metalBaseAndPadding.xyz * kMetalFrameBoost + kMetalFrameBias) * lowTone;
+         metallic = isStoneFrame ? kStoneMetallic : kMetalFrameMetallic;
+         roughness = isStoneFrame ? kStoneRoughness : kMetalFrameRoughness;
+      }
+   } else {
+      // Curtain-wall facade with fwidth-antialiased mullions, smoked glass, and 3D interior room mapping
+      float floorH = (role > kRoleBackgroundThreshold) ? kHeroFloorHeight : mix(kBgFloorHeightMin, kBgFloorHeightMax, archetype);
+      float bayW = (role > kRoleBackgroundThreshold) ? kHeroBayWidth : mix(kBgBayWidthMin, kBgBayWidthMax, hashInt(2, 0, bldIdU, kSaltBayWidth));
+      float2 grid = float2(in.uv.x / bayW, wy / floorH);
       float2 cell = floor(grid);
       float2 f = fract(grid);
 
-      // True unfiltered fwidth anti-aliasing prevents distant moire shimmering and specular flicker
-      float2 rawFw = fwidth(grid);
-      float maxFw = max(rawFw.x, rawFw.y);
-      float gridDetail = 1.0f - smoothstep(kCurtainGridDetailLo, kCurtainGridDetailHi, maxFw);
-      float fineDetail = 1.0f - smoothstep(kCurtainFineDetailLo, kCurtainFineDetailHi, maxFw);
-      float2 fw = clamp(rawFw * kCurtainFwScale, float2(kCurtainFwMin), float2(kCurtainFwMax));
+      float2 fw = max(fwidth(grid), kGridMinFwidth);
+      float maxFw = max(fw.x, fw.y);
+      float mullionVis = 1.0f - smoothstep(kMullionFadeStart, kMullionFadeEnd, maxFw);
+      float detailFade = 1.0f - smoothstep(kDetailFadeStart, kDetailFadeEnd, maxFw);
 
-      float gxMask = smoothstep(kCurtainMullionWidth - fw.x, kCurtainMullionWidth + fw.x, f.x)
-         * smoothstep(1.0f - kCurtainMullionWidth + fw.x, 1.0f - kCurtainMullionWidth - fw.x, f.x);
-      float gyMask = smoothstep(kCurtainSpandrelBottom - fw.y, kCurtainSpandrelBottom + fw.y, f.y)
-         * smoothstep(kCurtainSpandrelTop + fw.y, kCurtainSpandrelTop - fw.y, f.y);
-      float exactGlass = gxMask * gyMask;
-      // Blend toward exact analytical pane area ratio (0.78 * 0.72 = 0.5616) when sub-pixel
-      float filteredGlass = mix(kCurtainAvgGlassRatio, exactGlass, gridDetail);
+      float mullionW = (archetype < kArchetypeSleekMax)
+         ? kMullionWidthSleek
+         : ((archetype < kArchetypeClassicMax) ? kMullionWidthClassic : kMullionWidthModern);
+      float spandrelBot = (wy < kLobbyMaxHeight)
+         ? kSpandrelBotLobby
+         : ((archetype < kArchetypeSleekMax) ? kSpandrelBotSleek : kSpandrelBotStandard);
+      float spandrelTop = (archetype < kArchetypeSleekMax) ? kSpandrelTopSleek : kSpandrelTopStandard;
 
-      // Smooth fwidth-filtered architectural horizontal cuts (zero jagged stair-step flicker)
-      float wyFw = max(kCurtainWyFwMin, fwidth(wy));
-      float mechPhase = fract((wy + kCurtainMechOffset) / kCurtainMechPeriod);
-      float mechBand = step(kCurtainMechMinHeight, towerH)
-         * smoothstep(kCurtainMechPhaseLo - wyFw * kCurtainMechFwScale, kCurtainMechPhaseHi + wyFw * kCurtainMechFwScale, mechPhase)
-         * (1.0f - smoothstep(kCurtainMechFadeLo, kCurtainMechFadeHi, wyFw / kCurtainMechFwDiv));
-      float topCapCut = smoothstep(towerH - kCurtainTopCapMargin + wyFw, towerH - kCurtainTopCapMargin - wyFw, wy);
-      float basePlinthCut = smoothstep(kCurtainBasePlinthHeight - wyFw, kCurtainBasePlinthHeight + wyFw, wy);
+      float aaX = max(fw.x * kMullionAaScale, kMullionAaMin);
+      float aaY = max(fw.y * kMullionAaScale, kMullionAaMin);
+      float gx = smoothstep(mullionW - aaX, mullionW + aaX, f.x)
+         * smoothstep(1.0f - mullionW + aaX, 1.0f - mullionW - aaX, f.x);
+      float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
+         * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
+      float heightBounds = smoothstep(kFacadeBaseFadeLow, kFacadeBaseFadeHigh, wy)
+         * smoothstep(towerH - kFacadeTopFadeOuter, towerH - kFacadeTopFadeInner, wy);
 
-      glassMask = filteredGlass * topCapCut * basePlinthCut * (1.0f - mechBand * kCurtainMechMaskWeight);
+      float avgGlassFrac = (1.0f - kDoubleScale * mullionW) * (spandrelTop - spandrelBot);
+      glassMask = mix(avgGlassFrac, gx * gy, mullionVis) * heightBounds;
 
-      // Band-limited structural titanium mullions and subtle per-pane glass warpage
-      float brushed = (valueNoise(float2(in.uv.x * kCurtainBrushFreqX, wy * kCurtainBrushFreqY)) - 0.5f)
-         * kCurtainBrushAmp * fineDetail;
-      float spandrelLip = (
-         smoothstep(kCurtainLipOuter, kCurtainLipInner, abs(f.y - kCurtainSpandrelBottom))
-         - smoothstep(kCurtainLipOuter, kCurtainLipInner, abs(f.y - kCurtainSpandrelTop))
-      ) * fineDetail;
-      float3 metalN = safeNormalize(N + T * brushed + B * (spandrelLip * kCurtainLipNormalAmp), N);
-
-      float2 paneWarp = float2(
-         hash13(float3(cell, bldId * kCurtainWarpSeedX)) - 0.5f,
-         hash13(float3(cell, bldId * kCurtainWarpSeedY)) - 0.5f
-      ) * (kCurtainWarpAmp * fineDetail);
-      float3 glassN = safeNormalize(N + T * paneWarp.x + B * paneWarp.y, N);
-
-      shadedN = safeNormalize(mix(metalN, glassN, glassMask), N);
-
-      // Smoked architectural low-iron glass vs anodized titanium frame + geometric specular AA roughness lift
-      float3 smokedGlassAlbedo = kSmokedGlassBaseAlbedo + u.metalBaseAndPadding.xyz * kSmokedGlassMetalScale;
-      albedo = mix(titaniumTint, smokedGlassAlbedo, glassMask);
-      metallic = mix(kCurtainFrameMetallic, kCurtainGlassMetallic, glassMask);
-      roughness = clamp(
-         mix(kCurtainFrameRoughness, kCurtainGlassRoughness, glassMask) + (1.0f - gridDetail) * kCurtainFarRoughLift,
-         kCurtainGlassRoughness,
-         kCurtainRoughnessMax
+      float2 uvPane = clamp(
+         float2(
+            (f.x - mullionW) / max(1.0f - kDoubleScale * mullionW, kPaneDivisorFloor),
+            (f.y - spandrelBot) / max(spandrelTop - spandrelBot, kPaneDivisorFloor)
+         ),
+         0.0f,
+         1.0f
       );
-      F0 = mix(mix(kDielectricF0, titaniumTint, kCurtainFrameMetallic), kCurtainGlassF0, glassMask);
 
-      // Spandrel recess and mullion seam AO
-      float mullionAO = mix(kCurtainMullionAoMin, 1.0f, smoothstep(0.0f, kCurtainMullionAoWidth, min(f.x, 1.0f - f.x)));
-      microAO = mix(1.0f, mix(mullionAO, 1.0f, glassMask * kCurtainGlassAoLift), gridDetail);
+      float pillowX = (uvPane.x - kHalfScale) * kGlassPillowX * detailFade;
+      float pillowY = (uvPane.y - kHalfScale) * kGlassPillowY * detailFade;
+      N = safeNormalize(Ngeo + T * (pillowX * glassMask) + B * (pillowY * glassMask), Ngeo);
 
-      if (glassMask > kCurtainGlassEvalThreshold) {
-         float2 roomUv = clamp(
-            float2(
-               (f.x - kCurtainMullionWidth) / max(1.0f - 2.0f * kCurtainMullionWidth, kCurtainPaneSpanMin),
-               (f.y - kCurtainSpandrelBottom) / max(kCurtainSpandrelTop - kCurtainSpandrelBottom, kCurtainPaneSpanMin)
-            ),
-            kUvClampMin,
-            kUvClampMax
-         );
-         interiorRadiance = evalInteriorRoom(
-            roomUv, cell, rawFw, bldId, role, hNorm, wy,
-            V, N, T, B, time, spike, bottleneck, u
+      bool stonePier = archetype >= kArchetypeSleekMax && archetype < kStonePierArchetypeMax && role < kRoleBackgroundThreshold;
+      float3 frameAlbedo = stonePier
+         ? kStoneFrameAlbedo
+         : (u.metalBaseAndPadding.xyz * kFacadeMetalBoost + kFacadeMetalBias);
+
+      albedo = mix(frameAlbedo, kSmokedGlassAlbedo, glassMask);
+      metallic = mix(stonePier ? kStoneMetallic : kMetalFrameMetallic, kSmokedGlassMetallic, glassMask);
+      roughness = clamp(
+         mix(stonePier ? kFacadeStoneRough : kMetalFrameRoughness, kSmokedGlassRough, glassMask) + (1.0f - mullionVis) * kSubpixelRoughLift,
+         kSmokedGlassRough,
+         kFacadeRoughMax
+      );
+
+      if (glassMask > kGlassMaskEpsilon) {
+         int2 roomCell = int2(int(floor(cell.x * kHalfScale)), int(cell.y));
+         float2 uvRoom = float2(fract(grid.x * kHalfScale), uvPane.y);
+         glassInterior = evalInteriorRoom(
+            uvRoom, uvPane, roomCell, bldIdU, role, wy, towerH, heroLoad, heroHot,
+            I, T, B, Ngeo, detailFade, time, spike, u
          );
       }
-   } else if (partType > kPartPilasterMin && partType < kPartPilasterMax) {
-      // Architectural structural pilasters, setbacks, mechanical decks, docking housings, and roof slabs
-      if (N.y > kRoofNormalYMin) {
-         // Gravel/membrane roof surface with subtle architectural panel seams
-         float roofTile = valueNoise(evalPos.xz * kRoofTileFreq);
-         albedo = titaniumTint * kRoofAlbedoScale + kRoofTileTint * roofTile;
-         metallic = kRoofMetallic;
-         roughness = kRoofRoughness;
-         F0 = kDielectricF0;
-      } else {
-         // Protruding corner pilasters, structural ribs, and docking housings (band-limited brushed titanium)
-         float seamFw = fwidth(wy * kPilasterSeamFreq);
-         float detailFade = 1.0f - smoothstep(
-            kPilasterDetailFadeLo,
-            kPilasterDetailFadeHi,
-            max(seamFw, fwidth(in.uv.x * kPilasterDetailFwXFreq))
-         );
-         float brushed = (valueNoise(float2(in.uv.x * kPilasterBrushFreqX, wy * kPilasterBrushFreqY)) - 0.5f)
-            * kPilasterBrushAmp * detailFade;
-         float panelSeam = smoothstep(kPilasterSeamLo - seamFw, kPilasterSeamHi, fract(wy * kPilasterSeamFreq))
-            * (1.0f - smoothstep(kPilasterSeamFadeLo, kPilasterSeamFadeHi, seamFw));
-         albedo = titaniumTint * (kPilasterAlbedoBase - kPilasterSeamDarken * panelSeam);
-         metallic = kPilasterMetallic;
-         roughness = clamp(
-            kPilasterRoughnessMin + (1.0f - detailFade) * kPilasterFarRoughLift,
-            kPilasterRoughnessMin,
-            kPilasterRoughnessMax
-         );
-         shadedN = safeNormalize(N + T * brushed + B * (panelSeam * kPilasterSeamNormalAmp), N);
-         F0 = mix(kDielectricF0, albedo, metallic);
-      }
-   } else if (partType > kPartAntennaMin && partType < kPartAntennaMax) {
-      // Tapered rooftop antennas and spires (brushed stainless steel)
-      albedo = kAntennaSteelAlbedo;
-      metallic = kAntennaMetallic;
-      roughness = kAntennaRoughness;
-      F0 = mix(kDielectricF0, albedo, metallic);
    }
 
-   // Street-level canyon AO + vertical corner grounding
-   float streetAO = mix(kStreetAoMin, 1.0f, smoothstep(0.0f, kStreetAoHeight, wy));
-   float ao = streetAO * microAO;
+   // Subtle hero tower recessed architectural light coves
+   if (partType > kPartCoveMin && partType < kPartCoveMax) {
+      bool isStandbyHero = (role > kRoleBackgroundThreshold) && (heroLoad <= kStandbyLoadThreshold) && (heroHot < kHotActiveThreshold);
+      albedo = kCoveBezelAlbedo;
+      metallic = kCoveBezelMetallic;
+      roughness = kCoveBezelRoughness;
 
-   // -------------------------------------------------------------------------
-   // COOK-TORRANCE GGX DIRECT LIGHTING + ANALYTICAL NIGHT-CITY IBL REFLECTIONS
-   // -------------------------------------------------------------------------
-   float NdotV = max(dot(shadedN, V), kSmallEpsilon);
-   float3 R = reflect(-V, shadedN);
+      float coveSoft = kCoveSoftBase + kCoveSoftSpan * pow(max(dot(Ngeo, V), kEpsilon), kCoveSoftExp);
+      if (isStandbyHero) {
+         emissive += u.primaryAndPadding.xyz * kCoveStandbyGain * coveSoft;
+      } else if (role < kRolePrimaryHost && heroHot < kHotActiveThreshold) {
+         float pulse = kCovePrimaryPulseBase + kCovePrimaryPulseAmp * sin(time * kCovePrimaryPulseSpeed - wy * kCovePrimaryPulseYFreq);
+         emissive += mix(u.primaryAndPadding.xyz, kCovePrimaryHighlight, kCovePrimaryMix) * kCovePrimaryGain * pulse * coveSoft;
+      } else if (role < kRoleBottleneckPeer || heroHot > kHotActiveThreshold) {
+         float pulse = kCoveBottleneckPulseBase + kCoveBottleneckPulseAmp * sin(time * kCoveBottleneckPulseSpeed - wy * kCoveBottleneckPulseYFreq) + spike * kCoveBottleneckSpikeBoost;
+         emissive += mix(u.crimsonAndPadding.xyz, kCoveBottleneckAccent, kCoveBottleneckMix) * kCoveBottleneckGain * pulse * coveSoft;
+      } else if (role < kRoleSecondaryPeer) {
+         emissive += u.secondaryAndPadding.xyz * kCoveSecondaryGain * coveSoft;
+      } else {
+         emissive += mix(u.amberAndPadding.xyz, u.primaryAndPadding.xyz, kCoveTertiaryMix) * kCoveTertiaryGain * coveSoft;
+      }
+   } else if (partType > kPartMastMin && partType < kPartMastMax) {
+      // Dark structural steel aviation mast with crisp red pulsing warning tip
+      albedo = kMastAlbedo;
+      metallic = kMastMetallic;
+      roughness = kMastRoughness;
+      float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(wy / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
+      float beaconPulse = kHalfScale + kHalfScale * sin(time * kMastBeaconPulseSpeed + bldId * kMastBeaconPhaseMul);
+      emissive += kMastBeaconColor * topTip * kMastBeaconGain * beaconPulse;
+   }
 
-   // Analytical sky/city IBL specular + hemisphere diffuse ambient
-   float3 envSpec = sampleNightEnv(R, roughness, u);
-   float3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
-   float3 kD_ibl = (1.0f - F_ibl) * (1.0f - metallic);
-   float3 hemiIrradiance = mix(
-      u.floorBaseAndPadding.xyz * 2.0f + u.skyZenithAndPadding.xyz * kHemiZenithWeight,
-      u.skyHorizonAndPadding.xyz * kHemiHorizonGain + kHemiSkyBias,
-      shadedN.y * 0.5f + 0.5f
-   );
+   float canyonAO = mix(kCanyonAoMin, 1.0f, smoothstep(0.0f, kCanyonAoHeight, wy));
+   float totalAO = surfaceAO * canyonAO;
 
-   float3 col = (kD_ibl * albedo * hemiIrradiance + F_ibl * envSpec * mix(kIblSpecMetalGain, kIblSpecGlassGain, glassMask)) * ao;
+   float3 dielectricF0 = mix(kDielectricF0, kGlassDielectricF0, glassMask);
+   F0 = mix(dielectricF0, albedo, metallic);
 
-   // Primary directional moonlight / storm-cloud rim key light
-   float3 keyDir = normalize(kKeyLightDirRaw);
-   float3 keyRad = (u.skyHorizonAndPadding.xyz * kKeyLightHorizGain + kKeyLightTintBias) * (1.0f - night * kKeyLightNightDim);
-   col += cookTorranceDirect(shadedN, V, keyDir, keyRad, albedo, metallic, roughness, F0) * ao;
+   float NdotV = max(dot(N, V), kMinNdotV);
+   float3 R = reflect(-V, N);
 
-   // Subtle cool opposite architectural rim fill
-   float3 rimDir = normalize(kRimLightDirRaw);
-   float3 rimRad = (u.skyHorizonAndPadding.xyz * kRimLightHorizGain + kRimLightTintBias) * (1.0f - night * kRimLightNightDim);
-   col += cookTorranceDirect(shadedN, V, rimDir, rimRad, albedo, metallic, roughness, F0) * ao;
+   float3 F_env = fresnelSchlickRoughness(NdotV, F0, roughness);
+   float specAtten = 1.0f - roughness * kEnvSpecRoughAtten;
+   float3 envSpec = sampleNightEnv(R, roughness, time, u, noiseTex, wrapSamp) * F_env * specAtten * mix(kEnvSpecOpaqueGain, kEnvSpecGlassGain, glassMask);
+   float3 envDiff = sampleNightEnvDiffuse(N, u) * (1.0f - F_env) * (1.0f - metallic) * albedo;
 
-   // Dynamic hero citadel and elevated highway local PBR light spill
-   float spillScale = isViaduct ? kViaductSpillScale : 1.0f;
+   float3 col = (envDiff * kEnvDiffWeight + envSpec) * totalAO;
 
-   float3 dPrimary = kPrimaryHostLightPos - evalPos;
-   float attPrimary = 1.0f / (1.0f + dot(dPrimary, dPrimary) * kPrimarySpillFalloff);
-   col += cookTorranceDirect(
-      shadedN, V, safeNormalize(dPrimary, float3(0.0f, 1.0f, 0.0f)),
-      u.primaryAndPadding.xyz * (kPrimarySpillGain * attPrimary * spillScale),
-      albedo, metallic, roughness, F0
-   );
+   float3 keyDir = normalize(kKeyMoonDir);
+   float3 rimDir = normalize(kRimLightDir);
+   col += evalPbrDirect(N, V, keyDir, kKeyLightRadiance, albedo, metallic, roughness, F0) * totalAO;
+   col += evalPbrDirect(N, V, rimDir, kRimLightRadiance, albedo, metallic, roughness, F0) * totalAO;
 
-   if (bottleneck > kBottleneckSpillTrigger || spike > kBottleneckSpillTrigger) {
-      float3 dBottleneck = kBottleneckPeerLightPos - evalPos;
-      float attBottleneck = 1.0f / (1.0f + dot(dBottleneck, dBottleneck) * kBottleneckSpillFalloff);
-      float bottleneckPulse = (1.0f + kBottleneckPulseAmp * sin(time * kBottleneckPulseFreq) + spike * kBottleneckPulseSpike)
-         * clamp(bottleneck + spike * kBottleneckLoadSpikeWeight, 0.0f, kBottleneckMax);
-      col += cookTorranceDirect(
-         shadedN, V, safeNormalize(dBottleneck, float3(0.0f, 1.0f, 0.0f)),
-         u.crimsonAndPadding.xyz * (kBottleneckSpillGain * attBottleneck * bottleneckPulse),
+   float bounceAtten = exp(-wy * kBounceDecay);
+   if (bounceAtten > kDirectLightMinAtten) {
+      col += evalPbrDirect(N, V, float3(0.0f, -1.0f, 0.0f), kBounceLightColor * bounceAtten, albedo, metallic, roughness, F0);
+   }
+
+   // Physically restrained hero spire point-light spill (distance-culled when negligible)
+   float spillScale = isViaduct ? kViaductSpillScale : kBuildingSpillScale;
+
+   float3 dPrimaryHost = kPrimaryHostLightPos - pEval;
+   float attPrimaryHost = 1.0f / (1.0f + dot(dPrimaryHost, dPrimaryHost) * kPrimaryHostLightFalloff);
+   if (attPrimaryHost > kDirectLightMinAtten) {
+      col += evalPbrDirect(
+         N, V, safeNormalize(dPrimaryHost, float3(0.0f, 1.0f, 0.0f)),
+         u.primaryAndPadding.xyz * (kPrimaryHostLightGain * attPrimaryHost * spillScale),
          albedo, metallic, roughness, F0
       );
    }
 
-   float3 dSecondary = kSecondaryPeerLightPos - evalPos;
-   float attSecondary = 1.0f / (1.0f + dot(dSecondary, dSecondary) * kSecondarySpillFalloff);
-   col += cookTorranceDirect(
-      shadedN, V, safeNormalize(dSecondary, float3(0.0f, 1.0f, 0.0f)),
-      u.secondaryAndPadding.xyz * (kSecondarySpillGain * attSecondary * spillScale),
-      albedo, metallic, roughness, F0
-   );
-
-   // Subtle elevated highway bounce illumination onto nearby towers and viaduct undersides
-   float hwyBand = exp(-pow((wy - kHwyBounceCenterY) * kHwyBounceWidthY, 2.0f));
-   float hwyProx = exp(-pow((wp.z - kHwyProxZOffset) * kHwyProxZScale, 2.0f)) * kHwyProxZWeight
-      + exp(-pow((wp.x * 0.5f + wp.z - kHwyProxDiagOffset) * kHwyProxDiagScale, 2.0f)) * kHwyProxDiagWeight;
-   float3 hwyBounce = mix(u.primaryAndPadding.xyz, u.secondaryAndPadding.xyz, kHwyBounceTintMix) * hwyBand * hwyProx;
-   col += hwyBounce * (albedo * kHwyBounceAlbedoGain + F_ibl * kHwyBounceSpecGain) * kHwyBounceTotalGain;
-
-   // Physically grounded Fresnel-transmitted 3D interior room illumination through smoked glass
-   if (glassMask > kCurtainGlassEvalThreshold) {
-      float3 glassTransmittance = (1.0f - F_ibl) * kGlassTransmittanceTint;
-      col += interiorRadiance * glassTransmittance * glassMask * (1.0f - night * kBuildingNightEmissiveDim);
+   float3 dBottleneckPeer = kBottleneckPeerLightPos - pEval;
+   float attBottleneckPeer = 1.0f / (1.0f + dot(dBottleneckPeer, dBottleneckPeer) * kBottleneckPeerLightFalloff);
+   float bottleneckIntensity = max(kBottleneckPeerMinIntensity, u.heroLoads0.y * kBottleneckPeerLoadWeight + u.heroLoads1.z * kBottleneckPeerHotWeight);
+   if (attBottleneckPeer > kDirectLightMinAtten) {
+      float bottleneckPulse = (1.0f + kBottleneckPeerLightPulseAmp * sin(time * kBottleneckPeerLightPulseSpeed) + spike * kBottleneckPeerLightSpikeBoost) * bottleneckIntensity;
+      col += evalPbrDirect(
+         N, V, safeNormalize(dBottleneckPeer, float3(0.0f, 1.0f, 0.0f)),
+         u.crimsonAndPadding.xyz * (kBottleneckPeerLightGain * attBottleneckPeer * bottleneckPulse),
+         albedo, metallic, roughness, F0
+      );
    }
 
-   // Subtle recessed architectural light coves, optical docking port apertures, and spire aviation tips
-   float3 emissive = float3(0.0f);
-   if (partType > kPartCoveMin && partType < kPartCoveMax) {
-      float coveVignette = kCoveVignetteBase + kCoveVignetteAmp * clamp(dot(N, V), 0.0f, 1.0f);
-      if (role < kRolePrimaryMax) {
-         // Distinguish Primary Host optical docking port aperture collar from recessed vertical atrium coves
-         float isDockAperture = smoothstep(kPrimaryDockLoOuter, kPrimaryDockLoInner, wy)
-            * smoothstep(kPrimaryDockHiOuter, kPrimaryDockHiInner, wy);
-         float pulse = kPrimaryCovePulseBase + kPrimaryCovePulseAmp * sin(time * 2.0f - wy * kPrimaryCovePulseHeightFreq);
-         float3 coveTint = mix(u.primaryAndPadding.xyz, u.brightAndPadding.xyz, kPrimaryCoveBrightMix);
-         float coveStrength = mix(
-            kPrimaryCoveBaseStrength * coveVignette * (kPrimaryCoveAtriumBase + exp(-wy * kPrimaryCoveAtriumDecay) * kPrimaryCoveAtriumAmp),
-            kPrimaryDockStrength,
-            isDockAperture
-         );
-         emissive += coveTint * coveStrength * pulse;
-      } else if (role < kRoleBottleneckMax) {
-         // Bottleneck Peer docking aperture and thermal status fin
-         float isDockAperture = smoothstep(kBottleneckDockLoOuter, kBottleneckDockLoInner, wy)
-            * smoothstep(kBottleneckDockHiOuter, kBottleneckDockHiInner, wy);
-         float activeHeat = smoothstep(kHeatSmoothMin, kHeatSmoothMax, bottleneck + spike * kHeatSpikeWeight);
-         float pulse = 1.0f + kBottleneckCovePulseAmp * sin(time * kBottleneckCovePulseFreq - wy * kBottleneckCovePulseHeightFreq)
-            + spike * kBottleneckCovePulseSpike;
-         float3 standbyFin = mix(u.skyHorizonAndPadding.xyz * kBottleneckStandbyHorizGain, u.brightAndPadding.xyz, kBottleneckStandbyBrightMix)
-            * mix(kBottleneckStandbyCoveStrength, kBottleneckStandbyDockStrength, isDockAperture);
-         float3 hotFin = mix(u.crimsonAndPadding.xyz, kBottleneckHotFinEmber, kBottleneckHotFinMix)
-            * mix(kBottleneckHotCoveStrength * coveVignette, kBottleneckHotDockStrength, isDockAperture) * pulse;
-         emissive += mix(standbyFin, hotFin, activeHeat);
-      } else if (role < kRoleSecondaryMax) {
-         // Secondary Peer docking aperture and cove
-         float isDockAperture = smoothstep(kSecondaryDockLoOuter, kSecondaryDockLoInner, wy)
-            * smoothstep(kSecondaryDockHiOuter, kSecondaryDockHiInner, wy);
-         emissive += mix(u.secondaryAndPadding.xyz, u.brightAndPadding.xyz, kSecondaryCoveBrightMix)
-            * mix(kPeerCoveBaseStrength * coveVignette, kPeerDockStrength, isDockAperture);
-      } else {
-         // Tertiary Peer docking aperture and cove
-         float isDockAperture = smoothstep(kTertiaryDockLoOuter, kTertiaryDockLoInner, wy)
-            * smoothstep(kTertiaryDockHiOuter, kTertiaryDockHiInner, wy);
-         emissive += mix(u.amberAndPadding.xyz, u.brightAndPadding.xyz, kTertiaryCoveBrightMix)
-            * mix(kPeerCoveBaseStrength * coveVignette, kPeerDockStrength, isDockAperture);
-      }
-   } else if (partType > kPartAntennaMin && partType < kPartAntennaMax) {
-      // Subtle rooftop antenna aircraft warning tip
-      float tip = smoothstep(kAntennaTipStart, 1.0f, hNorm);
-      float3 tipCol = (role > kRoleBottleneckMin && role < kRoleBottleneckMax
-         && (bottleneck > kAntennaBottleneckTrigger || spike > kAntennaSpikeTrigger))
-         ? u.crimsonAndPadding.xyz
-         : ((role > kRoleSecondaryMin && role < kRoleSecondaryMax) ? u.secondaryAndPadding.xyz : u.brightAndPadding.xyz);
-      emissive += tipCol * tip * kAntennaTipIntensity;
+   float3 dSecondaryPeer = kSecondaryPeerLightPos - pEval;
+   float attSecondaryPeer = 1.0f / (1.0f + dot(dSecondaryPeer, dSecondaryPeer) * kSecondaryPeerLightFalloff);
+   float secondaryIntensity = max(kSecondaryPeerMinIntensity, u.heroLoads0.z * kSecondaryPeerLoadWeight);
+   if (attSecondaryPeer > kDirectLightMinAtten) {
+      col += evalPbrDirect(
+         N, V, safeNormalize(dSecondaryPeer, float3(0.0f, 1.0f, 0.0f)),
+         u.secondaryAndPadding.xyz * (kSecondaryPeerLightGain * attSecondaryPeer * secondaryIntensity),
+         albedo, metallic, roughness, F0
+      );
    }
 
-   col += emissive * (1.0f - night * kBuildingNightEmissiveDim);
+   // Composite 3D interior room behind dark smoked architectural glass
+   if (glassMask > kGlassMaskEpsilon) {
+      float3 glassTrans = (1.0f - F_env) * kGlassInteriorTint;
+      col += glassInterior * glassTrans * glassMask * (1.0f - night * kNightInteriorDim);
+   }
 
-   // Smooth atmospheric night aerial perspective + low valley mist scattering
+   col += emissive * (1.0f - night * kNightEmissiveDim);
+
+   // Smooth aerial perspective night haze
    float dist = length(camPos - wp);
-   float distFog = 1.0f - exp(-pow(dist * kBldFogDistScale, kBldFogDistPow));
-   float heightFog = exp(-wy * kBldFogHeightDecay) * (1.0f - exp(-dist * kBldFogHeightDistScale)) * kBldFogHeightGain;
-   float fogAmt = clamp(distFog + heightFog, 0.0f, kBldFogMaxAmt);
+   float distFog = 1.0f - exp(-pow(max(dist * kDistFogDensity, kEpsilon), kDistFogExp));
+   float heightFog = exp(-wy * kHeightFogDecay) * (1.0f - exp(-dist * kHeightFogDistDensity)) * kHeightFogWeight;
+   float fogAmt = min(clamp(distFog + heightFog, 0.0f, 1.0f), kFogMaxAmt);
 
-   float3 fogCol = u.fogColorAndPadding.xyz;
-   fogCol += u.crimsonAndPadding.xyz * kBldFogCrimsonGain
-      * exp(-length(wp.xz - kBottleneckPeerPosXZ) * kBldFogCrimsonDecay) * (1.0f + spike * kBldFogCrimsonSpike) * bottleneck;
-   fogCol += u.primaryAndPadding.xyz * kBldFogPrimaryGain * exp(-length(wp.xz) * kBldFogPrimaryDecay);
-   fogCol += u.secondaryAndPadding.xyz * kBldFogSecondaryGain
-      * exp(-length(wp.xz - kSecondaryPeerPosXZ) * kBldFogSecondaryDecay);
-   fogCol *= (1.0f - night * kBldFogNightDim);
+   float3 fogCol = u.fogColorAndPadding.xyz * kFogBaseBoost;
+   fogCol += u.crimsonAndPadding.xyz * kFogBottleneckGain * exp(-length(wp.xz - kBottleneckPeerLightPos.xz) * kFogBottleneckDecay) * bottleneckIntensity * (1.0f + spike * kFogBottleneckSpikeBoost);
+   fogCol += u.primaryAndPadding.xyz * kFogPrimaryGain * exp(-length(wp.xz) * kFogPrimaryDecay);
+   fogCol += u.secondaryAndPadding.xyz * kFogSecondaryGain * exp(-length(wp.xz - kSecondaryPeerLightPos.xz) * kFogSecondaryDecay) * secondaryIntensity;
+   fogCol *= (1.0f - night * kNightFogDim);
 
    col = mix(col, fogCol, fogAmt);
    return float4(sanitizeHdr(col, kHdrSceneMax), 1.0f);
@@ -1672,92 +1557,132 @@ fragment float4 buildingFragment(
 // ---------------------------------------------------------------------------
 // 3. WET RAIN-SLICKED OBSIDIAN PLAZA WITH SUBTLE PCB MICRO-TRACES
 // ---------------------------------------------------------------------------
-constant float kFloorMacroNoiseFreq = 0.095f;
-constant float kFloorMidNoiseFreq = 0.65f;
-constant float2 kFloorMidNoiseOffset = float2(14.3f, -9.1f);
-constant float kFloorFineNoiseFreq = 3.1f;
-constant float2 kFloorFineXDrift = float2(0.14f, -0.08f);
-constant float2 kFloorFineZOffset = float2(5.7f, 11.4f);
-constant float2 kFloorFineZDrift = float2(-0.10f, 0.09f);
-constant float kFloorPuddleLo = 0.30f;
-constant float kFloorPuddleHi = 0.76f;
-constant float kFloorPuddleMacroWeight = 0.74f;
-constant float kFloorPuddleMidWeight = 0.26f;
-constant float kFloorTileFreq = 0.16f;
-constant float kFloorTileFwMin = 0.002f;
-constant float kFloorTileFwMax = 0.15f;
-constant float kFloorTileSeamOuter = 0.025f;
-constant float kFloorTileSeamInner = 0.006f;
-constant float kFloorRippleDistDecay = 0.014f;
-constant float kFloorRippleAmpDry = 0.040f;
-constant float kFloorRippleAmpWet = 0.008f;
-constant float kFloorRoughDry = 0.28f;
-constant float kFloorRoughWet = 0.045f;
-constant float kFloorTileSeamRoughLift = 0.14f;
-constant float kFloorUvRippleDry = 0.0040f;
-constant float kFloorUvRippleWet = 0.0012f;
-constant float kFloorBlurOffDry = 0.0085f;
-constant float kFloorBlurOffWet = 0.0034f;
-constant float kFloorReflCenterWeight = 0.24f;
-constant float kFloorReflOrthoWeight = 0.11f;
-constant float kFloorReflDiagWeight = 0.08f;
-constant float kFloorReflHdrMax = 1.25f;
-constant float3 kFloorF0 = float3(0.036f);
-constant float kFloorReflWeightDry = 0.16f;
-constant float kFloorReflWeightWet = 0.38f;
-constant float kFloorReflSeamDamp = 0.35f;
-constant float kFloorReflDistDecay = 0.0032f;
-constant float kFloorEnvFallbackGain = 0.42f;
-constant float kFloorPlanarReflMix = 0.82f;
-constant float kFloorBasaltSeamDarken = 0.32f;
-constant float kFloorBasaltWetDarken = 0.70f;
-constant float kFloorFresnelReflScale = 0.85f;
-constant float kFloorPuddleSheenBias = 0.06f;
-constant float kFloorTraceDistDecay = 0.0115f;
-constant float kFloorTraceFreqA = 0.38f;
-constant float kFloorTraceFreqB = 0.78f;
-constant float2 kFloorTraceOffsetB = float2(19.2f, 7.4f);
-constant float kFloorBusPulseBase = 0.52f;
-constant float kFloorBusPulseAmp = 0.48f;
-constant float kFloorBusPulseFreqZ = 0.22f;
-constant float kFloorBusPulseSpeed = 2.6f;
-constant float kFloorBusPulseFreqX = 0.10f;
-constant float kFloorBottleneckNearDecay = 0.022f;
-constant float kFloorSecondaryNearDecay = 0.025f;
-constant float3 kFloorGoldTraceTint = float3(0.88f, 0.68f, 0.30f);
-constant float3 kFloorCobaltTraceTint = float3(0.22f, 0.56f, 0.92f);
-constant float kFloorCobaltTraceMix = 0.45f;
-constant float kFloorCobaltTraceGain = 0.55f;
-constant float kFloorGoldTraceGain = 0.58f;
-constant float kFloorTraceSplitProb = 0.54f;
-constant float kFloorTraceSplitFreq = 0.19f;
-constant float kFloorTraceCrimsonGain = 0.88f;
-constant float kFloorTraceCrimsonMix = 0.85f;
-constant float kFloorTraceSecondaryGain = 0.65f;
-constant float kFloorTraceSecondaryMix = 0.65f;
-constant float kFloorTraceWeightA = 0.20f;
-constant float kFloorTraceWeightB = 0.11f;
-constant float kFloorTraceWetBase = 0.45f;
-constant float kFloorTraceWetAmp = 0.40f;
-constant float kFloorPoolBottleneckDecay = 0.032f;
-constant float kFloorPoolBottleneckBase = 0.24f;
-constant float kFloorPoolBottleneckSpike = 0.12f;
-constant float kFloorPoolPrimaryDecay = 0.042f;
-constant float kFloorPoolPrimaryGain = 0.18f;
-constant float kFloorPoolSecondaryDecay = 0.045f;
-constant float kFloorPoolSecondaryGain = 0.12f;
-constant float kFloorPoolPuddleBase = 0.35f;
-constant float kFloorPoolPuddleAmp = 0.65f;
-constant float kFloorFogDistScale = 0.0042f;
-constant float kFloorFogDistPow = 1.55f;
-constant float kFloorFogColorGain = 1.25f;
-constant float kFloorFogNightDim = 0.28f;
+constant float kPcbFadeStart = 0.18f;
+constant float kPcbFadeEnd = 0.65f;
+constant float kPcbBranchOrthoMax = 0.34f;
+constant float kPcbBranchDiagMax = 0.68f;
+constant float kPcbAaScale = 1.2f;
+constant float kPcbAaMin = 0.025f;
+constant float kPcbLineOuter = 0.045f;
+constant float kPcbLineInner = 0.012f;
+constant float kPcbPadOuter = 0.10f;
+constant float kPcbPadInner = 0.05f;
+constant float kPcbPadSeedThresh = 0.74f;
+
+constant float kPuddleNoise1TexFreq = 0.035f;
+constant float kPuddleNoise2TexFreq = 0.0525f;
+constant float2 kPuddleNoise2TexOffset = float2(0.37f, -0.23f);
+constant float kPuddleNoise1Weight = 0.68f;
+constant float kPuddleNoise2Weight = 0.32f;
+constant float kPuddleMaskMin = 0.32f;
+constant float kPuddleMaskMax = 0.74f;
+
+constant float kRippleTexFreq = 0.054f;
+constant float kRippleTexEps = 0.012f;
+constant float kDampAmpDry = 0.11f;
+constant float kDampAmpWet = 0.015f;
+constant float kRippleDistDecay = 0.012f;
+constant float kRippleStrengthDry = 0.0065f;
+constant float kRippleStrengthWet = 0.0020f;
+constant float kBlurOffsetDry = 0.0095f;
+constant float kBlurOffsetWet = 0.0038f;
+constant float kReflWeightCenter = 0.28f;
+constant float kReflWeightDiag = 0.18f;
+constant float kReflMaxClamp = 1.25f;
+constant float kTraceDetailCutoff = 0.02f;
+
+constant float kFresnelF0Dry = 0.020f;
+constant float kFresnelF0Wet = 0.040f;
+constant float kFresnelExp = 4.0f;
+constant float kReflGainDry = 0.16f;
+constant float kReflGainWet = 0.38f;
+constant float kReflDistDecay = 0.0032f;
+constant float kFloorBaseAtten = 0.72f;
+constant float kFloorBaseNoiseMin = 0.90f;
+constant float kFloorBaseNoiseAmp = 0.18f;
+constant float kFresnelReflScale = 1.15f;
+constant float kPuddleReflBias = 0.10f;
+
+constant float kWetSpecExpDry = 24.0f;
+constant float kWetSpecExpWet = 90.0f;
+constant float kWetSpecGainDry = 0.06f;
+constant float kWetSpecGainWet = 0.22f;
+constant float3 kWetSpecColor = float3(0.24f, 0.32f, 0.44f);
+
+constant float kTraceDetailDecay = 0.0110f;
+constant float kTraceGridFreq = 0.28f;
+constant float kBusPulseBase = 0.68f;
+constant float kBusPulseAmp = 0.32f;
+constant float kBusPulseFreqZ = 0.18f;
+constant float kBusPulseSpeed = 2.2f;
+constant float kBusPulseFreqX = 0.09f;
+constant float2 kFloorBottleneckXZ = float2(-66.0f, -18.0f);
+constant float2 kFloorSecondaryXZ = float2(64.0f, -16.0f);
+constant float kBottleneckTraceNearDecay = 0.024f;
+constant float kSecondaryTraceNearDecay = 0.026f;
+constant float kTracePrimaryGain = 0.48f;
+constant float kTraceAmberGain = 0.50f;
+constant float kTraceAmberSeedThresh = 0.62f;
+constant float kTraceAmberCellFreq = 0.14f;
+constant float kTraceBottleneckGain = 0.75f;
+constant float kTraceBottleneckMix = 0.65f;
+constant float kTraceSecondaryGain = 0.65f;
+constant float kTraceSecondaryMix = 0.55f;
+constant float kTraceOverallGain = 0.15f;
+constant float kTraceDryWeight = 0.45f;
+constant float kTraceWetWeight = 0.55f;
+
+constant float kBottleneckPoolDecay = 0.036f;
+constant float kBottleneckPoolBase = 0.11f;
+constant float kBottleneckPoolSpike = 0.08f;
+constant float kPrimaryPoolDecay = 0.044f;
+constant float kPrimaryPoolGain = 0.10f;
+constant float kSecondaryPoolDecay = 0.048f;
+constant float kSecondaryPoolGain = 0.07f;
+constant float kPoolDryWeight = 0.35f;
+constant float kPoolWetWeight = 0.65f;
+
+constant float kFloorFogDensity = 0.0044f;
+constant float kFloorFogExp = 1.55f;
+constant float kFloorFogRadiusStart = 300.0f;
+constant float kFloorFogRadiusEnd = 580.0f;
+constant float kFloorFogHorizonBoost = 1.32f;
+constant float kFloorNightFogDim = 0.28f;
+constant float kFloorHdrMaxClamp = 1.8f;
+
+/**
+ * Evaluates an anti-aliased etched PCB micro-trace and via pad pattern across floor world coordinates.
+ * - p:  scaled floor coordinates.
+ * - aa: screen-space derivative width for band-limited anti-aliasing.
+ * - Returns: trace illumination mask in [0, 1].
+ */
+inline float floorPcbTrace(float2 p, float aa) {
+   float fade = 1.0f - smoothstep(kPcbFadeStart, kPcbFadeEnd, aa);
+   if (fade <= kSmallEpsilon) {
+      return 0.0f;
+   }
+   float2 cell = floor(p);
+   float2 f = fract(p) - kHalfScale;
+   float rnd = hash21Parameterized(cell, kFloorHashScale, kFloorHashOffset);
+   float d;
+   if (rnd < kPcbBranchOrthoMax) {
+      d = min(abs(f.x), abs(f.y));
+   } else if (rnd < kPcbBranchDiagMax) {
+      d = abs(f.x - f.y) * kInvSqrt2;
+   } else {
+      d = abs(f.x + f.y) * kInvSqrt2;
+   }
+   float w = max(aa * kPcbAaScale, kPcbAaMin);
+   float line = smoothstep(kPcbLineOuter + w, kPcbLineInner, d);
+   float pad = smoothstep(kPcbPadOuter + w, kPcbPadInner, length(f)) * step(kPcbPadSeedThresh, rnd);
+   return max(line, pad) * fade;
+}
 
 /**
  * Rasterizer output for the wet obsidian plaza floor plane.
  * - position: clip-space vertex position.
  * - worldPos: world-space floor coordinate on Y = 0.
- * - clipPos:  interpolated clip-space coordinate used for screen-space planar reflection lookup.
+ * - clipPos:  interpolated clip-space coordinate used for planar reflection lookup.
  */
 struct FloorOut {
    float4 position [[position]];
@@ -1766,7 +1691,7 @@ struct FloorOut {
 };
 
 /**
- * Projects plaza floor vertices into clip space and forwards both world and clip positions to floorFragment.
+ * Projects plaza floor vertices into clip space while forwarding world and clip coordinates to floorFragment.
  * - positions: device buffer of floor vertex world positions.
  * - u:         per-frame world uniforms.
  * - vid:       vertex index.
@@ -1788,122 +1713,101 @@ vertex FloorOut floorVertex(
 
 /**
  * Renders the rain-slicked obsidian plaza with multi-scale puddles, 9-tap softened planar reflections,
- * etched architectural PCB micro-traces, hero tower ground reflection pools, and distance fog.
+ * moonlit specular sheen, etched PCB micro-traces, ground reflection pools, and panoramic horizon fog.
  * - in:            interpolated FloorOut stage data.
  * - u:             per-frame world uniforms.
  * - reflTex:       half-resolution planar reflection texture rendered with mirrorY = -1.
  * - linearSampler: bilinear clamp sampler for reflection lookups.
- * - Returns:       linear HDR plaza radiance RGBA.
+ * - Returns:       sanitized linear HDR plaza radiance RGBA.
  */
 fragment float4 floorFragment(
    FloorOut in [[stage_in]],
    constant MetropolisFrameUniforms &u [[buffer(0)]],
    texture2d<float> reflTex [[texture(0)]],
-   sampler linearSampler [[sampler(0)]]
+   texture2d<float> noiseTex [[texture(1)]],
+   sampler linearSampler [[sampler(0)]],
+   sampler wrapSampler [[sampler(1)]]
 ) {
    float2 xz = in.worldPos.xz;
    float3 camPos = u.cameraPosAndTime.xyz;
    float time = u.cameraPosAndTime.w;
    float spike = u.flags.y;
    float night = u.flags.z;
-   float bottleneck = clamp(u.flags.w, 0.0f, kBottleneckMax);
 
    float3 V = safeNormalize(camPos - in.worldPos, float3(0.0f, 1.0f, 0.0f));
    float dist = length(camPos - in.worldPos);
 
-   // Multi-scale rain-slicked obsidian puddle and procedural micro-roughness ripples
-   float nMacro = fbm3(xz * kFloorMacroNoiseFreq);
-   float nMid = valueNoise(xz * kFloorMidNoiseFreq + kFloorMidNoiseOffset);
-   float nFineX = valueNoise(xz * kFloorFineNoiseFreq + time * kFloorFineXDrift);
-   float nFineZ = valueNoise(xz * kFloorFineNoiseFreq + kFloorFineZOffset + time * kFloorFineZDrift);
-   float puddle = smoothstep(kFloorPuddleLo, kFloorPuddleHi, nMacro * kFloorPuddleMacroWeight + nMid * kFloorPuddleMidWeight);
+   float n1 = noiseTex.sample(wrapSampler, xz * kPuddleNoise1TexFreq).b;
+   float n2 = noiseTex.sample(wrapSampler, xz * kPuddleNoise2TexFreq + kPuddleNoise2TexOffset).a;
+   float puddle = smoothstep(kPuddleMaskMin, kPuddleMaskMax, n1 * kPuddleNoise1Weight + n2 * kPuddleNoise2Weight);
 
-   // Subtle basalt/obsidian architectural plaza paving joints
-   float2 tileUv = fract(xz * kFloorTileFreq);
-   float tileFw = clamp(length(fwidth(xz * kFloorTileFreq)), kFloorTileFwMin, kFloorTileFwMax);
-   float tileSeam = smoothstep(
-      kFloorTileSeamOuter + tileFw,
-      kFloorTileSeamInner,
-      min(min(tileUv.x, 1.0f - tileUv.x), min(tileUv.y, 1.0f - tileUv.y))
-   );
+   float2 ripUv = xz * kRippleTexFreq;
+   float hC = noiseTex.sample(wrapSampler, ripUv).a;
+   float nx = noiseTex.sample(wrapSampler, ripUv + float2(kRippleTexEps, 0.0f)).a - hC;
+   float nz = noiseTex.sample(wrapSampler, ripUv + float2(0.0f, kRippleTexEps)).a - hC;
+   float dampAmp = mix(kDampAmpDry, kDampAmpWet, puddle) * exp(-dist * kRippleDistDecay);
+   float3 floorN = safeNormalize(float3(nx * dampAmp, 1.0f, nz * dampAmp), float3(0.0f, 1.0f, 0.0f));
+   float NdotV = max(dot(floorN, V), kMinNdotV);
 
-   // Perturbed wet-surface normal (distance-attenuated so distant reflections never sparkle)
-   float fineRippleFade = exp(-dist * kFloorRippleDistDecay);
-   float rippleAmp = mix(kFloorRippleAmpDry, kFloorRippleAmpWet, puddle) * fineRippleFade;
-   float3 floorN = safeNormalize(
-      float3((nFineX - 0.5f) * rippleAmp, 1.0f, (nFineZ - 0.5f) * rippleAmp),
-      float3(0.0f, 1.0f, 0.0f)
-   );
-   float NdotV = max(dot(floorN, V), kSafeNdotVMin);
-   float floorRoughness = mix(kFloorRoughDry, kFloorRoughWet, puddle) + tileSeam * kFloorTileSeamRoughLift;
-
-   // Metal NDC -> top-left texture UV for softly blurred half-res planar reflection sampling
    float2 ndc = in.clipPos.xy / max(abs(in.clipPos.w), kEpsilon);
-   float2 screenUv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
-   float2 uvRipple = (float2(nFineX, nFineZ) - 0.5f) * mix(kFloorUvRippleDry, kFloorUvRippleWet, puddle) * fineRippleFade;
-   float blurOff = mix(kFloorBlurOffDry, kFloorBlurOffWet, puddle);
+   float2 screenUv = float2(ndc.x * kHalfScale + kHalfScale, kHalfScale - ndc.y * kHalfScale);
+   float2 ripple = float2(nx, nz) * mix(kRippleStrengthDry, kRippleStrengthWet, puddle) * exp(-dist * kRippleDistDecay);
+   float blurOff = mix(kBlurOffsetDry, kBlurOffsetWet, puddle);
    float diagOff = blurOff * kInvSqrt2;
-   float3 planarRefl = reflTex.sample(linearSampler, clamp(screenUv + uvRipple, kUvClampMin, kUvClampMax)).rgb * kFloorReflCenterWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(blurOff, 0.0f), kUvClampMin, kUvClampMax)).rgb * kFloorReflOrthoWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple - float2(blurOff, 0.0f), kUvClampMin, kUvClampMax)).rgb * kFloorReflOrthoWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(0.0f, blurOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflOrthoWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple - float2(0.0f, blurOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflOrthoWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(diagOff, diagOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflDiagWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(-diagOff, diagOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflDiagWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(diagOff, -diagOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflDiagWeight
-      + reflTex.sample(linearSampler, clamp(screenUv + uvRipple + float2(-diagOff, -diagOff), kUvClampMin, kUvClampMax)).rgb * kFloorReflDiagWeight;
-   planarRefl = sanitizeHdr(planarRefl, kFloorReflHdrMax);
 
-   // Restrained wet-obsidian Fresnel reflection (soft dark stone sheen, never sharp upside-down mirror)
-   float3 F_floor = fresnelSchlickRoughness(NdotV, kFloorF0, floorRoughness);
-   float reflWeight = mix(kFloorReflWeightDry, kFloorReflWeightWet, puddle)
-      * (1.0f - tileSeam * kFloorReflSeamDamp) * exp(-dist * kFloorReflDistDecay);
-   float3 envFallback = sampleNightEnv(reflect(-V, floorN), floorRoughness, u);
-   float3 combinedRefl = mix(envFallback * kFloorEnvFallbackGain, planarRefl, kFloorPlanarReflMix);
+   float3 refl = reflTex.sample(linearSampler, clamp(screenUv + ripple, kUvClampMin, kUvClampMax)).rgb * kReflWeightCenter
+      + reflTex.sample(linearSampler, clamp(screenUv + ripple + float2(diagOff, diagOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightDiag
+      + reflTex.sample(linearSampler, clamp(screenUv + ripple + float2(-diagOff, diagOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightDiag
+      + reflTex.sample(linearSampler, clamp(screenUv + ripple + float2(diagOff, -diagOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightDiag
+      + reflTex.sample(linearSampler, clamp(screenUv + ripple + float2(-diagOff, -diagOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightDiag;
+   refl = sanitizeHdr(refl, kReflMaxClamp);
 
-   float3 basaltBase = u.floorBaseAndPadding.xyz * (1.0f - kFloorBasaltSeamDarken * tileSeam) * mix(1.0f, kFloorBasaltWetDarken, puddle);
-   float3 col = basaltBase + combinedRefl * (F_floor * kFloorFresnelReflScale + kFloorPuddleSheenBias * puddle) * reflWeight;
+   float f0 = mix(kFresnelF0Dry, kFresnelF0Wet, puddle);
+   float fresnel = f0 + (1.0f - f0) * pow(1.0f - NdotV, kFresnelExp);
+   float reflWeight = mix(kReflGainDry, kReflGainWet, puddle) * exp(-dist * kReflDistDecay);
 
-   // Subtle fine gold/cobalt etched PCB micro-traces embedded under wet obsidian glaze
-   float detailFade = exp(-dist * kFloorTraceDistDecay);
-   float aaA = length(fwidth(xz * kFloorTraceFreqA));
-   float aaB = length(fwidth(xz * kFloorTraceFreqB));
-   float traceA = pcbMicroTrace(xz * kFloorTraceFreqA, aaA);
-   float traceB = pcbMicroTrace(xz * kFloorTraceFreqB + kFloorTraceOffsetB, aaB);
-   float busPulse = kFloorBusPulseBase + kFloorBusPulseAmp
-      * sin(xz.y * kFloorBusPulseFreqZ - time * kFloorBusPulseSpeed + xz.x * kFloorBusPulseFreqX);
-   float bottleneckNear = exp(-length(xz - kBottleneckPeerPosXZ) * kFloorBottleneckNearDecay) * bottleneck;
-   float secondaryNear = exp(-length(xz - kSecondaryPeerPosXZ) * kFloorSecondaryNearDecay);
+   float3 col = u.floorBaseAndPadding.xyz * kFloorBaseAtten * (kFloorBaseNoiseMin + kFloorBaseNoiseAmp * n1)
+      + refl * (fresnel * kFresnelReflScale + kPuddleReflBias * puddle) * reflWeight;
 
-   float3 goldMicro = mix(u.amberAndPadding.xyz, kFloorGoldTraceTint, 0.5f);
-   float3 cobaltMicro = mix(u.primaryAndPadding.xyz, kFloorCobaltTraceTint, kFloorCobaltTraceMix);
-   float3 traceCol = mix(
-      cobaltMicro * kFloorCobaltTraceGain,
-      goldMicro * kFloorGoldTraceGain,
-      step(kFloorTraceSplitProb, hash21(floor(xz * kFloorTraceSplitFreq)))
-   );
-   traceCol = mix(traceCol, u.crimsonAndPadding.xyz * kFloorTraceCrimsonGain, clamp(bottleneckNear * kFloorTraceCrimsonMix, 0.0f, 1.0f));
-   traceCol = mix(traceCol, u.secondaryAndPadding.xyz * kFloorTraceSecondaryGain, secondaryNear * kFloorTraceSecondaryMix);
-   col += traceCol * (traceA * kFloorTraceWeightA + traceB * kFloorTraceWeightB)
-      * busPulse * detailFade * (kFloorTraceWetBase + puddle * kFloorTraceWetAmp);
+   float3 moonH = safeNormalize(V + normalize(kKeyMoonDir), float3(0.0f, 1.0f, 0.0f));
+   float wetSpec = pow(max(dot(floorN, moonH), kEpsilon), mix(kWetSpecExpDry, kWetSpecExpWet, puddle))
+      * mix(kWetSpecGainDry, kWetSpecGainWet, puddle);
+   col += kWetSpecColor * wetSpec;
 
-   // Hero ground reflection pools on wet obsidian
-   float puddleBoost = kFloorPoolPuddleBase + kFloorPoolPuddleAmp * puddle;
-   col += u.crimsonAndPadding.xyz * exp(-length(xz - kBottleneckPeerPosXZ) * kFloorPoolBottleneckDecay)
-      * (kFloorPoolBottleneckBase + spike * kFloorPoolBottleneckSpike) * bottleneck * puddleBoost;
-   col += u.brightAndPadding.xyz * exp(-length(xz) * kFloorPoolPrimaryDecay) * kFloorPoolPrimaryGain * puddleBoost;
-   col += u.secondaryAndPadding.xyz * exp(-length(xz - kSecondaryPeerPosXZ) * kFloorPoolSecondaryDecay)
-      * kFloorPoolSecondaryGain * puddleBoost;
+   float detailFade = exp(-dist * kTraceDetailDecay);
+   if (detailFade > kTraceDetailCutoff) {
+      float aa = length(fwidth(xz * kTraceGridFreq));
+      float trace = floorPcbTrace(xz * kTraceGridFreq, aa);
+      float busPulse = kBusPulseBase + kBusPulseAmp * sin(xz.y * kBusPulseFreqZ - time * kBusPulseSpeed + xz.x * kBusPulseFreqX);
+      float bottleneckNear = exp(-length(xz - kFloorBottleneckXZ) * kBottleneckTraceNearDecay);
+      float secondaryNear = exp(-length(xz - kFloorSecondaryXZ) * kSecondaryTraceNearDecay);
 
-   float fogAmt = clamp(1.0f - exp(-pow(dist * kFloorFogDistScale, kFloorFogDistPow)), 0.0f, 1.0f);
-   float3 fogCol = u.fogColorAndPadding.xyz * kFloorFogColorGain * (1.0f - night * kFloorFogNightDim);
+      float3 traceCol = mix(
+         u.primaryAndPadding.xyz * kTracePrimaryGain,
+         u.amberAndPadding.xyz * kTraceAmberGain,
+         step(kTraceAmberSeedThresh, hash21Parameterized(floor(xz * kTraceAmberCellFreq), kFloorHashScale, kFloorHashOffset))
+      );
+      traceCol = mix(traceCol, u.crimsonAndPadding.xyz * kTraceBottleneckGain, bottleneckNear * kTraceBottleneckMix);
+      traceCol = mix(traceCol, u.secondaryAndPadding.xyz * kTraceSecondaryGain, secondaryNear * kTraceSecondaryMix);
+      col += traceCol * trace * kTraceOverallGain * busPulse * detailFade * (kTraceDryWeight + puddle * kTraceWetWeight);
+   }
+
+   float poolScale = kPoolDryWeight + kPoolWetWeight * puddle;
+   col += u.crimsonAndPadding.xyz * exp(-length(xz - kFloorBottleneckXZ) * kBottleneckPoolDecay) * (kBottleneckPoolBase + spike * kBottleneckPoolSpike) * poolScale;
+   col += u.brightAndPadding.xyz * exp(-length(xz) * kPrimaryPoolDecay) * kPrimaryPoolGain * poolScale;
+   col += u.secondaryAndPadding.xyz * exp(-length(xz - kFloorSecondaryXZ) * kSecondaryPoolDecay) * kSecondaryPoolGain * poolScale;
+
+   float distFog = clamp(1.0f - exp(-pow(max(dist * kFloorFogDensity, kEpsilon), kFloorFogExp)), 0.0f, 1.0f);
+   float radialFog = smoothstep(kFloorFogRadiusStart, kFloorFogRadiusEnd, length(xz));
+   float fogAmt = max(distFog, radialFog);
+   float3 fogCol = mix(u.fogColorAndPadding.xyz, u.skyHorizonAndPadding.xyz * kFloorFogHorizonBoost, radialFog) * (1.0f - night * kFloorNightFogDim);
    col = mix(col, fogCol, fogAmt);
 
-   return float4(col, 1.0f);
+   return float4(sanitizeHdr(col, kFloorHdrMaxClamp), 1.0f);
 }
 
 // ---------------------------------------------------------------------------
-// 4. SWEEPING MULTI-LANE FIBER-OPTIC HIGHWAYS & SMOOTH 3D TUBULAR CONDUITS
+// 4. GOSSAMER TRANSPARENT OPTICAL ENERGY CONNECTIONS
 // ---------------------------------------------------------------------------
 constant float kHwyCongRouteLo = 0.38f;
 constant float kHwyCongRouteHi = 0.94f;
@@ -1957,12 +1861,12 @@ constant float kHwyNightDim = 0.22f;
 constant float kHwyHdrMax = 0.65f;
 
 /**
- * Rasterizer output for elevated gossamer optical fiber highways and tubular inter-tower conduits.
+ * Rasterizer output for gossamer optical energy connection ribbons.
  * - position:   clip-space vertex position.
  * - worldPos:   world-space ribbon position (Y-mirrored during reflection pass).
- * - tubeNormal: interpolated conduit surface normal.
+ * - tubeNormal: interpolated ribbon normal.
  * - uv:         ribbon cross-section and arc-length coordinates.
- * - routeMeta:  x = normalized route progress, y = lane type, z = congestion flag, w = conduit flag.
+ * - routeMeta:  x = route U, y = lane type, z = congestion flag, w = conduit flag.
  */
 struct HighwayOut {
    float4 position [[position]];
@@ -1973,7 +1877,7 @@ struct HighwayOut {
 };
 
 /**
- * Transforms optical highway ribbon and conduit vertices into clip space with optional vertical mirroring.
+ * Transforms optical connection ribbon vertices into clip space with optional vertical reflection mirroring.
  * - vertices: device buffer of HighwayRibbonVertexData attributes.
  * - u:        per-frame world uniforms.
  * - vid:      vertex index.
@@ -2003,13 +1907,17 @@ vertex HighwayOut highwayVertex(
 /**
  * Renders semi-transparent gossamer optical energy streams with organic drifting light wisps,
  * congestion-reactive amber/crimson modulation, and soft terminal fades.
- * - in:      interpolated HighwayOut stage payload.
- * - u:       per-frame world uniforms.
- * - Returns: premultiplied-ready linear HDR radiance and alpha.
+ * - in: interpolated HighwayOut stage payload.
+ * - u:  per-frame world uniforms.
+ * - Returns: additive linear HDR radiance and alpha.
  */
+constant float kHwyNoiseTexScale = 0.25f;
+
 fragment float4 highwayFragment(
    HighwayOut in [[stage_in]],
-   constant MetropolisFrameUniforms &u [[buffer(0)]]
+   constant MetropolisFrameUniforms &u [[buffer(0)]],
+   texture2d<float> noiseTex [[texture(0)]],
+   sampler wrapSamp [[sampler(0)]]
 ) {
    float x = in.uv.x;
    float s = in.uv.y;
@@ -2022,28 +1930,29 @@ fragment float4 highwayFragment(
    float mirrorY = u.flags.x;
    float spike = u.flags.y;
    float night = u.flags.z;
-   float bottleneck = clamp(u.flags.w, 0.0f, kBottleneckMax);
-   float congFactor = congested * smoothstep(kHwyCongRouteLo, kHwyCongRouteHi, uRoute) * clamp(bottleneck, 0.0f, 1.0f);
+   float bottleneck = clamp(u.flags.w, 0.0f, 1.0f);
+   float congFactor = congested * smoothstep(kHwyCongRouteLo, kHwyCongRouteHi, uRoute) * bottleneck;
    float dist = length(u.cameraPosAndTime.xyz - in.worldPos);
    float distFade = exp(-dist * kHwyDistFadeDecay);
    float termFade = smoothstep(0.0f, kHwyTermFadeIn, uRoute) * smoothstep(1.0f, kHwyTermFadeOut, uRoute);
 
-   // Whisper-delicate, semi-transparent, unstructured gossamer energy stream
-   float d = (x - 0.5f) * 2.0f;
+   float d = (x - kHalfScale) * kDoubleScale;
    float softEdge = smoothstep(1.0f, kHwySoftEdgeInner, abs(d));
    float veil = exp(-d * d * kHwyVeilSharpness) * softEdge;
    float coreWhisper = exp(-d * d * kHwyCoreSharpness) * kHwyCoreWeight * softEdge;
 
    bool conduitFlag = isConduit > kConduitFlagThreshold;
    float flowSpeed = (conduitFlag ? kHwyConduitFlowSpeed : kHwyRibbonFlowSpeed) * (1.0f - congFactor * kHwyCongSlowdown);
-   float wispA = valueNoise(float2(
+   float2 wispUvA = float2(
       d * kHwyWispADFreq + sin(s * kHwyWispASWaveFreq - time * kHwyWispATimeWave) * kHwyWispAWaveAmp,
       s * kHwyWispASScale - time * flowSpeed
-   ));
-   float wispB = valueNoise(float2(
+   ) * kHwyNoiseTexScale;
+   float2 wispUvB = float2(
       d * kHwyWispBDFreq - cos(s * kHwyWispBSWaveFreq + time * kHwyWispBTimeWave) * kHwyWispBWaveAmp,
       s * kHwyWispBSScale - time * (flowSpeed * kHwyWispBFlowScale) + kHwyWispBPhaseOffset
-   ));
+   ) * kHwyNoiseTexScale;
+   float wispA = noiseTex.sample(wrapSamp, wispUvA).b;
+   float wispB = noiseTex.sample(wrapSamp, wispUvB).a;
    float organicMod = smoothstep(kHwyOrganicLo, kHwyOrganicHi, wispA * kHwyWispAWeight + wispB * kHwyWispBWeight);
 
    float3 streamCol = mix(u.primaryAndPadding.xyz, kHwyPrimaryIceTint, kHwyPrimaryTintMix);
@@ -2096,7 +2005,7 @@ constant float kPacketAlphaDiscardMin = 0.004f;
 /**
  * Rasterizer output for velocity-aligned billboarded optical data packet motes.
  * - position:      clip-space vertex position.
- * - localQuad:     local quad coordinates in [-1, 1] (x = across width, y = along travel tangent).
+ * - localQuad:     local quad coordinates in [-1, 1].
  * - colorAndBoost: linear emission tint RGB and intensity multiplier in alpha.
  * - dist:          world-space distance from camera for atmospheric fade.
  */
@@ -2142,7 +2051,7 @@ vertex PacketOut packetVertex(
    float sl = length(side);
    side = sl > kSmallEpsilon ? (side / sl) : float3(1.0f, 0.0f, 0.0f);
 
-   float3 wp = p + t * (q.y * len * 0.5f) + side * (q.x * wid);
+   float3 wp = p + t * (q.y * len * kHalfScale) + side * (q.x * wid);
    PacketOut out;
    out.localQuad = q;
    out.colorAndBoost = inst.colorAndBoost;
@@ -2152,13 +2061,12 @@ vertex PacketOut packetVertex(
 }
 
 /**
- * Shades an elongated drifting optical data mote with a hot luminous head and softly feathered tail.
- * - in:      interpolated PacketOut stage payload.
- * - Returns: sanitized linear HDR packet color and alpha.
+ * Shades an elongated drifting optical data mote with a luminous head and softly feathered tail.
+ * - in: interpolated PacketOut stage payload.
+ * - Returns: sanitized additive HDR packet color and alpha.
  */
 fragment float4 packetFragment(PacketOut in [[stage_in]]) {
-   // Delicate translucent drifting optical data mote (soft feathered tail, never blinding)
-   float u = in.localQuad.y * 0.5f + 0.5f;
+   float u = in.localQuad.y * kHalfScale + kHalfScale;
    float tail = pow(max(smoothstep(0.0f, kPacketTailEnd, u), kEpsilon), kPacketTailPow)
       * smoothstep(1.0f, kPacketTailHeadCut, u);
    float head = exp(-pow((u - kPacketHeadCenter) * kPacketHeadSharpness, 2.0f));
@@ -2187,7 +2095,6 @@ constant int kFxTypeOrbitalHalo = 1;
 constant int kFxTypeGodRay = 2;
 constant int kFxTypeMistPlume = 3;
 
-// Bottleneck Peer shockwave vortex ring constants (fxType == 0)
 constant float kShockInnerRadius = 0.16f;
 constant float kShockSpinBase = 0.95f;
 constant float kShockSpinSpike = 0.55f;
@@ -2217,75 +2124,69 @@ constant float kShockArcLo = 0.28f;
 constant float kShockArcHi = 0.82f;
 constant float kShockArcSwirl1Weight = 0.68f;
 constant float kShockArcSwirl2Weight = 0.42f;
-constant float kShockRing1Weight = 1.35f;
-constant float kShockRing2Weight = 1.15f;
-constant float kShockRing3Weight = 0.85f;
-constant float kShockPulseWeight = 1.45f;
-constant float kShockBodyBase = 0.52f;
-constant float kShockBodyArcGain = 0.85f;
+constant float kShockRing1Weight = 1.20f;
+constant float kShockRing2Weight = 1.00f;
+constant float kShockRing3Weight = 0.72f;
+constant float kShockPulseWeight = 1.25f;
+constant float kShockBodyBase = 0.50f;
+constant float kShockBodyArcGain = 0.80f;
 constant float kShockHaloOuterFade = 0.28f;
 constant float kShockHaloInnerFade = 0.35f;
-constant float kShockHaloWeight = 0.42f;
+constant float kShockHaloWeight = 0.36f;
 constant float kShockIntensityBase = 0.72f;
 constant float kShockIntensitySpike = 0.30f;
 constant float kShockColorRing1Mix = 0.40f;
 constant float kShockColorPulseMix = 0.55f;
 constant float kShockColorSwirl2Mix = 0.22f;
-constant float kShockColorGain = 0.95f;
+constant float kShockColorGain = 0.92f;
 constant float kShockHdrMax = 1.55f;
 constant float kShockAlphaScale = 0.62f;
 constant float kShockAlphaDiscardMin = 0.004f;
 
-// Primary Host orbital holographic halo constants (fxType == 1)
 constant float kHaloInnerRadius = 0.42f;
-constant float kHaloSpinBase = 0.45f;
-constant float kHaloSpinParam = 0.25f;
+constant float kHaloSpinBase = 0.42f;
+constant float kHaloSpinParam = 0.22f;
 constant float kHaloMainCenter = 0.82f;
 constant float kHaloMainSharpness = 42.0f;
 constant float kHaloSubCenter = 0.68f;
 constant float kHaloSubSharpness = 55.0f;
-constant float kHaloSubWeight = 0.65f;
-constant float kHaloTickDuty = 0.45f;
-constant float kHaloTickCount = 12.0f;
-constant float kHaloTickCenter = 0.75f;
-constant float kHaloTickSharpness = 28.0f;
-constant float kHaloTickWeight = 0.55f;
+constant float kHaloSubWeight = 0.58f;
 constant float kHaloSegLo = -0.3f;
 constant float kHaloSegHi = 0.6f;
 constant float kHaloSegFreq = 3.0f;
 constant float kHaloSegAmp = 0.65f;
 constant float kHaloSegBase = 0.35f;
 constant float kHaloDiscardMin = 0.015f;
-constant float kHaloColorGain = 1.95f;
+constant float kHaloColorGain = 1.15f;
+constant float kHaloHdrMax = 1.45f;
+constant float kHaloAlphaGain = 0.78f;
 
-// Primary Host diagonal volumetric god-ray constants (fxType == 2)
 constant float kGodRayHorizPow = 2.2f;
 constant float kGodRayVertFadeIn = 0.28f;
 constant float kGodRayVertPow = 1.35f;
-constant float kGodRayNoiseBase = 0.68f;
-constant float kGodRayNoiseAmp = 0.32f;
-constant float kGodRayNoiseFreqX = 5.0f;
+constant float kGodRayNoiseBase = 0.72f;
+constant float kGodRayNoiseAmp = 0.28f;
+constant float kGodRayNoiseFreqX = 4.5f;
 constant float kGodRayNoiseParamX = 3.1f;
-constant float kGodRayNoiseFreqY = 2.5f;
-constant float kGodRayNoiseDriftY = 0.06f;
+constant float kGodRayNoiseFreqY = 2.2f;
+constant float kGodRayNoiseDriftY = 0.05f;
 constant float kGodRayDiscardMin = 0.003f;
-constant float kGodRayGain = 0.42f;
+constant float kGodRayGain = 0.30f;
+constant float kGodRayHdrMax = 0.80f;
 
-// Low-altitude ground mist plume constants (fxType == 3)
 constant float kMistCamFadeNear = 38.0f;
 constant float kMistCamFadeFar = 90.0f;
-constant float kMistCamDiscardMin = 0.004f;
-constant float kMistRadFadePow = 2.3f;
-constant float kMistWispFreq = 3.2f;
-constant float kMistWispSpeedX = 0.025f;
+constant float kMistRadFadePow = 2.4f;
+constant float kMistWispFreq = 3.0f;
+constant float kMistWispSpeedX = 0.022f;
 constant float kMistWispParamX = 4.7f;
-constant float kMistWispSpeedY = -0.015f;
-constant float kMistMaxOpacity = 0.14f;
-constant float kMistWispLo = 0.20f;
+constant float kMistWispSpeedY = -0.012f;
+constant float kMistMaxOpacity = 0.11f;
+constant float kMistWispLo = 0.24f;
 constant float kMistWispHi = 0.86f;
 constant float kMistDensityDiscardMin = 0.003f;
+constant float kMistHdrMax = 0.60f;
 
-// Offline Lattice pulsing aviation warning beacon constants (fxType == 4)
 constant float kBeaconPulseBase = 0.65f;
 constant float kBeaconPulseAmp = 0.35f;
 constant float kBeaconPulseFreq = 2.6f;
@@ -2302,7 +2203,7 @@ constant float kBeaconHdrMax = 1.45f;
 constant float kBeaconAlphaScale = 0.85f;
 
 /**
- * Rasterizer output for holographic FX quads (shockwave vortex, orbital halos, god-rays, mist, aviation beacon).
+ * Rasterizer output for holographic FX quads (shockwave vortex, orbital halos, god-rays, mist, beacon).
  * - position: clip-space vertex position.
  * - uv:       normalized quad UV in [0, 1].
  * - worldPos: world-space position used for camera proximity attenuation.
@@ -2340,47 +2241,53 @@ vertex RingOut ringVertex(
 }
 
 /**
- * Evaluates procedural holographic FX selected by fx.colorBAndType.w:
+ * Evaluates procedural holographic FX selected by fx.colorBAndType.w matching Windows Direct3D 11:
  * - 0: Bottleneck Peer molten shockwave vortex rings.
  * - 1: Primary Host spinning holographic orbital halos.
  * - 2: Primary Host diagonal volumetric god-ray shafts.
  * - 3: Camera-attenuated drifting low-altitude ground mist plumes.
  * - 4: Offline Lattice pulsing aviation warning beacon.
- * - in:      interpolated RingOut stage payload.
- * - frame:   per-frame world uniforms.
- * - fx:      per-draw holographic FX uniform payload.
+ * - in:    interpolated RingOut stage payload.
+ * - frame: per-frame world uniforms.
+ * - fx:    per-draw holographic FX uniform payload.
  * - Returns: linear HDR effect color and alpha.
  */
+constant float kFxNoiseTexScale = 0.25f;
+constant float kFxFineNoiseTexScale = 0.125f;
+
 fragment float4 ringFragment(
    RingOut in [[stage_in]],
    constant MetropolisFrameUniforms &frame [[buffer(0)]],
-   constant MetropolisFXUniforms &fx [[buffer(1)]]
+   constant MetropolisFXUniforms &fx [[buffer(1)]],
+   texture2d<float> noiseTex [[texture(0)]],
+   sampler wrapSamp [[sampler(0)]]
 ) {
-   float2 p = in.uv * 2.0f - 1.0f;
+   float2 p = in.uv * kDoubleScale - 1.0f;
    float r = length(p);
    float ang = atan2(p.y, p.x);
 
    float time = frame.cameraPosAndTime.w;
    float spike = frame.flags.y;
    float fxParam = fx.colorAAndParam.w;
-   int fxType = int(fx.colorBAndType.w + 0.5f);
+   int fxType = int(fx.colorBAndType.w + kHalfScale);
    float3 colorA = fx.colorAAndParam.xyz;
    float3 colorB = fx.colorBAndType.xyz;
 
    if (fxType == kFxTypeShockwave) {
-      // Swirling molten crimson Bottleneck Peer shockwave vortex rings
       if (r > 1.0f || r < kShockInnerRadius) {
          discard_fragment();
       }
       float spin = time * (kShockSpinBase + spike * kShockSpinSpike) + fxParam * kShockSpinParam;
-      float sw = fbm4(float2(
+      float2 swUv1 = float2(
          ang * kShockSwirl1AngFreq - spin + r * kShockSwirl1RadTwist,
          r * kShockSwirl1RadFreq - time * kShockSwirl1TimeSpeed
-      ));
-      float sw2 = fbm4(float2(
+      ) * kFxNoiseTexScale;
+      float2 swUv2 = float2(
          ang * kShockSwirl2AngFreq + spin * kShockSwirl2SpinScale - r * kShockSwirl2RadTwist,
          r * kShockSwirl2RadFreq + time * kShockSwirl2TimeSpeed
-      ));
+      ) * kFxFineNoiseTexScale;
+      float sw = noiseTex.sample(wrapSamp, swUv1).r;
+      float sw2 = noiseTex.sample(wrapSamp, swUv2).g;
 
       float ring1 = exp(-pow((r - kShockRing1Center) * kShockRing1Sharpness, 2.0f));
       float ring2 = exp(-pow((r - kShockRing2Center) * kShockRing2Sharpness, 2.0f));
@@ -2395,7 +2302,7 @@ fragment float4 ringFragment(
          * sw * kShockHaloWeight;
 
       float rawLoad = clamp(frame.flags.w, 0.0f, 1.0f);
-      float smoothFade = rawLoad * rawLoad * (kHermiteCubicCoeff - 2.0f * rawLoad);
+      float smoothFade = rawLoad * rawLoad * (kSmoothstepCubicA - kSmoothstepCubicB * rawLoad);
       float intensity = (body + halo) * (kShockIntensityBase + spike * kShockIntensitySpike) * smoothFade;
       float colorBlend = clamp(
          ring1 * kShockColorRing1Mix + pulseRing * kShockColorPulseMix + sw2 * kShockColorSwirl2Mix,
@@ -2409,54 +2316,44 @@ fragment float4 ringFragment(
       }
       return float4(col, alpha);
    } else if (fxType == kFxTypeOrbitalHalo) {
-      // Primary Host spinning cyan holographic orbital halos
       if (r > 1.0f || r < kHaloInnerRadius) {
          discard_fragment();
       }
       float a = ang + time * (kHaloSpinBase + fxParam * kHaloSpinParam);
       float rMain = exp(-pow((r - kHaloMainCenter) * kHaloMainSharpness, 2.0f));
       float rSub = exp(-pow((r - kHaloSubCenter) * kHaloSubSharpness, 2.0f)) * kHaloSubWeight;
-      float ticks = step(kHaloTickDuty, fract(a * kHaloTickCount / kTwoPi))
-         * exp(-pow((r - kHaloTickCenter) * kHaloTickSharpness, 2.0f)) * kHaloTickWeight;
-      float segMask = smoothstep(kHaloSegLo, kHaloSegHi, sin(a * kHaloSegFreq + fxParam * 2.0f)) * kHaloSegAmp + kHaloSegBase;
-      float val = (rMain + rSub + ticks) * segMask;
+      float segMask = smoothstep(kHaloSegLo, kHaloSegHi, sin(a * kHaloSegFreq + fxParam * kDoubleScale)) * kHaloSegAmp + kHaloSegBase;
+      float val = (rMain + rSub) * segMask;
       if (val < kHaloDiscardMin) {
          discard_fragment();
       }
-      float3 col = mix(colorA, colorB, rMain) * val * kHaloColorGain;
-      return float4(col, clamp(val, 0.0f, 1.0f));
+      float3 col = sanitizeHdr(mix(colorA, colorB, rMain) * val * kHaloColorGain, kHaloHdrMax);
+      return float4(col, clamp(val * kHaloAlphaGain, 0.0f, 1.0f));
    } else if (fxType == kFxTypeGodRay) {
-      // Soft diagonal volumetric god-ray light shafts behind Primary Host
-      float horizFade = pow(max(0.0f, 1.0f - abs(p.x)), kGodRayHorizPow);
-      float vertFade = smoothstep(0.0f, kGodRayVertFadeIn, in.uv.y) * pow(max(0.0f, 1.0f - in.uv.y), kGodRayVertPow);
-      float rayTex = kGodRayNoiseBase + kGodRayNoiseAmp * valueNoise(float2(
-         in.uv.x * kGodRayNoiseFreqX + fxParam * kGodRayNoiseParamX,
-         in.uv.y * kGodRayNoiseFreqY - time * kGodRayNoiseDriftY
-      ));
+      float horizFade = pow(max(kEpsilon, 1.0f - abs(p.x)), kGodRayHorizPow);
+      float vertFade = smoothstep(0.0f, kGodRayVertFadeIn, in.uv.y) * pow(max(kEpsilon, 1.0f - in.uv.y), kGodRayVertPow);
+      float2 rayUv = float2(in.uv.x * kGodRayNoiseFreqX + fxParam * kGodRayNoiseParamX, in.uv.y * kGodRayNoiseFreqY - time * kGodRayNoiseDriftY) * kFxNoiseTexScale;
+      float rayTex = kGodRayNoiseBase + kGodRayNoiseAmp * noiseTex.sample(wrapSamp, rayUv).b;
       float val = horizFade * vertFade * rayTex * fxParam;
       if (val < kGodRayDiscardMin) {
          discard_fragment();
       }
-      return float4(colorA * val * kGodRayGain, val * kGodRayGain);
+      return float4(sanitizeHdr(colorA * val * kGodRayGain, kGodRayHdrMax), clamp(val * kGodRayGain, 0.0f, 1.0f));
    } else if (fxType == kFxTypeMistPlume) {
-      // Camera-safe drifting low-altitude ground mist plumes (smooth camera attenuation + capped max opacity)
       if (r > 1.0f) {
          discard_fragment();
       }
       float camDist = length(in.worldPos - frame.cameraPosAndTime.xyz);
       float camFade = smoothstep(kMistCamFadeNear, kMistCamFadeFar, camDist);
-      if (camFade < kMistCamDiscardMin) {
-         discard_fragment();
-      }
-      float radFade = pow(max(0.0f, 1.0f - r), kMistRadFadePow);
-      float wisp = fbm4(in.uv * kMistWispFreq + float2(time * kMistWispSpeedX + fxParam * kMistWispParamX, time * kMistWispSpeedY));
-      float density = min(kMistMaxOpacity, radFade * smoothstep(kMistWispLo, kMistWispHi, wisp) * kMistMaxOpacity * camFade);
+      float radFade = pow(max(kEpsilon, 1.0f - r), kMistRadFadePow);
+      float2 mistUv = (in.uv * kMistWispFreq + float2(time * kMistWispSpeedX + fxParam * kMistWispParamX, time * kMistWispSpeedY)) * kFxNoiseTexScale;
+      float wisp = noiseTex.sample(wrapSamp, mistUv).r;
+      float density = radFade * smoothstep(kMistWispLo, kMistWispHi, wisp) * kMistMaxOpacity * camFade;
       if (density < kMistDensityDiscardMin) {
          discard_fragment();
       }
-      return float4(colorA * density, density);
+      return float4(sanitizeHdr(colorA * density, kMistHdrMax), density);
    } else {
-      // Offline Lattice outer-rim pulsing red aviation beacon (strictly clamped to avoid white bloom orb)
       if (r > 1.0f) {
          discard_fragment();
       }
@@ -2477,15 +2374,13 @@ constant float kBloomSoftKnee = 0.22f;
 constant float kBloomThreshold = 0.88f;
 constant float kBloomKneeDenomFactor = 4.0f;
 constant float kBloomExtractMax = 1.4f;
-constexpr constant int kBloomBlurTapCount = 5;
-constant float kBloomGaussianWeights[kBloomBlurTapCount] = {
-   0.227027f,
-   0.1945946f,
-   0.1216216f,
-   0.054054f,
-   0.016216f
-};
-constant float kCompChromaticAberration = 0.0018f;
+constant half kBloomBilinearWeight0 = half(0.227027f);
+constant half kBloomBilinearWeight1 = half(0.3162162f);
+constant float kBloomBilinearOffset1 = 1.3846154f;
+constant half kBloomBilinearWeight2 = half(0.0702703f);
+constant float kBloomBilinearOffset2 = 3.2307692f;
+constant float3 kInterleavedDitherMagic = float3(0.06711056f, 0.00583715f, 52.9829189f);
+constant float kCompChromaticAberration = 0.0014f;
 constant float kCompBloomTightWeight = 0.16f;
 constant float kCompBloomWideWeight = 0.18f;
 constant float kCompEdrActiveThreshold = 1.05f;
@@ -2495,61 +2390,75 @@ constant float kCompHdrBloomClamp = 2.4f;
 constant float kCompSdrBloomClamp = 1.2f;
 constant float kCompExposureBase = 1.10f;
 constant float kCompNightExposureDim = 0.14f;
-constant float kCompVignetteInner = 0.28f;
-constant float kCompVignetteOuter = 1.05f;
-constant float2 kCompVignetteScale = float2(1.18f, 1.05f);
-constant float kCompVignetteFloor = 0.62f;
+constant float kCompVignetteInner = 0.30f;
+constant float kCompVignetteOuter = 1.08f;
+constant float2 kCompVignetteScale = float2(1.16f, 1.04f);
+constant float kCompHdrVignetteFloor = 0.54f;
+constant float kCompSdrVignetteFloor = 0.66f;
 constant float kCompEdrPeakMax = 4.5f;
 constant float kCompEdrHighlightKnee = 0.85f;
 constant float kCompEdrHighlightRolloff = 0.45f;
 constant float kCompExtendedLinearFlag = 0.5f;
+constant float kCompSdrDitherAmp = 0.003f;
 
 /**
- * Extracts soft-knee bright HDR highlights above kBloomThreshold for the dual-stage Gaussian bloom pyramid.
+ * Evaluates temporal-free interleaved gradient noise to eliminate 8-bit SDR banding without flicker.
+ * - pixelPos: screen-space pixel coordinate.
+ * - Returns: zero-mean dither offset in [-0.5, 0.5).
+ */
+inline float interleavedDither(float2 pixelPos) {
+   return fract(kInterleavedDitherMagic.z * fract(dot(pixelPos, kInterleavedDitherMagic.xy))) - kHalfScale;
+}
+
+/**
+ * Extracts soft-knee bright HDR highlights above kBloomThreshold in Apple Silicon native FP16 precision.
  * - in:            interpolated fullscreen UV.
  * - sceneTex:      main linear HDR scene color target.
  * - linearSampler: bilinear clamp sampler.
  * - Returns:       clamped bloom prefilter RGB radiance.
  */
-fragment float4 bloomExtractFragment(
+fragment half4 bloomExtractFragment(
    FullscreenOut in [[stage_in]],
-   texture2d<float> sceneTex [[texture(0)]],
+   texture2d<half> sceneTex [[texture(0)]],
    sampler linearSampler [[sampler(0)]]
 ) {
-   float3 c = sanitizeHdr(sceneTex.sample(linearSampler, in.uv).rgb, kHdrSceneMax);
-   float lum = dot(c, kRec709Luminance);
-   float rq = clamp(lum - kBloomThreshold + kBloomSoftKnee, 0.0f, 2.0f * kBloomSoftKnee);
-   rq = (rq * rq) / (kBloomKneeDenomFactor * kBloomSoftKnee + kSmallEpsilon);
-   float w = max(rq, lum - kBloomThreshold) / max(lum, kSmallEpsilon);
-   return float4(min(c * max(w, 0.0f), float3(kBloomExtractMax)), 1.0f);
+   half3 c = sceneTex.sample(linearSampler, in.uv).rgb;
+   if (any(isnan(c)) || any(isinf(c))) {
+      return half4(half(0.0f), half(0.0f), half(0.0f), half(1.0f));
+   }
+   c = clamp(c, half3(0.0f), half3(kHdrSceneMax));
+   half lum = dot(c, half3(kRec709Luminance));
+   half rq = clamp(lum - half(kBloomThreshold) + half(kBloomSoftKnee), half(0.0f), half(kDoubleScale * kBloomSoftKnee));
+   rq = (rq * rq) / half(kBloomKneeDenomFactor * kBloomSoftKnee + kSmallEpsilon);
+   half w = max(rq, lum - half(kBloomThreshold)) / max(lum, half(kSmallEpsilon));
+   return half4(min(c * max(w, half(0.0f)), half3(kBloomExtractMax)), half(1.0f));
 }
 
 /**
- * Performs a 9-tap separable Gaussian blur along u.texelDirection for tight and wide HDR bloom passes.
+ * Performs a hardware-bilinear 5-tap separable Gaussian blur in native FP16 precision equivalent to a 9-tap kernel.
  * - in:            interpolated fullscreen UV.
  * - u:             blur pass uniforms carrying UV step vector.
  * - sourceTex:     input bloom mip texture.
  * - linearSampler: bilinear clamp sampler.
  * - Returns:       horizontally or vertically blurred bloom RGB.
  */
-fragment float4 bloomBlurFragment(
+fragment half4 bloomBlurFragment(
    FullscreenOut in [[stage_in]],
    constant MetropolisBlurUniforms &u [[buffer(0)]],
-   texture2d<float> sourceTex [[texture(0)]],
+   texture2d<half> sourceTex [[texture(0)]],
    sampler linearSampler [[sampler(0)]]
 ) {
-   float3 sum = sourceTex.sample(linearSampler, in.uv).rgb * kBloomGaussianWeights[0];
-   for (int i = 1; i < kBloomBlurTapCount; i++) {
-      float2 offset = u.texelDirection * float(i);
-      sum += sourceTex.sample(linearSampler, in.uv + offset).rgb * kBloomGaussianWeights[i];
-      sum += sourceTex.sample(linearSampler, in.uv - offset).rgb * kBloomGaussianWeights[i];
-   }
-   return float4(sum, 1.0f);
+   float2 off1 = u.texelDirection * kBloomBilinearOffset1;
+   float2 off2 = u.texelDirection * kBloomBilinearOffset2;
+   half3 sum = sourceTex.sample(linearSampler, in.uv).rgb * kBloomBilinearWeight0;
+   sum += (sourceTex.sample(linearSampler, in.uv + off1).rgb + sourceTex.sample(linearSampler, in.uv - off1).rgb) * kBloomBilinearWeight1;
+   sum += (sourceTex.sample(linearSampler, in.uv + off2).rgb + sourceTex.sample(linearSampler, in.uv - off2).rgb) * kBloomBilinearWeight2;
+   return half4(sum, half(1.0f));
 }
 
 /**
- * Combines the HDR scene buffer with tight and wide bloom passes, applies subtle radial chromatic aberration,
- * ACES Filmic tonemapping (with optional Apple EDR extended-range highlight shoulder), vignette, and SDR gamma.
+ * Combines the HDR scene buffer with tight and wide bloom passes, applies subtle panoramic radial chromatic
+ * aberration, ACES Filmic tonemapping (with optional Apple EDR highlight shoulder), vignette, and SDR dithering.
  * - in:            interpolated fullscreen UV.
  * - u:             composite uniforms (exposure, EDR headroom, virtual multi-monitor UV rect).
  * - sceneTex:      linear HDR scene color target.
@@ -2567,7 +2476,7 @@ fragment float4 compositeFragment(
    sampler linearSampler [[sampler(0)]]
 ) {
    float2 virtualUv = u.virtualUvRect.xy + in.uv * u.virtualUvRect.zw;
-   float2 centered = virtualUv - 0.5f;
+   float2 centered = virtualUv - kHalfScale;
    float r2 = dot(centered, centered);
    float2 caOff = centered * (kCompChromaticAberration * r2);
 
@@ -2582,7 +2491,7 @@ fragment float4 compositeFragment(
    bool hdrActive = u.edrHeadroom > kCompEdrActiveThreshold;
    float hdrClamp = hdrActive ? kCompHdrSceneClamp : kCompSdrSceneClamp;
    float bloomClamp = hdrActive ? kCompHdrBloomClamp : kCompSdrBloomClamp;
-   float3 col = (sanitizeHdr(hdr, hdrClamp) + sanitizeHdr(bloom, bloomClamp)) * u.luminanceScale;
+   float3 col = sanitizeHdr(hdr, hdrClamp) + sanitizeHdr(bloom, bloomClamp);
    col *= (kCompExposureBase - u.nightFactor * kCompNightExposureDim);
 
    float vig = 1.0f - smoothstep(kCompVignetteInner, kCompVignetteOuter, length(centered * kCompVignetteScale));
@@ -2597,13 +2506,14 @@ fragment float4 compositeFragment(
          float3 chroma = col / max(lum, kSmallEpsilon);
          baseLinear = min(baseLinear + chroma * boost, float3(peak));
       }
-      baseLinear *= mix(kCompVignetteFloor, 1.0f, vig);
+      baseLinear *= mix(kCompHdrVignetteFloor, 1.0f, vig) * u.luminanceScale;
       return float4(max(baseLinear, float3(0.0f)), 1.0f);
    }
 
    col = acesFilmic(col);
    col = pow(max(col, float3(kEpsilon)), float3(1.0f / kSrgbGamma));
-   col *= mix(kCompVignetteFloor, 1.0f, vig);
+   col *= mix(kCompSdrVignetteFloor, 1.0f, vig) * u.luminanceScale;
+   col += interleavedDither(in.uv * u.resolution) * kCompSdrDitherAmp;
    return float4(clamp(col, 0.0f, 1.0f), 1.0f);
 }
 
@@ -2613,14 +2523,14 @@ fragment float4 compositeFragment(
 
 /**
  * Generates a fullscreen triangle at near depth Z = 0.0 for compositing the CoreText HUD overlay.
- * - vid:     vertex index in {0, 1, 2}.
+ * - vid: vertex index in {0, 1, 2}.
  * - Returns: FullscreenOut with screen-space UVs and near-plane clip coordinates.
  */
 vertex FullscreenOut overlayVertex(uint vid [[vertex_id]]) {
    FullscreenOut out;
    float2 uv = float2(float((vid & 1u) * 2u), float((vid >> 1u) * 2u));
    out.uv = uv;
-   out.position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+   out.position = float4(uv.x * kDoubleScale - 1.0f, 1.0f - uv.y * kDoubleScale, 0.0f, 1.0f);
    return out;
 }
 

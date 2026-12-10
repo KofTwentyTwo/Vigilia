@@ -1,6 +1,5 @@
 import AppKit
 import Metal
-import MetalKit
 import os
 import QuartzCore
 import ScreenSaver
@@ -77,28 +76,78 @@ private final class SharedTelemetryHub {
    }
 }
 
+/// Lightweight `CAMetalLayer`-backed host view avoiding `MTKView` main-thread VSync serialization across displays.
+@MainActor
+private final class MetalLayerSurfaceView: NSView {
+   /// Metal layer triple-buffering and background clear constants.
+   private enum Constants {
+      static let maxDrawableCount = 3
+   }
+
+   let metalLayer: CAMetalLayer
+
+   /// Creates a layer-hosting `NSView` backed by an EDR-enabled triple-buffered `CAMetalLayer`.
+   override init(frame frameRect: NSRect) {
+      let layer = CAMetalLayer()
+      layer.device = MTLCreateSystemDefaultDevice()
+      layer.pixelFormat = .rgba16Float
+      layer.framebufferOnly = true
+      layer.maximumDrawableCount = Constants.maxDrawableCount
+      layer.displaySyncEnabled = true
+      layer.allowsNextDrawableTimeout = true
+      layer.wantsExtendedDynamicRangeContent = true
+      layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+         ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+      self.metalLayer = layer
+      super.init(frame: frameRect)
+      wantsLayer = true
+      self.layer = layer
+   }
+
+   /// Unavailable storyboard initializer.
+   @available(*, unavailable)
+   required init?(coder: NSCoder) {
+      fatalError("init(coder:) is unsupported for MetalLayerSurfaceView")
+   }
+}
+
+/// Thread-safe per-display geometry & EDR metadata shared between `@MainActor` layout callbacks and the background render queue.
+private struct DisplaySurfaceSnapshot: Sendable {
+   var logicalBounds: CGSize = .zero
+   var backingScale: CGFloat = 1.0
+   var edrHeadroom: Float = 1.0
+}
+
 /// Native macOS `ScreenSaverView` hosting the Metal 3 Grand Mainframe Metropolis renderer.
-/// Drives `MTKView` cooperatively from `animateOneFrame()` (eliminating `CVDisplayLink` thread leaks),
-/// shares one process-wide telemetry stream and animation clock, and spans one unified 3D panorama across all monitors.
+/// Each display runs on its own dedicated `.userInteractive` serial background `DispatchQueue` + `DispatchSourceTimer`
+/// so multi-monitor 5K/6K arrays render and present in parallel at smooth 60 FPS without blocking `DispatchQueue.main`.
 @MainActor
 @objc(VigiliaScreenSaverView)
 public final class VigiliaScreenSaverView: ScreenSaverView {
-   /// Metal clear-color, frame-rate safety floor, and minimum viewport geometry constants.
+   /// Frame pacing, telemetry polling, Retina scale capping, and minimum viewport geometry constants.
    private enum Constants {
-      static let clearColorRed: Double = 0.012
-      static let clearColorGreen: Double = 0.024
-      static let clearColorBlue: Double = 0.047
-      static let clearColorAlpha: Double = 1.0
       static let minEffectiveFps = 15
+      static let mainTelemetrySyncIntervalSeconds: TimeInterval = 0.25
+      static let timerLeewayMilliseconds = 2
+      static let nanosecondsPerSecond: Double = 1_000_000_000.0
       static let minBoundsDimension: CGFloat = 16.0
+      static let multiMonitorContentsScale: CGFloat = 1.0
+      static let singleMonitorMaxContentsScale: CGFloat = 2.0
+      static let defaultBackingScale: CGFloat = 2.0
    }
 
    private let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "VigiliaScreenSaverView")
    private let settingsStore: VigiliaSettingsStore
+   private let renderQueue = DispatchQueue(
+      label: "com.koftwentytwo.vigilia.display-render.\(UUID().uuidString)",
+      qos: .userInteractive
+   )
+   private let surfaceSnapshot = OSAllocatedUnfairLock<DisplaySurfaceSnapshot>(initialState: DisplaySurfaceSnapshot())
 
    private var settings: VigiliaSettings
-   private var metalView: MTKView?
+   private var metalView: MetalLayerSurfaceView?
    private var renderer: MetropolisRenderer?
+   private var renderTimer: DispatchSourceTimer?
    private var configureController: ConfigureSheetController?
    private var isRetainingTelemetry = false
    private var screenChangeObserver: NSObjectProtocol?
@@ -112,7 +161,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       self.settingsStore = store
       self.settings = store.load(from: saverDefaults)
       super.init(frame: frame, isPreview: isPreview)
-      animationTimeInterval = resolveFrameInterval()
+      animationTimeInterval = Constants.mainTelemetrySyncIntervalSeconds
       setupMetalSurface()
    }
 
@@ -123,7 +172,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       self.settingsStore = store
       self.settings = store.load(from: saverDefaults)
       super.init(coder: coder)
-      animationTimeInterval = resolveFrameInterval()
+      animationTimeInterval = Constants.mainTelemetrySyncIntervalSeconds
       setupMetalSurface()
    }
 
@@ -146,32 +195,32 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       return configureController?.window
    }
 
-   /// Synchronizes the embedded `MTKView` frame and panoramic display span when view bounds change.
+   /// Synchronizes the embedded `CAMetalLayer` frame, drawable scale, and panoramic display span when view bounds change.
    public override func layout() {
       super.layout()
-      metalView?.frame = bounds
+      syncMetalLayerMetrics()
       updateDisplaySpan()
    }
 
-   /// Tears down GPU and telemetry subscriptions when removed from a window, or refreshes display mapping when attached.
+   /// Tears down GPU and background render timer when removed from a window, or refreshes display mapping when attached.
    public override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
       if window == nil {
          teardownResources()
       } else {
-         metalView?.frame = bounds
+         syncMetalLayerMetrics()
          updateDisplaySpan()
       }
    }
 
-   /// Reloads persisted preferences, retains the shared telemetry stream, and observes display topology changes.
+   /// Reloads persisted preferences, retains the shared telemetry stream, observes display topology, and starts the per-display render timer.
    public override func startAnimation() {
       super.startAnimation()
       let saverDefaults = ScreenSaverDefaults(forModuleWithName: VigiliaSettings.moduleIdentifier)
       settings = settingsStore.load(from: saverDefaults)
-      animationTimeInterval = resolveFrameInterval()
-      applySettingsToMetal()
-      metalView?.frame = bounds
+      animationTimeInterval = Constants.mainTelemetrySyncIntervalSeconds
+      renderer?.updateSettings(settings)
+      syncMetalLayerMetrics()
       updateDisplaySpan()
 
       if !isRetainingTelemetry {
@@ -189,82 +238,114 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
          ) { [weak self] _ in
             Task { @MainActor [weak self] in
                self?.lastResolvedScreenCount = 0
+               self?.syncMetalLayerMetrics()
                self?.updateDisplaySpan()
             }
          }
       }
+
+      startBackgroundRenderTimer()
    }
 
-   /// Halts animation and releases offscreen Metal render targets and telemetry subscriptions.
+   /// Halts the per-display background render timer and releases GPU render targets and telemetry subscriptions.
    public override func stopAnimation() {
       super.stopAnimation()
       teardownResources()
    }
 
-   /// Drives one cooperative Metal render frame using the latest telemetry update and verified display span.
+   /// Lightweight main-thread tick (4 Hz) synchronizing telemetry updates and display geometry without ever blocking on VSync.
    public override func animateOneFrame() {
-      guard let metalView, let renderer else {
+      guard let renderer else {
          return
       }
-      if metalView.frame.size != bounds.size {
-         metalView.frame = bounds
+      if metalView?.frame.size != bounds.size {
+         syncMetalLayerMetrics()
       }
 
       let currentWindowFrame = window?.frame ?? .zero
       if currentWindowFrame != lastResolvedWindowFrame || NSScreen.screens.count != lastResolvedScreenCount {
+         syncMetalLayerMetrics()
          updateDisplaySpan()
+      } else {
+         refreshSurfaceSnapshot()
       }
 
       renderer.applyTelemetry(SharedTelemetryHub.shared.latestUpdate)
-      metalView.draw()
    }
 
    // MARK: - Private Setup & Lifecycle
 
-   /// Creates and attaches the EDR-capable paused `MTKView` and `MetropolisRenderer` instance.
+   /// Creates and attaches the EDR-capable `MetalLayerSurfaceView` and shared-context `MetropolisRenderer`.
    private func setupMetalSurface() {
       wantsLayer = true
-      guard let device = MTLCreateSystemDefaultDevice() else {
-         logger.error("No Metal-capable GPU available for Vigilia screen saver")
-         return
-      }
+      let surface = MetalLayerSurfaceView(frame: bounds)
+      surface.autoresizingMask = [.width, .height]
 
-      let mtkView = MTKView(frame: bounds, device: device)
-      mtkView.autoresizingMask = [.width, .height]
-      mtkView.colorPixelFormat = .rgba16Float
-      mtkView.framebufferOnly = true
-      mtkView.clearColor = MTLClearColorMake(
-         Constants.clearColorRed,
-         Constants.clearColorGreen,
-         Constants.clearColorBlue,
-         Constants.clearColorAlpha
-      )
-      mtkView.preferredFramesPerSecond = settings.targetFps
-      // Cooperatively driven by ScreenSaverView.animateOneFrame() -> ZERO leaked CVDisplayLink threads across displays.
-      mtkView.enableSetNeedsDisplay = false
-      mtkView.isPaused = true
-
-      if let metalLayer = mtkView.layer as? CAMetalLayer {
-         metalLayer.wantsExtendedDynamicRangeContent = true
-         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
-            ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
-      }
-
-      guard let metropolisRenderer = MetropolisRenderer(view: mtkView, settings: settings) else {
+      guard let metropolisRenderer = MetropolisRenderer(
+         device: surface.metalLayer.device,
+         drawablePixelFormat: surface.metalLayer.pixelFormat,
+         settings: settings
+      ) else {
          logger.error("Failed to initialize MetropolisRenderer inside VigiliaScreenSaverView")
          return
       }
       metropolisRenderer.useSharedClock = !isPreview
       metropolisRenderer.cameraMode = .flythrough
 
-      mtkView.delegate = metropolisRenderer
-      addSubview(mtkView)
-      self.metalView = mtkView
+      addSubview(surface)
+      self.metalView = surface
       self.renderer = metropolisRenderer
+      syncMetalLayerMetrics()
    }
 
-   /// Removes screen notification observers, releases shared telemetry ownership, and frees GPU render targets.
+   /// Starts or restarts the deterministic per-display `DispatchSourceTimer` on `renderQueue` at the full target FPS.
+   private func startBackgroundRenderTimer() {
+      stopBackgroundRenderTimer()
+      guard let metalView, let renderer else {
+         return
+      }
+
+      let targetFps = max(Constants.minEffectiveFps, settings.targetFps)
+      let intervalNanos = Int((Constants.nanosecondsPerSecond / Double(targetFps)).rounded())
+      let layer = metalView.metalLayer
+      let snapshotLock = surfaceSnapshot
+
+      let timer = DispatchSource.makeTimerSource(flags: .strict, queue: renderQueue)
+      timer.schedule(
+         deadline: .now(),
+         repeating: .nanoseconds(intervalNanos),
+         leeway: .milliseconds(Constants.timerLeewayMilliseconds)
+      )
+      timer.setEventHandler {
+         let snapshot = snapshotLock.withLock { $0 }
+         guard snapshot.logicalBounds.width >= Constants.minBoundsDimension,
+            snapshot.logicalBounds.height >= Constants.minBoundsDimension
+         else {
+            return
+         }
+         renderer.renderFrame(
+            to: layer,
+            logicalBounds: snapshot.logicalBounds,
+            backingScale: snapshot.backingScale,
+            edrHeadroom: snapshot.edrHeadroom
+         )
+      }
+      timer.resume()
+      renderTimer = timer
+   }
+
+   /// Deterministically cancels and releases the background `DispatchSourceTimer` so zero threads or timers leak.
+   private func stopBackgroundRenderTimer() {
+      if let timer = renderTimer {
+         timer.setEventHandler {}
+         timer.cancel()
+         renderTimer = nil
+      }
+   }
+
+   /// Stops rendering, removes screen notification observers, releases shared telemetry ownership, and frees GPU targets.
    private func teardownResources() {
+      stopBackgroundRenderTimer()
       if let observer = screenChangeObserver {
          NotificationCenter.default.removeObserver(observer)
          screenChangeObserver = nil
@@ -273,14 +354,46 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
          SharedTelemetryHub.shared.release()
          isRetainingTelemetry = false
       }
-      renderer?.releaseRenderTargets()
+      if let renderer {
+         renderQueue.async {
+            renderer.releaseRenderTargets()
+         }
+      }
    }
 
-   /// Computes the cooperative frame interval in seconds, capping multi-monitor walls at Eco FPS to preserve thermal headroom.
-   private func resolveFrameInterval() -> TimeInterval {
+   /// Updates `CAMetalLayer` frame, optimal native scale (`1.0` across multi-monitor 5K/6K walls for 4x faster fill + 1:1 sharpness), and drawable size.
+   private func syncMetalLayerMetrics() {
+      guard let metalView else {
+         return
+      }
+      metalView.frame = bounds
       let isMultiMonitor = !isPreview && NSScreen.screens.count > 1
-      let effectiveFps = isMultiMonitor ? min(settings.targetFps, VigiliaSettings.ecoFps) : settings.targetFps
-      return 1.0 / Double(max(Constants.minEffectiveFps, effectiveFps))
+      let windowScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? Constants.defaultBackingScale
+      let effectiveScale: CGFloat = isMultiMonitor
+         ? Constants.multiMonitorContentsScale
+         : min(Constants.singleMonitorMaxContentsScale, max(1.0, windowScale))
+
+      metalView.metalLayer.contentsScale = effectiveScale
+      let drawableW = max(Constants.minBoundsDimension, (bounds.width * effectiveScale).rounded(.down))
+      let drawableH = max(Constants.minBoundsDimension, (bounds.height * effectiveScale).rounded(.down))
+      let nextDrawableSize = CGSize(width: drawableW, height: drawableH)
+      if metalView.metalLayer.drawableSize != nextDrawableSize {
+         metalView.metalLayer.drawableSize = nextDrawableSize
+      }
+      refreshSurfaceSnapshot(overrideScale: effectiveScale)
+   }
+
+   /// Copies current AppKit logical bounds, scale factor, and live EDR headroom into `surfaceSnapshot` for the render queue.
+   private func refreshSurfaceSnapshot(overrideScale: CGFloat? = nil) {
+      let scale = overrideScale ?? metalView?.metalLayer.contentsScale ?? 1.0
+      let screen = window?.screen ?? resolveCurrentScreen(in: NSScreen.screens) ?? NSScreen.main
+      let rawEdr = Float(screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1.0)
+      let boundsSize = bounds.size
+      surfaceSnapshot.withLock {
+         $0.logicalBounds = boundsSize
+         $0.backingScale = scale
+         $0.edrHeadroom = max(1.0, rawEdr)
+      }
    }
 
    /// Computes and assigns the single-screen or multi-monitor panoramic `DisplaySpanViewport` for the renderer.
@@ -340,20 +453,17 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       return bestScreen
    }
 
-   /// Persists updated settings from the Configure Sheet and reapplies them to the renderer, display span, and telemetry hub.
+   /// Persists updated settings from the Configure Sheet and reapplies them to the renderer, display span, timer, and telemetry hub.
    private func applyUpdatedSettings(_ updated: VigiliaSettings) {
       settings = updated
       let saverDefaults = ScreenSaverDefaults(forModuleWithName: VigiliaSettings.moduleIdentifier)
       settingsStore.save(updated, to: saverDefaults)
-      animationTimeInterval = resolveFrameInterval()
-      applySettingsToMetal()
+      renderer?.updateSettings(updated)
+      syncMetalLayerMetrics()
       updateDisplaySpan()
       SharedTelemetryHub.shared.updateSettings(updated)
-   }
-
-   /// Propagates the active target FPS and settings snapshot to `metalView` and `renderer`.
-   private func applySettingsToMetal() {
-      metalView?.preferredFramesPerSecond = settings.targetFps
-      renderer?.updateSettings(settings)
+      if renderTimer != nil {
+         startBackgroundRenderTimer()
+      }
    }
 }

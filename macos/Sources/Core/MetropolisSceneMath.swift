@@ -646,7 +646,7 @@ public enum MetropolisSceneMath {
       public let defaultTone: HeroCitadelTone
    }
 
-   /// The 5 iconic hero citadel anchors matching `world-hd-v2-grand-metropolis.html`.
+   /// The 5 iconic hero citadel anchors tightly composed to match Windows Direct3D 11 (`MetropolisSceneBuilder.cs`).
    public static let heroAnchors: [HeroAnchor] = [
       HeroAnchor(
          slotIndex: 0,
@@ -661,7 +661,7 @@ public enum MetropolisSceneMath {
       HeroAnchor(
          slotIndex: 1,
          shaderRole: 2.0,
-         position: SIMD3<Float>(-72.0, 0.0, -18.0),
+         position: SIMD3<Float>(-66.0, 0.0, -18.0),
          height: 68.0,
          spireTop: 84.0,
          exclusionRadius: 11.0,
@@ -671,7 +671,7 @@ public enum MetropolisSceneMath {
       HeroAnchor(
          slotIndex: 2,
          shaderRole: 3.0,
-         position: SIMD3<Float>(70.0, 0.0, -14.0),
+         position: SIMD3<Float>(64.0, 0.0, -16.0),
          height: 64.0,
          spireTop: 80.0,
          exclusionRadius: 9.0,
@@ -681,7 +681,7 @@ public enum MetropolisSceneMath {
       HeroAnchor(
          slotIndex: 3,
          shaderRole: 4.0,
-         position: SIMD3<Float>(18.0, 0.0, -76.0),
+         position: SIMD3<Float>(16.0, 0.0, -72.0),
          height: 62.0,
          spireTop: 75.0,
          exclusionRadius: 10.5,
@@ -691,51 +691,43 @@ public enum MetropolisSceneMath {
       HeroAnchor(
          slotIndex: 4,
          shaderRole: 5.0,
-         position: SIMD3<Float>(122.0, 0.0, -64.0),
-         height: 64.0,
-         spireTop: 66.0,
-         exclusionRadius: 7.5,
+         position: SIMD3<Float>(-48.0, 0.0, -68.0),
+         height: 58.0,
+         spireTop: 70.0,
+         exclusionRadius: 8.5,
          defaultName: "DARTH",
          defaultTone: .offline
       )
    ]
 
-   /// Diagonal volumetric god-ray shafts positioned behind WORKSTATION.
+   /// Diagonal volumetric god-ray shafts positioned behind the flagship citadel.
    public static let godRays: [GodRaySpec] = [
-      GodRaySpec(basePosition: SIMD3<Float>(-16.0, 12.0, -26.0), width: 14.0, height: 150.0, leanX: -0.18, intensity: 0.72),
-      GodRaySpec(basePosition: SIMD3<Float>(-2.0, 10.0, -24.0), width: 18.0, height: 165.0, leanX: 0.04, intensity: 0.92),
-      GodRaySpec(basePosition: SIMD3<Float>(14.0, 14.0, -22.0), width: 15.0, height: 170.0, leanX: 0.24, intensity: 0.85),
-      GodRaySpec(basePosition: SIMD3<Float>(26.0, 12.0, -30.0), width: 13.0, height: 180.0, leanX: 0.46, intensity: 1.00),
-      GodRaySpec(basePosition: SIMD3<Float>(36.0, 10.0, -34.0), width: 10.0, height: 160.0, leanX: 0.52, intensity: 0.62),
-      GodRaySpec(basePosition: SIMD3<Float>(-28.0, 12.0, -32.0), width: 12.0, height: 140.0, leanX: -0.34, intensity: 0.45)
+      GodRaySpec(basePosition: SIMD3<Float>(-16.0, 12.0, -26.0), width: 14.0, height: 150.0, leanX: -0.18, intensity: 0.44),
+      GodRaySpec(basePosition: SIMD3<Float>(-2.0, 10.0, -24.0), width: 18.0, height: 165.0, leanX: 0.04, intensity: 0.56),
+      GodRaySpec(basePosition: SIMD3<Float>(14.0, 14.0, -22.0), width: 15.0, height: 170.0, leanX: 0.24, intensity: 0.50),
+      GodRaySpec(basePosition: SIMD3<Float>(26.0, 12.0, -30.0), width: 13.0, height: 180.0, leanX: 0.46, intensity: 0.58)
    ]
 
    /// Seed, distribution, and placement constants for deterministic atmospheric mist plumes.
    private enum AtmosphereConstants {
       static let mistSeed: UInt32 = 44_112
-      static let proceduralMistCount = 24
+      static let proceduralMistCount = 4
       static let fullCircleRadians: Float = Float.pi * 2.0
-      static let mistDistanceBase: Float = 36.0
-      static let mistDistanceRange: Float = 115.0
-      static let mistHeightBase: Float = 12.0
-      static let mistHeightRange: Float = 14.0
-      static let mistCenterOffsetZ: Float = -18.0
-      static let mistScaleBase: Float = 28.0
-      static let mistScaleRange: Float = 26.0
+      static let mistDistanceBase: Float = 48.0
+      static let mistDistanceRange: Float = 96.0
+      static let mistHeightBase: Float = 6.0
+      static let mistHeightRange: Float = 5.0
+      static let mistCenterOffsetZ: Float = -24.0
+      static let mistScaleBase: Float = 26.0
+      static let mistScaleRange: Float = 18.0
       static let mistProceduralSeedBase: Float = 20.0
       static let mistProceduralSeedStep: Float = 2.13
 
       static let presetMistPlumes: [MistPlumeSpec] = [
-         MistPlumeSpec(position: SIMD3<Float>(-72.0, 15.0, -18.0), scale: 44.0, tint: .crimson, seed: 0.0),
-         MistPlumeSpec(position: SIMD3<Float>(-52.0, 14.0, -8.0), scale: 34.0, tint: .crimson, seed: 1.37),
-         MistPlumeSpec(position: SIMD3<Float>(-88.0, 16.0, -30.0), scale: 38.0, tint: .crimson, seed: 2.74),
-         MistPlumeSpec(position: SIMD3<Float>(0.0, 14.0, -6.0), scale: 36.0, tint: .bright, seed: 4.11),
-         MistPlumeSpec(position: SIMD3<Float>(-16.0, 15.0, 12.0), scale: 32.0, tint: .bright, seed: 5.48),
-         MistPlumeSpec(position: SIMD3<Float>(18.0, 15.0, 8.0), scale: 30.0, tint: .primary, seed: 6.85),
-         MistPlumeSpec(position: SIMD3<Float>(70.0, 14.0, -14.0), scale: 36.0, tint: .secondary, seed: 8.22),
-         MistPlumeSpec(position: SIMD3<Float>(84.0, 16.0, -26.0), scale: 34.0, tint: .secondary, seed: 9.59),
-         MistPlumeSpec(position: SIMD3<Float>(18.0, 18.0, -76.0), scale: 42.0, tint: .fog, seed: 10.96),
-         MistPlumeSpec(position: SIMD3<Float>(122.0, 18.0, -64.0), scale: 46.0, tint: .fog, seed: 12.33)
+         MistPlumeSpec(position: SIMD3<Float>(-66.0, 9.0, -18.0), scale: 38.0, tint: .crimson, seed: 0.0),
+         MistPlumeSpec(position: SIMD3<Float>(0.0, 8.0, -6.0), scale: 34.0, tint: .bright, seed: 4.11),
+         MistPlumeSpec(position: SIMD3<Float>(64.0, 8.0, -16.0), scale: 34.0, tint: .secondary, seed: 8.22),
+         MistPlumeSpec(position: SIMD3<Float>(16.0, 10.0, -72.0), scale: 38.0, tint: .fog, seed: 10.96)
       ]
    }
 
@@ -770,23 +762,23 @@ public enum MetropolisSceneMath {
       static let normalizeEpsilon: Float = 1e-5
    }
 
-   /// Camera orbit geometry, loop periods, FOV presets, and flythrough blend thresholds.
+   /// Camera orbit geometry, loop periods, FOV presets, and flythrough blend thresholds matching Windows `MetropolisCamera.cs`.
    private enum CameraConstants {
       static let fullCircleRadians: Float = Float.pi * 2.0
-      static let aerialOrbitRadius: Float = 205.0
-      static let aerialCenterX: Float = 4.0
-      static let aerialBaseY: Float = 88.0
-      static let aerialWaveAmplitudeY: Float = 10.0
+      static let aerialOrbitRadius: Float = 158.0
+      static let aerialCenterX: Float = 0.0
+      static let aerialBaseY: Float = 72.0
+      static let aerialWaveAmplitudeY: Float = 8.0
       static let aerialWaveFrequency: Float = 2.0
-      static let aerialCenterZ: Float = -18.0
-      static let aerialTarget = SIMD3<Float>(4.0, 28.0, -18.0)
-      static let aerialFovDegrees: Float = 42.0
-      static let canyonLoopSeconds: Float = 44.0
+      static let aerialCenterZ: Float = 0.0
+      static let aerialTarget = SIMD3<Float>(-2.0, 36.0, -18.0)
+      static let aerialFovDegrees: Float = 43.0
+      static let canyonLoopSeconds: Float = 40.0
       static let canyonFovDegrees: Float = 46.0
-      static let flythroughBlendCeilingY: Float = 58.0
-      static let flythroughBlendSpanY: Float = 24.0
-      static let flythroughBaseFovDegrees: Float = 42.0
-      static let flythroughCanyonFovGain: Float = 5.0
+      static let flythroughBlendCeilingY: Float = 42.0
+      static let flythroughBlendSpanY: Float = 18.0
+      static let flythroughBaseFovDegrees: Float = 43.0
+      static let flythroughCanyonFovGain: Float = 4.0
    }
 
    /// Builds deterministic drifting low-altitude ground mist plumes.
@@ -1097,54 +1089,54 @@ public enum MetropolisSceneMath {
       return (term0 + term1 + term2 + term3) * ProjectionConstants.half
    }
 
-   /// Sweeping architectural flythrough eye waypoints staying clear of all hero towers, conduits, and viaducts.
+   /// Sweeping cinematic flythrough eye waypoints matching Windows `MetropolisCamera.cs` for dramatic low-angle architectural framing.
    private static let flythroughEyes: [SIMD3<Float>] = [
-      SIMD3<Float>(10.0, 90.0, 205.0),
-      SIMD3<Float>(118.0, 76.0, 152.0),
-      SIMD3<Float>(154.0, 56.0, 48.0),
-      SIMD3<Float>(182.0, 74.0, -92.0),
-      SIMD3<Float>(56.0, 94.0, -162.0),
-      SIMD3<Float>(-86.0, 86.0, -138.0),
-      SIMD3<Float>(-148.0, 58.0, -12.0),
-      SIMD3<Float>(-104.0, 42.0, 98.0),
-      SIMD3<Float>(-14.0, 38.0, 120.0)
+      SIMD3<Float>(28.0, 58.0, 152.0),
+      SIMD3<Float>(102.0, 52.0, 114.0),
+      SIMD3<Float>(134.0, 44.0, 40.0),
+      SIMD3<Float>(112.0, 48.0, -48.0),
+      SIMD3<Float>(30.0, 62.0, -134.0),
+      SIMD3<Float>(-80.0, 56.0, -118.0),
+      SIMD3<Float>(-132.0, 46.0, 22.0),
+      SIMD3<Float>(-92.0, 40.0, 102.0),
+      SIMD3<Float>(-18.0, 50.0, 144.0)
    ]
 
    /// Look-at target waypoints paired one-to-one with `flythroughEyes`.
    private static let flythroughTargets: [SIMD3<Float>] = [
-      SIMD3<Float>(4.0, 30.0, -18.0),
-      SIMD3<Float>(6.0, 30.0, -18.0),
-      SIMD3<Float>(18.0, 32.0, -16.0),
-      SIMD3<Float>(36.0, 34.0, -34.0),
-      SIMD3<Float>(8.0, 30.0, -24.0),
-      SIMD3<Float>(-24.0, 32.0, -20.0),
-      SIMD3<Float>(-52.0, 34.0, -18.0),
-      SIMD3<Float>(-24.0, 30.0, -10.0),
-      SIMD3<Float>(0.0, 34.0, -8.0)
+      SIMD3<Float>(-4.0, 36.0, -20.0),
+      SIMD3<Float>(-2.0, 36.0, -22.0),
+      SIMD3<Float>(6.0, 36.0, -22.0),
+      SIMD3<Float>(8.0, 36.0, -26.0),
+      SIMD3<Float>(0.0, 34.0, -24.0),
+      SIMD3<Float>(-14.0, 36.0, -22.0),
+      SIMD3<Float>(-24.0, 36.0, -20.0),
+      SIMD3<Float>(-12.0, 36.0, -16.0),
+      SIMD3<Float>(-2.0, 36.0, -18.0)
    ]
 
-   /// Elevated canyon boulevard eye waypoints staying safely above suspended viaduct decks.
+   /// Elevated canyon boulevard eye waypoints staying safely clear of all hero towers and above minimum altitude floor.
    private static let canyonEyes: [SIMD3<Float>] = [
-      SIMD3<Float>(0.0, 32.0, 126.0),
-      SIMD3<Float>(74.0, 34.0, 96.0),
-      SIMD3<Float>(134.0, 38.0, 28.0),
-      SIMD3<Float>(172.0, 42.0, -96.0),
-      SIMD3<Float>(54.0, 40.0, -142.0),
-      SIMD3<Float>(-68.0, 40.0, -124.0),
-      SIMD3<Float>(-136.0, 36.0, 20.0),
-      SIMD3<Float>(-66.0, 32.0, 98.0)
+      SIMD3<Float>(6.0, 30.0, 108.0),
+      SIMD3<Float>(64.0, 30.0, 84.0),
+      SIMD3<Float>(112.0, 32.0, 22.0),
+      SIMD3<Float>(84.0, 34.0, -72.0),
+      SIMD3<Float>(-6.0, 32.0, -116.0),
+      SIMD3<Float>(-96.0, 32.0, -62.0),
+      SIMD3<Float>(-108.0, 30.0, 32.0),
+      SIMD3<Float>(-66.0, 30.0, 82.0)
    ]
 
    /// Look-at target waypoints paired one-to-one with `canyonEyes`.
    private static let canyonTargets: [SIMD3<Float>] = [
-      SIMD3<Float>(0.0, 38.0, -6.0),
-      SIMD3<Float>(24.0, 36.0, -12.0),
-      SIMD3<Float>(46.0, 36.0, -16.0),
-      SIMD3<Float>(52.0, 36.0, -34.0),
-      SIMD3<Float>(16.0, 36.0, -44.0),
-      SIMD3<Float>(-36.0, 36.0, -24.0),
-      SIMD3<Float>(-46.0, 36.0, -16.0),
-      SIMD3<Float>(-14.0, 34.0, -8.0)
+      SIMD3<Float>(-2.0, 34.0, -16.0),
+      SIMD3<Float>(10.0, 34.0, -18.0),
+      SIMD3<Float>(18.0, 34.0, -20.0),
+      SIMD3<Float>(12.0, 32.0, -26.0),
+      SIMD3<Float>(-8.0, 34.0, -24.0),
+      SIMD3<Float>(-28.0, 34.0, -18.0),
+      SIMD3<Float>(-24.0, 34.0, -16.0),
+      SIMD3<Float>(-12.0, 34.0, -14.0)
    ]
 
    /// Evaluates the camera pose at `elapsedSeconds` for the active camera preset.
@@ -1241,13 +1233,13 @@ public enum MetropolisSceneMath {
       static let maxWidthScale: Float = 1.45
 
       static let satelliteOffsets: [SIMD3<Float>] = [
-         SIMD3<Float>(-28.0, 0.0, 22.0),
-         SIMD3<Float>(30.0, 0.0, 18.0),
-         SIMD3<Float>(-34.0, 0.0, -34.0),
-         SIMD3<Float>(34.0, 0.0, -36.0),
-         SIMD3<Float>(0.0, 0.0, 34.0),
-         SIMD3<Float>(-12.0, 0.0, -40.0),
-         SIMD3<Float>(42.0, 0.0, 2.0)
+         SIMD3<Float>(-30.0, 0.0, 16.0),
+         SIMD3<Float>(30.0, 0.0, 16.0),
+         SIMD3<Float>(-28.0, 0.0, -34.0),
+         SIMD3<Float>(28.0, 0.0, -34.0),
+         SIMD3<Float>(0.0, 0.0, -40.0),
+         SIMD3<Float>(38.0, 0.0, -8.0),
+         SIMD3<Float>(-38.0, 0.0, -6.0)
       ]
    }
 
@@ -1515,13 +1507,14 @@ public enum MetropolisSceneMath {
       }.joined(separator: ";")
    }
 
-   /// Shader architectural part type discriminators matching `MetropolisShaders.metal`.
+   /// Shader architectural part type discriminators matching `MetropolisShaders.metal` and Windows `MetropolisSceneBuilder.cs`.
    private enum PartType {
       static let wall: Float = 0.0
       static let roofOrTrim: Float = 1.0
       static let spire: Float = 2.0
       static let glowFin: Float = 3.0
       static let steelLattice: Float = 4.0
+      static let mechanicalCore: Float = 5.0
    }
 
    /// Elevation and half-extent specification for one horizontal tier of an offline steel lattice tower.
@@ -1553,22 +1546,23 @@ public enum MetropolisSceneMath {
       static let fallbackSpireWidth: Float = 0.22
       static let fallbackSpireHeight: Float = 11.0
 
-      static let pavilionIdBase = 100
-      static let pavilionMinShaftHeight: Float = 8.0
-      static let pavilionCrownStackHeight: Float = 7.8
-      static let pavilionPodiumWidth: Float = 9.6
-      static let pavilionPodiumHeight: Float = 4.0
-      static let pavilionTrimWidth: Float = 10.0
-      static let pavilionTrimHeight: Float = 0.55
-      static let pavilionShaftY: Float = 4.55
-      static let pavilionShaftWidth: Float = 8.0
-      static let pavilionMechLowerWidth: Float = 7.0
-      static let pavilionMechLowerHeight: Float = 1.45
-      static let pavilionMechUpperWidth: Float = 5.2
-      static let pavilionMechUpperHeight: Float = 1.80
-      static let pavilionMechTotalHeight: Float = 3.25
-      static let pavilionSpireWidth: Float = 0.18
-      static let pavilionSpireHeight: Float = 4.2
+      static let pavilionIdBase = 40
+      static let pavilionLowerHeightRatio: Float = 0.56
+      static let pavilionMechBandHeight: Float = 1.6
+      static let pavilionMinUpperHeight: Float = 4.0
+      static let pavilionLowerFootprint: Float = 8.6
+      static let pavilionMechFootprint: Float = 8.0
+      static let pavilionUpperFootprint: Float = 7.0
+      static let pavilionLowerPilasterHalf: Float = 4.3
+      static let pavilionLowerPilasterSize: Float = 0.56
+      static let pavilionUpperPilasterHalf: Float = 3.5
+      static let pavilionUpperPilasterSize: Float = 0.44
+      static let pavilionRoofCoreFootprint: Float = 3.6
+      static let pavilionRoofCoreHeight: Float = 2.2
+      static let pavilionSpireWidth: Float = 0.16
+      static let pavilionSpireHeight: Float = 5.2
+      static let pilasterMinHeight: Float = 0.1
+      static let pilasterWallOutset: Float = 0.04
 
       static let latticeRefHeight: Float = 64.0
       static let latticeBaseWidth: Float = 12.0
@@ -1710,45 +1704,84 @@ public enum MetropolisSceneMath {
       }
    }
 
-   /// Appends a low-rise active workload or LLM service pavilion anchored at `binding.position`.
+   /// Appends a sleek two-tier smoked-glass workload pavilion with mechanical louver core, proud pilasters, and spire.
    private static func appendWorkloadPavilion(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding) {
       let cx = binding.position.x
       let cz = binding.position.z
       let h0 = binding.height
       let id = Float(BuildingConstants.pavilionIdBase + binding.slotIndex)
-      let role: Float = binding.tone == .amber ? HardwareScaleConstants.llmShaderRole : HardwareScaleConstants.localShaderRole
-      let shaftH = max(BuildingConstants.pavilionMinShaftHeight, h0 - BuildingConstants.pavilionCrownStackHeight)
+      let role: Float = 0.0
+      let lowerH = h0 * BuildingConstants.pavilionLowerHeightRatio
+      let upperY = lowerH + BuildingConstants.pavilionMechBandHeight
+      let upperH = max(BuildingConstants.pavilionMinUpperHeight, h0 - upperY)
+
       mb.addBox(
          cx: cx, y0: 0.0, cz: cz,
-         w: BuildingConstants.pavilionPodiumWidth, h: BuildingConstants.pavilionPodiumHeight, d: BuildingConstants.pavilionPodiumWidth,
+         w: BuildingConstants.pavilionLowerFootprint, h: lowerH, d: BuildingConstants.pavilionLowerFootprint,
          bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: cx, y0: BuildingConstants.pavilionPodiumHeight, cz: cz,
-         w: BuildingConstants.pavilionTrimWidth, h: BuildingConstants.pavilionTrimHeight, d: BuildingConstants.pavilionTrimWidth,
-         bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+         cx: cx, y0: lowerH, cz: cz,
+         w: BuildingConstants.pavilionMechFootprint, h: BuildingConstants.pavilionMechBandHeight, d: BuildingConstants.pavilionMechFootprint,
+         bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: cx, y0: BuildingConstants.pavilionShaftY, cz: cz,
-         w: BuildingConstants.pavilionShaftWidth, h: shaftH, d: BuildingConstants.pavilionShaftWidth,
+         cx: cx, y0: upperY, cz: cz,
+         w: BuildingConstants.pavilionUpperFootprint, h: upperH, d: BuildingConstants.pavilionUpperFootprint,
          bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim
       )
-      let mechY = BuildingConstants.pavilionShaftY + shaftH
-      mb.addBox(
-         cx: cx, y0: mechY, cz: cz,
-         w: BuildingConstants.pavilionMechLowerWidth, h: BuildingConstants.pavilionMechLowerHeight, d: BuildingConstants.pavilionMechLowerWidth,
-         bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      appendProudCornerPilasters(
+         to: &mb, cx: cx, cz: cz,
+         wallHalfW: BuildingConstants.pavilionLowerPilasterHalf, wallHalfD: BuildingConstants.pavilionLowerPilasterHalf,
+         y0: 0.0, height: lowerH, size: BuildingConstants.pavilionLowerPilasterSize,
+         bldId: id, role: role, towerH: h0
+      )
+      appendProudCornerPilasters(
+         to: &mb, cx: cx, cz: cz,
+         wallHalfW: BuildingConstants.pavilionUpperPilasterHalf, wallHalfD: BuildingConstants.pavilionUpperPilasterHalf,
+         y0: upperY, height: upperH, size: BuildingConstants.pavilionUpperPilasterSize,
+         bldId: id, role: role, towerH: h0
       )
       mb.addBox(
-         cx: cx, y0: mechY + BuildingConstants.pavilionMechLowerHeight, cz: cz,
-         w: BuildingConstants.pavilionMechUpperWidth, h: BuildingConstants.pavilionMechUpperHeight, d: BuildingConstants.pavilionMechUpperWidth,
-         bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+         cx: cx, y0: h0, cz: cz,
+         w: BuildingConstants.pavilionRoofCoreFootprint, h: BuildingConstants.pavilionRoofCoreHeight, d: BuildingConstants.pavilionRoofCoreFootprint,
+         bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: cx, y0: mechY + BuildingConstants.pavilionMechTotalHeight, cz: cz,
+         cx: cx, y0: h0 + BuildingConstants.pavilionRoofCoreHeight, cz: cz,
          w: BuildingConstants.pavilionSpireWidth, h: BuildingConstants.pavilionSpireHeight, d: BuildingConstants.pavilionSpireWidth,
          bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire
       )
+   }
+
+   /// Appends four proud architectural corner pilasters positioned cleanly outside a tier's curtain-wall perimeter.
+   private static func appendProudCornerPilasters(
+      to mb: inout CityMeshBuilder,
+      cx: Float,
+      cz: Float,
+      wallHalfW: Float,
+      wallHalfD: Float,
+      y0: Float,
+      height: Float,
+      size: Float,
+      bldId: Float,
+      role: Float,
+      towerH: Float
+   ) {
+      guard height > BuildingConstants.pilasterMinHeight else {
+         return
+      }
+      let px = wallHalfW + size * ProjectionConstants.half + BuildingConstants.pilasterWallOutset
+      let pz = wallHalfD + size * ProjectionConstants.half + BuildingConstants.pilasterWallOutset
+      for sx in CitadelSpecs.unitSigns {
+         for sz in CitadelSpecs.unitSigns {
+            mb.addBox(
+               cx: cx + sx * px, y0: y0, cz: cz + sz * pz,
+               w: size, h: height, d: size,
+               bldId: bldId, role: role, towerH: towerH, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+            )
+         }
+      }
    }
 
    /// Appends a hardware-scaled open 3D steel truss lattice tower for an offline peer node.
@@ -2391,138 +2424,114 @@ public enum MetropolisSceneMath {
       let height: Float
    }
 
-   /// Declarative architectural geometry tables for the four active hero citadels (Workstation, Dark Horse, Grogu, Lore).
+   /// Declarative architectural geometry tables matching Windows `MetropolisSceneBuilder.cs` (with mechanical louver cores and zero garish neon collars).
    private enum CitadelSpecs {
       static let unitSigns: [Float] = [-1.0, 1.0]
 
-      // Workstation flagship tower (role 1.0)
+      // Primary flagship tower (role 1.0)
       static let wsId: Float = 1.0
       static let wsRefHeight: Float = 82.5
-      static let wsParapetY: Float = 78.0
-      static let wsParapetSpan: Float = 8.0
-      static let wsParapetHeight: Float = 1.1
-      static let wsParapetThickness: Float = 0.42
       static let wsCoveFaceScale: Float = 6.4
       static let wsCoveFaceOffset: Float = 0.16
-      static let wsCoveOffsets: [Float] = [-2.6, 2.6]
+      static let wsCoveOffsets: [Float] = [-2.5, 2.5]
       static let wsCoveY: Float = 15.2
-      static let wsCoveWidth: Float = 0.18
-      static let wsCoveHeight: Float = 26.4
-      static let wsCoveDepth: Float = 0.16
-      static let wsCrownCapWidth: Float = 1.9
+      static let wsCoveWidth: Float = 0.20
+      static let wsCoveHeight: Float = 30.4
+      static let wsCoveDepth: Float = 0.22
+      static let wsCrownCapWidth: Float = 2.2
       static let wsCrownCapHeight: Float = 2.6
-      static let wsSpirePrimaryOffsetX: Float = -1.5
-      static let wsSpirePrimaryOffsetZ: Float = 0.45
-      static let wsSpirePrimaryWidth: Float = 0.42
+      static let wsSpirePrimaryOffsetX: Float = -1.6
+      static let wsSpirePrimaryOffsetZ: Float = 0.5
+      static let wsSpirePrimaryWidth: Float = 0.22
       static let wsSpirePrimaryHeight: Float = 13.5
-      static let wsSpireSecondaryOffsetX: Float = 1.5
-      static let wsSpireSecondaryOffsetZ: Float = -0.45
-      static let wsSpireSecondaryWidth: Float = 0.34
+      static let wsSpireSecondaryOffsetX: Float = 1.7
+      static let wsSpireSecondaryOffsetZ: Float = -0.5
+      static let wsSpireSecondaryWidth: Float = 0.18
       static let wsSpireSecondaryHeight: Float = 10.2
 
       static let wsTiers: [BoxTierSpec] = [
-         BoxTierSpec(offsetX: 0.0, baseY: 0.0, offsetZ: 0.0, width: 14.8, height: 4.2, depth: 14.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 4.2, offsetZ: 0.0, width: 16.8, height: 0.8, depth: 16.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 5.0, offsetZ: 0.0, width: 16.0, height: 9.0, depth: 16.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 0.0, offsetZ: 0.0, width: 16.0, height: 14.0, depth: 16.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
          BoxTierSpec(offsetX: 0.0, baseY: 14.0, offsetZ: 0.0, width: 16.6, height: 0.8, depth: 16.6, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 14.8, offsetZ: 0.0, width: 12.8, height: 27.2, depth: 12.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 42.0, offsetZ: 0.0, width: 11.8, height: 3.6, depth: 11.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 45.6, offsetZ: 0.0, width: 10.4, height: 20.4, depth: 10.4, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 66.0, offsetZ: 0.0, width: 10.8, height: 0.8, depth: 10.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 66.8, offsetZ: 0.0, width: 8.0, height: 11.2, depth: 8.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 78.0, offsetZ: 0.0, width: 4.8, height: 4.5, depth: 4.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+         BoxTierSpec(offsetX: 0.0, baseY: 14.8, offsetZ: 0.0, width: 12.8, height: 31.2, depth: 12.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 46.0, offsetZ: 0.0, width: 12.0, height: 2.4, depth: 12.0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 48.4, offsetZ: 0.0, width: 12.6, height: 0.7, depth: 12.6, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 49.1, offsetZ: 0.0, width: 10.2, height: 17.4, depth: 10.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 66.5, offsetZ: 0.0, width: 9.4, height: 2.0, depth: 9.4, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 68.5, offsetZ: 0.0, width: 8.0, height: 9.5, depth: 8.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 78.0, offsetZ: 0.0, width: 5.8, height: 4.5, depth: 5.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
       ]
 
       static let wsPilasters: [CornerPilasterSpec] = [
-         CornerPilasterSpec(cornerOffset: 8.0, baseY: 5.0, width: 1.15, height: 8.92),
-         CornerPilasterSpec(cornerOffset: 6.4, baseY: 14.8, width: 1.18, height: 27.12),
-         CornerPilasterSpec(cornerOffset: 5.2, baseY: 45.6, width: 0.96, height: 20.32),
-         CornerPilasterSpec(cornerOffset: 4.0, baseY: 66.8, width: 0.76, height: 11.12)
+         CornerPilasterSpec(cornerOffset: 8.0, baseY: 0.0, width: 1.15, height: 14.0),
+         CornerPilasterSpec(cornerOffset: 6.4, baseY: 14.8, width: 0.98, height: 31.2),
+         CornerPilasterSpec(cornerOffset: 5.1, baseY: 49.1, width: 0.78, height: 17.4)
       ]
 
-      // Dark Horse compute bastion (role 2.0)
+      // Compute monolith bastion (role 2.0) — mechanical louver band, zero 80's neon collar
       static let dhId: Float = 2.0
       static let dhRefHeight: Float = 68.0
-      static let dhParapetY: Float = 63.5
-      static let dhParapetSpan: Float = 11.2
-      static let dhParapetHeight: Float = 1.0
-      static let dhParapetThickness: Float = 0.44
-      static let dhButtressOffset: Float = 7.6
-      static let dhButtressThickness: Float = 1.1
-      static let dhButtressSpan: Float = 4.0
-      static let dhButtressHeight: Float = 33.8
-      static let dhSpirePrimaryOffsetX: Float = -1.6
+      static let dhSpirePrimaryOffsetX: Float = -1.8
       static let dhSpirePrimaryOffsetZ: Float = 0.7
-      static let dhSpirePrimaryWidth: Float = 0.48
+      static let dhSpirePrimaryWidth: Float = 0.22
       static let dhSpirePrimaryHeight: Float = 13.5
       static let dhSpireSecondaryOffsetX: Float = 2.0
       static let dhSpireSecondaryOffsetZ: Float = -0.9
-      static let dhSpireSecondaryWidth: Float = 0.34
+      static let dhSpireSecondaryWidth: Float = 0.18
       static let dhSpireSecondaryHeight: Float = 9.6
 
       static let dhTaperedTiers: [TaperedTierSpec] = [
          TaperedTierSpec(baseY: 0.0, bottomWidth: 16.0, topWidth: 13.6, height: 18.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         TaperedTierSpec(baseY: 18.0, bottomWidth: 13.6, topWidth: 12.4, height: 16.0, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         TaperedTierSpec(baseY: 37.6, bottomWidth: 12.2, topWidth: 11.2, height: 15.6, partType: PartType.wall, roofType: PartType.roofOrTrim)
+         TaperedTierSpec(baseY: 19.2, bottomWidth: 13.4, topWidth: 11.4, height: 33.3, partType: PartType.wall, roofType: PartType.roofOrTrim)
       ]
 
       static let dhBoxTiers: [BoxTierSpec] = [
-         BoxTierSpec(offsetX: 0.0, baseY: 34.0, offsetZ: 0.0, width: 11.4, height: 3.6, depth: 11.4, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 53.2, offsetZ: 0.0, width: 12.2, height: 1.2, depth: 12.2, partType: PartType.glowFin, roofType: PartType.glowFin),
-         BoxTierSpec(offsetX: 0.0, baseY: 54.4, offsetZ: 0.0, width: 11.2, height: 9.1, depth: 11.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 63.5, offsetZ: 0.0, width: 6.8, height: 4.5, depth: 6.8, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+         BoxTierSpec(offsetX: 0.0, baseY: 18.0, offsetZ: 0.0, width: 14.0, height: 1.2, depth: 14.0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 52.5, offsetZ: 0.0, width: 11.0, height: 2.2, depth: 11.0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 54.7, offsetZ: 0.0, width: 12.0, height: 0.8, depth: 12.0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 55.5, offsetZ: 0.0, width: 11.2, height: 8.0, depth: 11.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 63.5, offsetZ: 0.0, width: 8.6, height: 4.5, depth: 8.6, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
       ]
 
-      // Grogu stepped spire (role 3.0)
+      static let dhPilasters: [CornerPilasterSpec] = [
+         CornerPilasterSpec(cornerOffset: 5.6, baseY: 55.5, width: 0.78, height: 8.0)
+      ]
+
+      // Crystalline stepped spire (role 3.0)
       static let grId: Float = 3.0
       static let grRefHeight: Float = 64.5
       static let grBaseTier = TaperedTierSpec(baseY: 0.0, bottomWidth: 14.8, topWidth: 12.0, height: 22.0, partType: PartType.wall, roofType: PartType.roofOrTrim)
-      static let grParapetY: Float = 61.5
-      static let grParapetSpan: Float = 9.4
-      static let grParapetHeight: Float = 0.9
-      static let grParapetThickness: Float = 0.40
-      static let grSpireWidth: Float = 0.42
+      static let grSpireWidth: Float = 0.22
       static let grSpireHeight: Float = 13.5
 
       static let grBoxTiers: [BoxTierSpec] = [
-         BoxTierSpec(offsetX: 0.0, baseY: 22.0, offsetZ: 0.0, width: 11.6, height: 11.5, depth: 11.6, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 33.5, offsetZ: 0.0, width: 10.6, height: 3.5, depth: 10.6, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 37.0, offsetZ: 0.0, width: 11.4, height: 15.0, depth: 11.4, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 52.0, offsetZ: 0.0, width: 9.4, height: 9.5, depth: 9.4, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 61.5, offsetZ: 0.0, width: 5.4, height: 3.0, depth: 5.4, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+         BoxTierSpec(offsetX: 0.0, baseY: 22.0, offsetZ: 0.0, width: 12.4, height: 0.8, depth: 12.4, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 22.8, offsetZ: 0.0, width: 11.6, height: 28.7, depth: 11.6, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 51.5, offsetZ: 0.0, width: 10.6, height: 1.9, depth: 10.6, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 53.4, offsetZ: 0.0, width: 9.4, height: 8.1, depth: 9.4, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 61.5, offsetZ: 0.0, width: 6.4, height: 3.0, depth: 6.4, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
       ]
 
       static let grPilasters: [CornerPilasterSpec] = [
-         CornerPilasterSpec(cornerOffset: 5.95, baseY: 22.0, width: 0.96, height: 11.42),
-         CornerPilasterSpec(cornerOffset: 5.85, baseY: 37.0, width: 0.96, height: 14.92)
+         CornerPilasterSpec(cornerOffset: 5.8, baseY: 22.8, width: 0.88, height: 28.7)
       ]
 
-      // Lore tri-wing gateway hub (role 4.0)
+      // Tri-wing gateway hub (role 4.0) — crisp architectural curtain walls, zero vertical neon fins
       static let lrId: Float = 4.0
-      static let lrRefHeight: Float = 62.0
-      static let lrCoveFaceScale: Float = 4.1
-      static let lrCoveFaceOffset: Float = 0.18
-      static let lrCoveY: Float = 16.2
-      static let lrCoveWidth: Float = 0.28
-      static let lrCoveHeight: Float = 20.6
-      static let lrCoveDepth: Float = 0.18
-      static let lrSpirePrimaryOffsetX: Float = -1.2
-      static let lrSpirePrimaryWidth: Float = 0.38
+      static let lrRefHeight: Float = 62.2
+      static let lrSpirePrimaryOffsetX: Float = -1.3
+      static let lrSpirePrimaryWidth: Float = 0.22
       static let lrSpirePrimaryHeight: Float = 12.8
-      static let lrSpireSecondaryOffsetX: Float = 1.8
-      static let lrSpireSecondaryWidth: Float = 0.32
+      static let lrSpireSecondaryOffsetX: Float = 1.7
+      static let lrSpireSecondaryWidth: Float = 0.18
       static let lrSpireSecondaryHeight: Float = 9.0
 
       static let lrBoxTiers: [BoxTierSpec] = [
          BoxTierSpec(offsetX: 0.0, baseY: 0.0, offsetZ: 0.0, width: 16.4, height: 16.0, depth: 12.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: -5.0, baseY: 16.0, offsetZ: 0.0, width: 5.4, height: 21.0, depth: 9.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 16.0, offsetZ: 0.0, width: 4.4, height: 21.0, depth: 8.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 5.0, baseY: 16.0, offsetZ: 0.0, width: 5.4, height: 21.0, depth: 9.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 37.0, offsetZ: 0.0, width: 13.8, height: 3.4, depth: 9.0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: -4.8, baseY: 40.4, offsetZ: 0.0, width: 5.0, height: 17.4, depth: 9.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 40.4, offsetZ: 0.0, width: 4.4, height: 17.4, depth: 7.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 4.8, baseY: 40.4, offsetZ: 0.0, width: 5.0, height: 17.4, depth: 9.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
-         BoxTierSpec(offsetX: 0.0, baseY: 57.8, offsetZ: 0.0, width: 12.8, height: 4.2, depth: 8.0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+         BoxTierSpec(offsetX: 0.0, baseY: 16.0, offsetZ: 0.0, width: 16.8, height: 0.7, depth: 12.6, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: -5.0, baseY: 16.7, offsetZ: 0.0, width: 5.4, height: 41.3, depth: 9.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 16.7, offsetZ: 0.0, width: 4.4, height: 41.3, depth: 8.2, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 5.0, baseY: 16.7, offsetZ: 0.0, width: 5.4, height: 41.3, depth: 9.8, partType: PartType.wall, roofType: PartType.roofOrTrim),
+         BoxTierSpec(offsetX: 0.0, baseY: 58.0, offsetZ: 0.0, width: 12.8, height: 4.2, depth: 8.4, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
       ]
    }
 
@@ -2532,7 +2541,7 @@ public enum MetropolisSceneMath {
       return len > ProjectionConstants.normalizeEpsilon ? (v / len) : fallback
    }
 
-   /// Appends the stepped Workstation flagship citadel with corner pilasters, recessed light coves, and twin spires.
+   /// Appends the stepped flagship citadel with mechanical louver bands, proud corner pilasters, recessed light coves, and twin spires.
    private static func appendWorkstationCitadel(to mb: inout CityMeshBuilder, h0: Float, ws: Float) {
       let id = CitadelSpecs.wsId
       let role = CitadelSpecs.wsId
@@ -2546,38 +2555,28 @@ public enum MetropolisSceneMath {
          )
       }
 
-      mb.addParapetRim(
-         cx: 0.0, y0: CitadelSpecs.wsParapetY * hs, cz: 0.0,
-         w: CitadelSpecs.wsParapetSpan * ws, d: CitadelSpecs.wsParapetSpan * ws,
-         wallH: CitadelSpecs.wsParapetHeight * hs, thickness: CitadelSpecs.wsParapetThickness * ws,
-         bldId: id, role: role, towerH: h0
-      )
-
-      for sx in CitadelSpecs.unitSigns {
-         for sz in CitadelSpecs.unitSigns {
-            for pilaster in CitadelSpecs.wsPilasters {
-               mb.addBox(
-                  cx: sx * pilaster.cornerOffset * ws, y0: pilaster.baseY * hs, cz: sz * pilaster.cornerOffset * ws,
-                  w: pilaster.width * ws, h: pilaster.height * hs, d: pilaster.width * ws,
-                  bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
-               )
-            }
-         }
+      for pilaster in CitadelSpecs.wsPilasters {
+         appendProudCornerPilasters(
+            to: &mb, cx: 0.0, cz: 0.0,
+            wallHalfW: pilaster.cornerOffset * ws, wallHalfD: pilaster.cornerOffset * ws,
+            y0: pilaster.baseY * hs, height: pilaster.height * hs, size: pilaster.width * ws,
+            bldId: id, role: role, towerH: h0
+         )
       }
 
       let coveFace = CitadelSpecs.wsCoveFaceScale * ws + CitadelSpecs.wsCoveFaceOffset
       for rawOff in CitadelSpecs.wsCoveOffsets {
          let off = rawOff * ws
-         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
-         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: -coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
-         mb.addBox(cx: coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
-         mb.addBox(cx: -coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
+         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: -coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: -coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
       }
 
       mb.addBox(
          cx: 0.0, y0: h0, cz: 0.0,
          w: CitadelSpecs.wsCrownCapWidth * ws, h: CitadelSpecs.wsCrownCapHeight * hs, d: CitadelSpecs.wsCrownCapWidth * ws,
-         bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+         bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
       mb.addBox(
          cx: CitadelSpecs.wsSpirePrimaryOffsetX * ws, y0: h0, cz: CitadelSpecs.wsSpirePrimaryOffsetZ * ws,
@@ -2591,7 +2590,7 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends the tapered Dark Horse compute citadel with structural buttresses, luminous collar, and dual spires.
+   /// Appends the tapered compute monolith citadel with anodized mechanical louver band, upper pilasters, and dual aviation spires.
    private static func appendDarkHorseCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
       let id = CitadelSpecs.dhId
       let role = CitadelSpecs.dhId
@@ -2613,24 +2612,12 @@ public enum MetropolisSceneMath {
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
-
-      mb.addParapetRim(
-         cx: cx, y0: CitadelSpecs.dhParapetY * hs, cz: cz,
-         w: CitadelSpecs.dhParapetSpan * ws, d: CitadelSpecs.dhParapetSpan * ws,
-         wallH: CitadelSpecs.dhParapetHeight * hs, thickness: CitadelSpecs.dhParapetThickness * ws,
-         bldId: id, role: role, towerH: h0
-      )
-
-      for s in CitadelSpecs.unitSigns {
-         mb.addBox(
-            cx: cx + s * CitadelSpecs.dhButtressOffset * ws, y0: 0.0, cz: cz,
-            w: CitadelSpecs.dhButtressThickness * ws, h: CitadelSpecs.dhButtressHeight * hs, d: CitadelSpecs.dhButtressSpan * ws,
-            bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
-         )
-         mb.addBox(
-            cx: cx, y0: 0.0, cz: cz + s * CitadelSpecs.dhButtressOffset * ws,
-            w: CitadelSpecs.dhButtressSpan * ws, h: CitadelSpecs.dhButtressHeight * hs, d: CitadelSpecs.dhButtressThickness * ws,
-            bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      for pilaster in CitadelSpecs.dhPilasters {
+         appendProudCornerPilasters(
+            to: &mb, cx: cx, cz: cz,
+            wallHalfW: pilaster.cornerOffset * ws, wallHalfD: pilaster.cornerOffset * ws,
+            y0: pilaster.baseY * hs, height: pilaster.height * hs, size: pilaster.width * ws,
+            bldId: id, role: role, towerH: h0
          )
       }
 
@@ -2646,7 +2633,7 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends the Grogu stepped citadel with tapered podium, corner pilasters, parapet crown, and central mast.
+   /// Appends the stepped crystalline spire citadel with tapered podium, louver core, proud pilasters, and central mast.
    private static func appendGroguCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
       let id = CitadelSpecs.grId
       let role = CitadelSpecs.grId
@@ -2667,24 +2654,13 @@ public enum MetropolisSceneMath {
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
-
-      mb.addParapetRim(
-         cx: cx, y0: CitadelSpecs.grParapetY * hs, cz: cz,
-         w: CitadelSpecs.grParapetSpan * ws, d: CitadelSpecs.grParapetSpan * ws,
-         wallH: CitadelSpecs.grParapetHeight * hs, thickness: CitadelSpecs.grParapetThickness * ws,
-         bldId: id, role: role, towerH: h0
-      )
-
-      for sx in CitadelSpecs.unitSigns {
-         for sz in CitadelSpecs.unitSigns {
-            for pilaster in CitadelSpecs.grPilasters {
-               mb.addBox(
-                  cx: cx + sx * pilaster.cornerOffset * ws, y0: pilaster.baseY * hs, cz: cz + sz * pilaster.cornerOffset * ws,
-                  w: pilaster.width * ws, h: pilaster.height * hs, d: pilaster.width * ws,
-                  bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
-               )
-            }
-         }
+      for pilaster in CitadelSpecs.grPilasters {
+         appendProudCornerPilasters(
+            to: &mb, cx: cx, cz: cz,
+            wallHalfW: pilaster.cornerOffset * ws, wallHalfD: pilaster.cornerOffset * ws,
+            y0: pilaster.baseY * hs, height: pilaster.height * hs, size: pilaster.width * ws,
+            bldId: id, role: role, towerH: h0
+         )
       }
 
       mb.addBox(
@@ -2694,7 +2670,7 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends the Lore tri-wing gateway citadel with twin vertical amber light fins and offset roof spires.
+   /// Appends the tri-wing gateway fortress citadel with continuous smoked-glass wings and offset aviation spires.
    private static func appendLoreCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
       let id = CitadelSpecs.lrId
       let role = CitadelSpecs.lrId
@@ -2707,10 +2683,6 @@ public enum MetropolisSceneMath {
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
-
-      let coveFace = CitadelSpecs.lrCoveFaceScale * ws + CitadelSpecs.lrCoveFaceOffset
-      mb.addBox(cx: cx, y0: CitadelSpecs.lrCoveY * hs, cz: cz + coveFace, w: CitadelSpecs.lrCoveWidth, h: CitadelSpecs.lrCoveHeight * hs, d: CitadelSpecs.lrCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
-      mb.addBox(cx: cx, y0: CitadelSpecs.lrCoveY * hs, cz: cz - coveFace, w: CitadelSpecs.lrCoveWidth, h: CitadelSpecs.lrCoveHeight * hs, d: CitadelSpecs.lrCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.glowFin)
 
       mb.addBox(
          cx: cx + CitadelSpecs.lrSpirePrimaryOffsetX * ws, y0: h0, cz: cz,

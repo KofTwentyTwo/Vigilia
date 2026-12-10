@@ -211,16 +211,245 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
    }
 }
 
-/// Application entry point for `VigiliaPreview`.
+/// Parsed command-line arguments for headless offscreen Metal PNG capture mode.
+private struct CaptureOptions {
+   let outputPath: String
+   let width: Int
+   let height: Int
+   let elapsedSeconds: Float
+   let demoMode: Bool
+   let spike: Bool
+   let nightWatch: Bool
+
+   /// Default capture dimensions and timestamp when optional CLI flags are omitted.
+   private enum Defaults {
+      static let width = 2_560
+      static let height = 1_440
+      static let elapsedSeconds: Float = 8.0
+   }
+
+   /// Parses `--capture <path>` and optional `--width`, `--height`, `--time`, `--demo`, `--spike`, and `--night` flags.
+   static func parse(arguments: [String]) -> CaptureOptions? {
+      var outputPath: String?
+      var width = Defaults.width
+      var height = Defaults.height
+      var elapsedSeconds = Defaults.elapsedSeconds
+      var demoMode = true
+      var spike = false
+      var nightWatch = false
+
+      var idx = 1
+      while idx < arguments.count {
+         let arg = arguments[idx]
+         switch arg {
+         case "--capture":
+            if idx + 1 < arguments.count {
+               outputPath = arguments[idx + 1]
+               idx += 1
+            }
+         case "--width":
+            if idx + 1 < arguments.count, let parsed = Int(arguments[idx + 1]) {
+               width = parsed
+               idx += 1
+            }
+         case "--height":
+            if idx + 1 < arguments.count, let parsed = Int(arguments[idx + 1]) {
+               height = parsed
+               idx += 1
+            }
+         case "--time":
+            if idx + 1 < arguments.count, let parsed = Float(arguments[idx + 1]) {
+               elapsedSeconds = parsed
+               idx += 1
+            }
+         case "--demo":
+            demoMode = true
+         case "--live":
+            demoMode = false
+         case "--spike":
+            spike = true
+         case "--night":
+            nightWatch = true
+         default:
+            break
+         }
+         idx += 1
+      }
+
+      guard let outputPath, !outputPath.isEmpty else {
+         return nil
+      }
+      return CaptureOptions(
+         outputPath: outputPath,
+         width: width,
+         height: height,
+         elapsedSeconds: elapsedSeconds,
+         demoMode: demoMode,
+         spike: spike,
+         nightWatch: nightWatch
+      )
+   }
+}
+
+/// Parsed command-line arguments for headless GPU benchmark mode.
+private struct BenchmarkOptions {
+   let width: Int
+   let height: Int
+   let frames: Int
+   let demoMode: Bool
+   let spike: Bool
+   let nightWatch: Bool
+
+   /// Default benchmark resolution and frame count when optional CLI flags are omitted.
+   private enum Defaults {
+      static let width = 2_560
+      static let height = 1_440
+      static let frames = 120
+   }
+
+   /// Parses `--benchmark` and optional `--width`, `--height`, `--frames`, `--demo`, `--live`, `--spike`, and `--night` flags.
+   static func parse(arguments: [String]) -> BenchmarkOptions? {
+      var enabled = false
+      var width = Defaults.width
+      var height = Defaults.height
+      var frames = Defaults.frames
+      var demoMode = true
+      var spike = false
+      var nightWatch = false
+
+      var idx = 1
+      while idx < arguments.count {
+         let arg = arguments[idx]
+         switch arg {
+         case "--benchmark":
+            enabled = true
+         case "--width":
+            if idx + 1 < arguments.count, let parsed = Int(arguments[idx + 1]) {
+               width = parsed
+               idx += 1
+            }
+         case "--height":
+            if idx + 1 < arguments.count, let parsed = Int(arguments[idx + 1]) {
+               height = parsed
+               idx += 1
+            }
+         case "--frames":
+            if idx + 1 < arguments.count, let parsed = Int(arguments[idx + 1]) {
+               frames = parsed
+               idx += 1
+            }
+         case "--demo":
+            demoMode = true
+         case "--live":
+            demoMode = false
+         case "--spike":
+            spike = true
+         case "--night":
+            nightWatch = true
+         default:
+            break
+         }
+         idx += 1
+      }
+
+      guard enabled else {
+         return nil
+      }
+      return BenchmarkOptions(
+         width: width,
+         height: height,
+         frames: frames,
+         demoMode: demoMode,
+         spike: spike,
+         nightWatch: nightWatch
+      )
+   }
+}
+
+/// Application entry point for `VigiliaPreview`, supporting interactive window mode, `--capture`, and `--benchmark`.
 @main
 @MainActor
 enum VigiliaPreviewMain {
-   /// Launches the shared `NSApplication` run loop with `PreviewAppDelegate`.
+   /// Dispatches `--benchmark` or `--capture` headless modes, or opens the interactive Metal preview window.
    static func main() {
+      if let bench = BenchmarkOptions.parse(arguments: CommandLine.arguments) {
+         runHeadlessBenchmark(bench)
+         return
+      }
+
+      if let capture = CaptureOptions.parse(arguments: CommandLine.arguments) {
+         runHeadlessCapture(capture)
+         return
+      }
+
       let app = NSApplication.shared
       app.setActivationPolicy(.regular)
       let delegate = PreviewAppDelegate()
       app.delegate = delegate
       app.run()
+   }
+
+   /// Runs a headless Metal 3 GPU throughput benchmark and prints both pipelined and serial ms/frame & uncapped FPS.
+   private static func runHeadlessBenchmark(_ options: BenchmarkOptions) {
+      var settings = VigiliaSettings()
+      settings.demoMode = options.demoMode
+      guard let renderer = MetropolisRenderer(drawablePixelFormat: .rgba16Float, settings: settings) else {
+         fputs("ERROR: Failed to initialize Metal MetropolisRenderer for benchmark\n", stderr)
+         exit(EXIT_FAILURE)
+      }
+      renderer.isPreviewApp = true
+      renderer.spikeOverride = options.spike
+      renderer.nightWatchOverride = options.nightWatch
+      renderer.displaySpan = DisplaySpanViewport.singleScreen(width: Float(options.width), height: Float(options.height))
+
+      do {
+         let result = try renderer.runBenchmark(width: options.width, height: options.height, frames: options.frames)
+         print(
+            String(
+               format: "Vigilia GPU Benchmark [%@] %dx%d (internal %dx%d), %d frames: pipelined %.3f ms/frame | %.1f FPS uncapped (total %.3fs) | serial %.3f ms/frame | %.1f FPS",
+               result.deviceName,
+               result.drawableWidth,
+               result.drawableHeight,
+               result.internalWidth,
+               result.internalHeight,
+               result.frameCount,
+               result.pipelinedAvgFrameMs,
+               result.pipelinedFps,
+               result.pipelinedTotalSeconds,
+               result.serialAvgFrameMs,
+               result.serialFps
+            )
+         )
+      } catch {
+         fputs("ERROR: Benchmark failed: \(error.localizedDescription)\n", stderr)
+         exit(EXIT_FAILURE)
+      }
+   }
+
+   /// Renders a single offscreen Metal 3 frame to a PNG file and exits with status 0 on success or 1 on failure.
+   private static func runHeadlessCapture(_ options: CaptureOptions) {
+      var settings = VigiliaSettings()
+      settings.demoMode = options.demoMode
+      guard let renderer = MetropolisRenderer(drawablePixelFormat: .bgra8Unorm, settings: settings) else {
+         fputs("ERROR: Failed to initialize Metal MetropolisRenderer for capture\n", stderr)
+         exit(EXIT_FAILURE)
+      }
+      renderer.isPreviewApp = true
+      renderer.spikeOverride = options.spike
+      renderer.nightWatchOverride = options.nightWatch
+      renderer.displaySpan = DisplaySpanViewport.singleScreen(width: Float(options.width), height: Float(options.height))
+
+      do {
+         try renderer.renderAndSavePNG(
+            to: URL(fileURLWithPath: options.outputPath),
+            width: options.width,
+            height: options.height,
+            elapsedSeconds: options.elapsedSeconds
+         )
+         print("Captured Metal frame -> \(options.outputPath) (\(options.width)x\(options.height))")
+      } catch {
+         fputs("ERROR: Capture failed: \(error.localizedDescription)\n", stderr)
+         exit(EXIT_FAILURE)
+      }
    }
 }

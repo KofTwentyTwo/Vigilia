@@ -37,6 +37,14 @@ public struct HUDFrameInput: Sendable {
    public let isPreviewApp: Bool
    /// Unified panoramic display span mapping this display inside the multi-monitor desktop wall.
    public let displaySpan: DisplaySpanViewport?
+   /// Exponentially smoothed live frame rate in frames per second for the top-right FPS readout.
+   public let measuredFps: Double
+   /// True when Extended Dynamic Range (EDR/HDR) output is active on this display.
+   public let isEdrActive: Bool
+   /// Internal 3D render target pixel width for diagnostic resolution display.
+   public let renderPixelWidth: Int
+   /// Internal 3D render target pixel height for diagnostic resolution display.
+   public let renderPixelHeight: Int
 
    /// Creates a `HUDFrameInput`.
    public init(
@@ -53,7 +61,11 @@ public struct HUDFrameInput: Sendable {
       isDemoMode: Bool,
       isSpikeActive: Bool,
       isPreviewApp: Bool = false,
-      displaySpan: DisplaySpanViewport? = nil
+      displaySpan: DisplaySpanViewport? = nil,
+      measuredFps: Double = 0.0,
+      isEdrActive: Bool = false,
+      renderPixelWidth: Int = 0,
+      renderPixelHeight: Int = 0
    ) {
       self.viewProjection = viewProjection
       self.viewportPoints = viewportPoints
@@ -69,14 +81,16 @@ public struct HUDFrameInput: Sendable {
       self.isSpikeActive = isSpikeActive
       self.isPreviewApp = isPreviewApp
       self.displaySpan = displaySpan
+      self.measuredFps = measuredFps
+      self.isEdrActive = isEdrActive
+      self.renderPixelWidth = renderPixelWidth
+      self.renderPixelHeight = renderPixelHeight
    }
 }
 
-/// CoreText -> BGRA8 premultiplied `CGContext` -> `.shared` `MTLTexture` rasterizer for the Vigilia Metropolis HUD.
-/// Dynamically scales all typography and layout spacing by `uiScale = clamp(height / 1080.0, 0.72, 2.4)` so the
-/// glassless lower-left floating telemetry stream spans ~58% width x ~62% height across Retina MacBooks, 5K Studio Displays, and ultrawides.
-@MainActor
-public final class TextRasterizer {
+/// CoreText -> BGRA8 premultiplied `CGContext` -> double-buffered `.shared` `MTLTexture` rasterizer for the Vigilia HUD.
+/// Designed to execute off the main thread on a dedicated serial background queue so HUD updates never stall Metal frame pacing.
+public final class TextRasterizer: @unchecked Sendable {
    /// Layout geometry, font metrics, color alpha, scrim gradient, and callout collision constants for HUD rasterization.
    private enum Constants {
       static let maxTextureWidth = 1_600
@@ -186,6 +200,7 @@ public final class TextRasterizer {
       static let scrimMinDimension: CGFloat = 8.0
       static let scrimEllipseScaleX: CGFloat = 0.54
       static let scrimEllipseScaleY: CGFloat = 0.56
+      static let scrimPrebakeSize = 128
 
       static let accentDotAlpha: Double = 0.94
       static let accentTextAlpha: Double = 0.90
@@ -288,11 +303,24 @@ public final class TextRasterizer {
       static let ellipsisColorGreen: CGFloat = 0.85
       static let ellipsisColorBlue: CGFloat = 0.95
       static let ellipsisColorAlpha: CGFloat = 0.72
-      static let shadowBlurRadius: CGFloat = 5.0
+      static let shadowOffsetX: CGFloat = 1.2
+      static let shadowOffsetY: CGFloat = 1.2
       static let shadowColorRed: CGFloat = 0.004
       static let shadowColorGreen: CGFloat = 0.010
       static let shadowColorBlue: CGFloat = 0.022
-      static let shadowColorAlpha: CGFloat = 0.95
+      static let shadowColorAlpha: CGFloat = 0.90
+
+      static let fpsBufferCount = 2
+      static let fpsMinVisible: Double = 0.5
+      static let fpsSwaySpeedX: Float = 0.042
+      static let fpsSwayAmpX: CGFloat = 24.0
+      static let fpsSwaySpeedY: Float = 0.031
+      static let fpsSwayAmpY: CGFloat = 5.0
+      static let fpsNightAlpha: Double = 0.52
+      static let fpsDayAlpha: Double = 0.76
+      static let fpsYOffset: CGFloat = 12.0
+      static let fpsPadX: CGFloat = 18.0
+      static let fpsReservedHeight: CGFloat = 44.0
    }
 
    /// Cached resolution-scaled `CTFont` set for a single quantized UI scale bucket.
@@ -343,11 +371,14 @@ public final class TextRasterizer {
    private let device: MTLDevice
    private let colorSpace: CGColorSpace
 
-   private var texture: MTLTexture?
+   private var textures: [MTLTexture?] = [nil, nil]
+   private var activeTextureIndex: Int = 0
    private var texturePixelSize: (width: Int, height: Int) = (0, 0)
    private var bitmapContext: CGContext?
    private var cachedFonts: ScaledFonts?
    private var cachedFontScaleBucket: Int = -1
+   private lazy var dayScrimImage: CGImage? = Self.makePrebakedScrimImage(colorSpace: colorSpace, nightWatch: false)
+   private lazy var nightScrimImage: CGImage? = Self.makePrebakedScrimImage(colorSpace: colorSpace, nightWatch: true)
 
    /// Initializes the rasterizer and registers bundled JetBrains Mono fonts for this process.
    public init(device: MTLDevice) {
@@ -361,14 +392,15 @@ public final class TextRasterizer {
       min(Constants.maxUiScale, max(Constants.minUiScale, viewportHeight / Constants.referenceViewportHeight))
    }
 
-   /// Releases the CPU `CGContext` and GPU `MTLTexture` backing store when the screen saver stops.
+   /// Releases the CPU `CGContext` and double-buffered GPU `MTLTexture` backing store when the screen saver stops.
    public func releaseBackingStore() {
       bitmapContext = nil
-      texture = nil
+      textures = [nil, nil]
+      activeTextureIndex = 0
       texturePixelSize = (0, 0)
    }
 
-   /// Rasterizes the full atmospheric Metropolis HUD into a premultiplied BGRA8 `MTLTexture`.
+   /// Rasterizes the full atmospheric Metropolis HUD into the next double-buffered premultiplied BGRA8 `MTLTexture`.
    public func rasterizeHUD(_ input: HUDFrameInput) -> MTLTexture? {
       let widthPoints = max(1.0, input.viewportPoints.width)
       let heightPoints = max(1.0, input.viewportPoints.height)
@@ -391,7 +423,11 @@ public final class TextRasterizer {
       let pixelHeight = max(1, Int((Double(rawPixelHeight) * clampScale).rounded(.up)))
 
       ensureBackingStore(pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-      guard let context = bitmapContext, let texture, let data = context.data else {
+      let writeIndex = (activeTextureIndex + 1) % Constants.fpsBufferCount
+      guard let context = bitmapContext,
+         let targetTexture = textures[writeIndex],
+         let data = context.data
+      else {
          return nil
       }
 
@@ -437,14 +473,11 @@ public final class TextRasterizer {
             height: Constants.cornerReservedHeight * uiScale
          )
       }
-      let topRightReserved = CGRect(
-         x: max(0.0, widthPoints - Constants.cornerReservedWidth * uiScale),
-         y: 0.0,
-         width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
-         height: Constants.cornerReservedHeight * uiScale
-      )
 
-      // 5. 3D-projected hero spire callouts strictly clamped away from overlay footprint & 24pt*uiScale edges
+      // 5. Top-right burn-in-safe drifting live FPS & display mode counter
+      let topRightReserved = drawFpsCounter(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
+
+      // 6. 3D-projected hero spire callouts strictly clamped away from overlay footprint & 24pt*uiScale edges
       drawHeroSpireCallouts(
          in: context,
          input: input,
@@ -457,13 +490,14 @@ public final class TextRasterizer {
 
       context.restoreGState()
 
-      texture.replace(
+      targetTexture.replace(
          region: MTLRegionMake2D(0, 0, pixelWidth, pixelHeight),
          mipmapLevel: 0,
          withBytes: data,
          bytesPerRow: pixelWidth * Constants.bytesPerPixel
       )
-      return texture
+      activeTextureIndex = writeIndex
+      return targetTexture
    }
 
    // MARK: - Lower-Left ~60% Screen-Scale Glassless Floating Telemetry Overlay
@@ -828,12 +862,36 @@ public final class TextRasterizer {
       }
    }
 
-   /// Paints a soft elliptical radial gradient veil behind the floating telemetry overlay with zero hard borders.
+   /// Paints a soft elliptical radial gradient veil behind the floating telemetry overlay by blitting a pre-baked 128x128 CGImage.
    private func drawGlasslessScrim(in ctx: CGContext, rect: CGRect, nightWatch: Bool) {
+      guard rect.width > Constants.scrimMinDimension,
+         rect.height > Constants.scrimMinDimension,
+         let scrimImage = nightWatch ? nightScrimImage : dayScrimImage
+      else {
+         return
+      }
+
+      ctx.draw(scrimImage, in: rect)
+   }
+
+   /// Pre-bakes the elliptical four-sided feathered radial gradient veil once into a 128x128 `CGImage` to avoid per-refresh radial rasterization.
+   private static func makePrebakedScrimImage(colorSpace: CGColorSpace, nightWatch: Bool) -> CGImage? {
+      let size = Constants.scrimPrebakeSize
+      let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+      guard let offscreen = CGContext(
+         data: nil,
+         width: size,
+         height: size,
+         bitsPerComponent: Constants.bitsPerComponent,
+         bytesPerRow: size * Constants.bytesPerPixel,
+         space: colorSpace,
+         bitmapInfo: bitmapInfo
+      ) else {
+         return nil
+      }
+
       let baseAlpha: CGFloat = nightWatch ? Constants.scrimNightBaseAlpha : Constants.scrimDayBaseAlpha
       let midAlpha: CGFloat = nightWatch ? Constants.scrimNightMidAlpha : Constants.scrimDayMidAlpha
-
-      // Smooth elliptical 4-sided feathered veil so the roaming status block glides anywhere with zero hard edges
       let radialColors = [
          CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: baseAlpha),
          CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: midAlpha),
@@ -846,17 +904,15 @@ public final class TextRasterizer {
          CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: 0.0)
       ] as CFArray
 
-      guard let radialGrad = CGGradient(colorsSpace: colorSpace, colors: radialColors, locations: Constants.scrimGradientLocations),
-         rect.width > Constants.scrimMinDimension,
-         rect.height > Constants.scrimMinDimension
-      else {
-         return
+      guard let radialGrad = CGGradient(colorsSpace: colorSpace, colors: radialColors, locations: Constants.scrimGradientLocations) else {
+         return nil
       }
 
-      ctx.saveGState()
-      ctx.translateBy(x: rect.midX, y: rect.midY)
-      ctx.scaleBy(x: rect.width * Constants.scrimEllipseScaleX, y: rect.height * Constants.scrimEllipseScaleY)
-      ctx.drawRadialGradient(
+      let dim = CGFloat(size)
+      offscreen.clear(CGRect(x: 0.0, y: 0.0, width: dim, height: dim))
+      offscreen.translateBy(x: dim * Constants.halfFactor, y: dim * Constants.halfFactor)
+      offscreen.scaleBy(x: dim * Constants.scrimEllipseScaleX, y: dim * Constants.scrimEllipseScaleY)
+      offscreen.drawRadialGradient(
          radialGrad,
          startCenter: .zero,
          startRadius: 0.0,
@@ -864,7 +920,7 @@ public final class TextRasterizer {
          endRadius: 1.0,
          options: []
       )
-      ctx.restoreGState()
+      return offscreen.makeImage()
    }
 
    /// Draws a section header prefixed with a chevron glyph in the specified HUD accent color.
@@ -1192,6 +1248,56 @@ public final class TextRasterizer {
          y: max(0.0, y - Constants.hintPadTop * uiScale),
          width: lineWidth + margin + Constants.hintPadX * uiScale,
          height: Constants.hintReservedHeight * uiScale
+      )
+   }
+
+   /// Draws a subtle burn-in-safe drifting live FPS and display-mode readout in the top-right corner of every display.
+   private func drawFpsCounter(
+      in ctx: CGContext,
+      input: HUDFrameInput,
+      uiScale: CGFloat,
+      margin: CGFloat,
+      fonts: ScaledFonts
+   ) -> CGRect {
+      let widthPoints = input.viewportPoints.width
+      guard input.measuredFps >= Constants.fpsMinVisible else {
+         return CGRect(
+            x: max(0.0, widthPoints - Constants.cornerReservedWidth * uiScale),
+            y: 0.0,
+            width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
+            height: Constants.cornerReservedHeight * uiScale
+         )
+      }
+
+      let roundedFps = Int(input.measuredFps.rounded())
+      let rangeTag = input.isEdrActive ? "EDR" : "SDR"
+      let resSuffix = (input.renderPixelWidth > 0 && input.renderPixelHeight > 0)
+         ? " · \(input.renderPixelWidth)×\(input.renderPixelHeight)"
+         : ""
+      let fpsText = "\(roundedFps) FPS · \(rangeTag)\(resSuffix)"
+
+      let alpha = input.isNightWatch ? Constants.fpsNightAlpha : Constants.fpsDayAlpha
+      let attributed = NSAttributedString(
+         string: fpsText,
+         attributes: [
+            NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
+            NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudAccent, alphaOverride: alpha)
+         ]
+      )
+      let line = CTLineCreateWithAttributedString(attributed)
+      let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+
+      let swayX = CGFloat(sin(input.elapsedTime * Constants.fpsSwaySpeedX)) * Constants.fpsSwayAmpX * uiScale
+      let swayY = CGFloat(cos(input.elapsedTime * Constants.fpsSwaySpeedY)) * Constants.fpsSwayAmpY * uiScale
+      let x = max(margin, min(widthPoints - margin - lineWidth, widthPoints - margin - lineWidth - Constants.fpsSwayAmpX * uiScale + swayX))
+      let y = max(margin, margin + Constants.fpsYOffset * uiScale + swayY)
+
+      drawAttributedLine(attributed, at: CGPoint(x: x, y: y), in: ctx, shadow: true)
+      return CGRect(
+         x: max(0.0, x - Constants.fpsPadX * uiScale),
+         y: 0.0,
+         width: lineWidth + Constants.fpsPadX * uiScale + margin,
+         height: Constants.fpsReservedHeight * uiScale
       )
    }
 
@@ -1667,8 +1773,7 @@ public final class TextRasterizer {
          NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): color
       ]
       let attributed = NSAttributedString(string: text, attributes: attributes)
-      let line = CTLineCreateWithAttributedString(attributed)
-      drawCTLine(line, at: point, in: ctx, shadow: shadow)
+      drawAttributedLine(attributed, at: point, in: ctx, shadow: shadow)
    }
 
    /// Draws an attributed string truncated with a trailing ellipsis when its typographic width exceeds `maxWidth`.
@@ -1682,7 +1787,6 @@ public final class TextRasterizer {
    ) {
       let rawLine = CTLineCreateWithAttributedString(attributed)
       let rawWidth = CGFloat(CTLineGetTypographicBounds(rawLine, nil, nil, nil))
-      let finalLine: CTLine
       if rawWidth > maxWidth, maxWidth > Constants.minTruncatableWidth {
          let ellipsisAttrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fallbackFont,
@@ -1694,33 +1798,89 @@ public final class TextRasterizer {
             )
          ]
          let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: ellipsisAttrs))
-         finalLine = CTLineCreateTruncatedLine(rawLine, Double(maxWidth), .end, token) ?? rawLine
+         if shadow {
+            let shadowAttr = makeShadowAttributedString(from: attributed)
+            let shadowRaw = CTLineCreateWithAttributedString(shadowAttr)
+            let shadowToken = CTLineCreateWithAttributedString(
+               NSAttributedString(string: "…", attributes: [
+                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fallbackFont,
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): shadowCGColor()
+               ])
+            )
+            let shadowFinal = CTLineCreateTruncatedLine(shadowRaw, Double(maxWidth), .end, shadowToken) ?? shadowRaw
+            drawCTLineRaw(shadowFinal, at: CGPoint(x: point.x + Constants.shadowOffsetX, y: point.y + Constants.shadowOffsetY), in: ctx)
+         }
+         let finalLine = CTLineCreateTruncatedLine(rawLine, Double(maxWidth), .end, token) ?? rawLine
+         drawCTLineRaw(finalLine, at: point, in: ctx)
       } else {
-         finalLine = rawLine
+         drawAttributedLine(attributed, at: point, in: ctx, shadow: shadow)
       }
-      drawCTLine(finalLine, at: point, in: ctx, shadow: shadow)
    }
 
-   /// Renders a `CTLine` upright inside the Y-flipped `CGContext`, applying an optional soft obsidian drop shadow.
-   private func drawCTLine(_ line: CTLine, at topDownPoint: CGPoint, in ctx: CGContext, shadow: Bool) {
-      ctx.saveGState()
-      // CoreText renders glyphs right-side up in a Y-up text matrix; invert text matrix inside our Y-down context.
-      ctx.textMatrix = CGAffineTransform(scaleX: 1.0, y: -1.0)
+   /// Draws an attributed string with a fast, crisp 1.2px offset dark shadow (eliminating slow CPU Gaussian shadow blur).
+   private func drawAttributedLine(_ attributed: NSAttributedString, at topDownPoint: CGPoint, in ctx: CGContext, shadow: Bool) {
       if shadow {
-         ctx.setShadow(
-            offset: CGSize(width: 0.0, height: 1.0),
-            blur: Constants.shadowBlurRadius,
-            color: CGColor(
-               red: Constants.shadowColorRed,
-               green: Constants.shadowColorGreen,
-               blue: Constants.shadowColorBlue,
-               alpha: Constants.shadowColorAlpha
-            )
+         let shadowLine = CTLineCreateWithAttributedString(makeShadowAttributedString(from: attributed))
+         drawCTLineRaw(
+            shadowLine,
+            at: CGPoint(x: topDownPoint.x + Constants.shadowOffsetX, y: topDownPoint.y + Constants.shadowOffsetY),
+            in: ctx
          )
       }
+      let line = CTLineCreateWithAttributedString(attributed)
+      drawCTLineRaw(line, at: topDownPoint, in: ctx)
+   }
+
+   /// Renders a prebuilt `CTLine` upright inside the Y-flipped `CGContext` with an optional fast offset shadow.
+   private func drawCTLine(_ line: CTLine, at topDownPoint: CGPoint, in ctx: CGContext, shadow: Bool) {
+      if shadow {
+         ctx.saveGState()
+         ctx.setShadow(
+            offset: CGSize(width: Constants.shadowOffsetX, height: Constants.shadowOffsetY),
+            blur: 0.0,
+            color: shadowCGColor()
+         )
+         ctx.textMatrix = CGAffineTransform(scaleX: 1.0, y: -1.0)
+         ctx.textPosition = topDownPoint
+         CTLineDraw(line, ctx)
+         ctx.restoreGState()
+         return
+      }
+      drawCTLineRaw(line, at: topDownPoint, in: ctx)
+   }
+
+   /// Renders a `CTLine` directly at `topDownPoint` without allocating a CoreGraphics shadow layer.
+   private func drawCTLineRaw(_ line: CTLine, at topDownPoint: CGPoint, in ctx: CGContext) {
+      ctx.saveGState()
+      ctx.textMatrix = CGAffineTransform(scaleX: 1.0, y: -1.0)
       ctx.textPosition = topDownPoint
       CTLineDraw(line, ctx)
       ctx.restoreGState()
+   }
+
+   /// Clones an attributed string replacing its foreground color runs with the opaque obsidian shadow tint.
+   private func makeShadowAttributedString(from source: NSAttributedString) -> NSAttributedString {
+      let mutable = NSMutableAttributedString(attributedString: source)
+      let fullRange = NSRange(location: 0, length: mutable.length)
+      mutable.addAttribute(
+         NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String),
+         value: shadowCGColor(),
+         range: fullRange
+      )
+      return mutable
+   }
+
+   /// Returns the obsidian shadow `CGColor` matching Windows Direct2D drop-shadow legibility.
+   private func shadowCGColor() -> CGColor {
+      CGColor(
+         colorSpace: colorSpace,
+         components: [
+            Constants.shadowColorRed,
+            Constants.shadowColorGreen,
+            Constants.shadowColorBlue,
+            Constants.shadowColorAlpha
+         ]
+      ) ?? CGColor.black
    }
 
    /// Partitions recent operations stream summaries (or standby placeholders) into three upper-sky floating text columns.
@@ -1782,9 +1942,9 @@ public final class TextRasterizer {
       ]
    }
 
-   /// Lazily allocates or resizes the premultiplied BGRA8 `CGContext` and matching `.shared` `MTLTexture`.
+   /// Lazily allocates or resizes the premultiplied BGRA8 `CGContext` and double-buffered `.shared` `MTLTexture` pair.
    private func ensureBackingStore(pixelWidth: Int, pixelHeight: Int) {
-      if texture != nil && bitmapContext != nil
+      if textures[0] != nil && textures[1] != nil && bitmapContext != nil
          && texturePixelSize.width == pixelWidth
          && texturePixelSize.height == pixelHeight
       {
@@ -1815,13 +1975,16 @@ public final class TextRasterizer {
       desc.usage = [.shaderRead]
       desc.storageMode = .shared
 
-      guard let newTexture = device.makeTexture(descriptor: desc) else {
-         logger.error("Failed to allocate HUD MTLTexture (\(pixelWidth)x\(pixelHeight))")
+      guard let texA = device.makeTexture(descriptor: desc),
+         let texB = device.makeTexture(descriptor: desc)
+      else {
+         logger.error("Failed to allocate double-buffered HUD MTLTextures (\(pixelWidth)x\(pixelHeight))")
          return
       }
 
       self.bitmapContext = context
-      self.texture = newTexture
+      self.textures = [texA, texB]
+      self.activeTextureIndex = 0
       self.texturePixelSize = (pixelWidth, pixelHeight)
    }
 
@@ -1859,11 +2022,15 @@ public final class TextRasterizer {
       }
    }
 
-   /// Resolves the named JetBrains Mono font at `size`, falling back to the system monospaced font at `weight`.
+   /// Resolves the named JetBrains Mono font at `size` using thread-safe CoreText APIs, falling back to system monospace.
    private static func resolveFont(preferredName: String, size: CGFloat, weight: NSFont.Weight) -> CTFont {
-      if let nsFont = NSFont(name: preferredName, size: size) {
-         return nsFont as CTFont
+      let descriptor = CTFontDescriptorCreateWithNameAndSize(preferredName as CFString, size)
+      let candidate = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+      let postScriptName = CTFontCopyPostScriptName(candidate) as String
+      if postScriptName.caseInsensitiveCompare(preferredName) == .orderedSame {
+         return candidate
       }
-      return NSFont.monospacedSystemFont(ofSize: size, weight: weight) as CTFont
+      let fallbackName = weight >= .semibold ? "Menlo-Bold" : "Menlo-Regular"
+      return CTFontCreateWithName(fallbackName as CFString, size, nil)
    }
 }

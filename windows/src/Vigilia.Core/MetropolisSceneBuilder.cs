@@ -264,8 +264,8 @@ public static class MetropolisSceneBuilder
    private const float DefaultCongestionSpikeThreshold = 0.25f;
 
    private const uint MistPlumeSeed = 44112u;
-   private const int TotalMistPlumeCount = 22;
-   private const int PerimeterMistPlumeCount = 18;
+   private const int TotalMistPlumeCount = 8;
+   private const int PerimeterMistPlumeCount = 4;
    private const float MistPlumeMinRadius = 48f;
    private const float MistPlumeRadiusSpan = 96f;
    private const float MistPlumeMinHeight = 6f;

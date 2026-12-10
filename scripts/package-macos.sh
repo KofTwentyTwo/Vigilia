@@ -149,12 +149,22 @@ exit 0
 POSTEOF
 chmod +x "$PKG_SCRIPTS/postinstall"
 
+COMPONENT_PLIST="$STAGE_DIR/component.plist"
+pkgbuild --analyze --root "$PKG_ROOT" "$COMPONENT_PLIST" >/dev/null
+/usr/libexec/PlistBuddy -c "Print" "$COMPONENT_PLIST" >/dev/null 2>&1 && {
+   BUNDLE_COUNT=$(/usr/libexec/PlistBuddy -c "Print" "$COMPONENT_PLIST" 2>/dev/null | grep -c "Dict {" || true)
+   for ((idx = 0; idx < BUNDLE_COUNT; idx++)); do
+      /usr/libexec/PlistBuddy -c "Set :${idx}:BundleIsRelocatable false" "$COMPONENT_PLIST" 2>/dev/null || true
+   done
+}
+
 pkgbuild \
    --root "$PKG_ROOT" \
+   --component-plist "$COMPONENT_PLIST" \
    --scripts "$PKG_SCRIPTS" \
    --identifier "com.koftwentytwo.vigilia" \
    --version "$VERSION" \
-   --install-location "~" \
+   --install-location "/" \
    "$COMP_PKG" >/dev/null
 
 # Plain-English branded Welcome, License, and Conclusion screens for macOS Installer.app

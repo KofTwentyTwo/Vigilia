@@ -1,126 +1,27 @@
 import AppKit
+import CoreGraphics
 import Foundation
+import ImageIO
 import Metal
 import MetalKit
 import os
+import QuartzCore
 import simd
+import UniformTypeIdentifiers
 import VigiliaCore
 
-/// Native Metal 3 `MTKViewDelegate` rendering the approved v2 Grand Mainframe Metropolis
-/// with half-res planar reflections, dual-stage separable Gaussian HDR bloom, ACES Filmic tone mapping,
-/// and crisp CoreText world-space telemetry callouts.
-@MainActor
-public final class MetropolisRenderer: NSObject, MTKViewDelegate {
-   /// Architectural specification for a molten crimson Dark Horse shockwave ring.
-   private struct ShockwaveRingSpec: Sendable {
-      let heightFraction: Float
-      let baseRadius: Float
-      let spikeRadiusGain: Float
-      let tiltX: Float
-      let tiltZ: Float
-      let phase: Float
+/// Process-wide shared Metal device, command queue, shader library, pipelines, and immutable states so
+/// multi-monitor screen saver views share one GPU pipeline cache instead of compiling shaders N times.
+private final class SharedMetalContext: @unchecked Sendable {
+   /// Color attachment blending preset used when constructing Metal render pipeline states.
+   enum BlendMode {
+      case opaque
+      case additive
+      case premultipliedAlpha
    }
-
-   /// Architectural specification for a spinning Workstation cyan orbital halo ring.
-   private struct OrbitalRingSpec: Sendable {
-      let heightFraction: Float
-      let baseRadius: Float
-      let tiltX: Float
-      let tiltZ: Float
-      let phase: Float
-   }
-
-   /// Render pass sizing, thermal smoothing, holographic FX, bloom radius, and EDR headroom constants.
-   private enum Constants {
-      static let tripleBufferCount = 3
-      static let preferredMsaaSampleCount = 4
-      static let singleSampleCount = 1
-      static let nearPlane: Float = MetropolisSceneMath.defaultNearPlane
-      static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
-      static let floorHalfExtent: Float = 680.0
-      static let maxOffscreenEdge = 2_048
-      static let hudRefreshInterval: CFAbsoluteTime = 0.25
-      static let maxDeltaTimeSeconds: CFAbsoluteTime = 0.05
-      static let degreesToRadians: Float = Float.pi / 180.0
-      static let defaultBackingScale: CGFloat = 2.0
-      static let fullscreenTriangleVertexCount = 3
-      static let quadVertexCount = 6
-
-      static let darkHorseSlotIndex = 1
-      static let darthSlotIndex = 4
-      static let wideBloomTextureIndex = 2
-      static let packetFrameUniformsIndex = 2
-      static let fxUniformsVertexIndex = 2
-
-      static let bottleneckRampStartLoad: Float = 0.78
-      static let bottleneckRampSpan: Float = 0.12
-      static let smoothstepCoeffA: Float = 3.0
-      static let smoothstepCoeffB: Float = 2.0
-      static let subThresholdBottleneckWeight: Float = 0.55
-      static let thermalRiseRate: Float = 0.85
-      static let thermalDecayRate: Float = 0.42
-      static let thermalZeroEpsilon: Float = 0.002
-
-      static let edrActivationThreshold: Float = 1.05
-      static let edrUiMaxScale: Float = 1.30
-      static let edrUiHeadroomSlope: Float = 0.14
-
-      static let shockwaveBottleneckThreshold: Float = 0.004
-      static let shockwaveSpikeThreshold: Float = 0.05
-      static let heroRadiusMinScale: Float = 0.70
-      static let heroBaselineRadius: Float = 9.5
-      static let shockwaveRadiusBase: Float = 0.78
-      static let shockwaveRadiusFadeGain: Float = 0.22
-      static let shockwaveSecondaryColor = SIMD3<Float>(1.0, 0.24, 0.03)
-      static let fxTypeShockwave: Float = 0.0
-      static let fxTypeOrbitalHalo: Float = 1.0
-      static let fxTypeGodRay: Float = 2.0
-      static let fxTypeMistPlume: Float = 3.0
-      static let fxTypeAviationBeacon: Float = 4.0
-      static let godRayNightDimFactor: Float = 0.3
-
-      static let mistCrimsonScale = SIMD3<Float>(0.55, 0.32, 0.22)
-      static let mistBrightScale = SIMD3<Float>(0.34, 0.42, 0.50)
-      static let mistPrimaryScale = SIMD3<Float>(0.30, 0.35, 0.42)
-      static let mistSecondaryScale = SIMD3<Float>(0.24, 0.38, 0.32)
-      static let mistFogScale = SIMD3<Float>(1.15, 1.25, 1.35)
-      static let mistAspectRatioY: Float = 0.52
-
-      static let darthBeaconPosition = SIMD3<Float>(122.0, 67.4, -64.0)
-      static let darthBeaconScale: Float = 13.5
-      static let darthBeaconPrimaryColor = SIMD3<Float>(1.0, 0.12, 0.05)
-      static let darthBeaconCoreColor = SIMD3<Float>(1.0, 0.85, 0.80)
-
-      static let bloomTightBlurRadius: Float = 1.35
-      static let bloomWideBlurRadiusPass1: Float = 1.6
-      static let bloomWideBlurRadiusPass2: Float = 2.2
-
-      static let minRenderTargetDimension = 16
-      static let reflectionDivisor = 2
-      static let minReflectionDimension = 8
-      static let bloomTightDivisor = 4
-      static let minBloomTightDimension = 4
-      static let bloomWideDivisor = 8
-      static let minBloomWideDimension = 2
-
-      static let darkHorseShockwaveRings: [ShockwaveRingSpec] = [
-         ShockwaveRingSpec(heightFraction: 0.36, baseRadius: 34.0, spikeRadiusGain: 6.0, tiltX: 0.04, tiltZ: -0.05, phase: 0.0),
-         ShockwaveRingSpec(heightFraction: 0.42, baseRadius: 44.0, spikeRadiusGain: 8.0, tiltX: -0.05, tiltZ: 0.04, phase: 1.0),
-         ShockwaveRingSpec(heightFraction: 0.49, baseRadius: 27.0, spikeRadiusGain: 5.0, tiltX: 0.03, tiltZ: 0.03, phase: 2.0)
-      ]
-
-      static let workstationOrbitalRings: [OrbitalRingSpec] = [
-         OrbitalRingSpec(heightFraction: 0.90, baseRadius: 14.0, tiltX: 0.18, tiltZ: -0.14, phase: 0.0),
-         OrbitalRingSpec(heightFraction: 0.95, baseRadius: 11.4, tiltX: -0.22, tiltZ: 0.16, phase: 1.4),
-         OrbitalRingSpec(heightFraction: 0.85, baseRadius: 16.0, tiltX: 0.08, tiltZ: 0.10, phase: 2.8)
-      ]
-   }
-
-   /// Process-wide animation epoch so all monitors inside `legacyScreenSaver` lock to the exact same camera & roaming phase.
-   public static let sharedClockEpoch: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
 
    /// Grouped Metal render pipeline states for one world pass sample configuration (reflection or main MSAA).
-   private struct WorldPipelines {
+   struct WorldPipelines {
       let sky: MTLRenderPipelineState
       let building: MTLRenderPipelineState
       let floor: MTLRenderPipelineState?
@@ -129,166 +30,95 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let ring: MTLRenderPipelineState
    }
 
-   private static let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "MetropolisRenderer")
-   private let device: MTLDevice
-   private let commandQueue: MTLCommandQueue
-   private let textRasterizer: TextRasterizer
-   private let msaaSampleCount: Int
+   /// Cached pipeline set keyed by final swapchain drawable pixel format.
+   struct PipelineBundle {
+      let msaaSampleCount: Int
+      let reflPipelines: WorldPipelines
+      let mainPipelines: WorldPipelines
+      let bloomExtractPipeline: MTLRenderPipelineState
+      let bloomBlurPipeline: MTLRenderPipelineState
+      let compositePipeline: MTLRenderPipelineState
+      let overlayPipeline: MTLRenderPipelineState
+   }
 
-   // Pipelines (1x for half-res reflection pass; 4x MSAA with 1x fallback for main HDR world pass)
-   private let reflPipelines: WorldPipelines
-   private let mainPipelines: WorldPipelines
-   private let bloomExtractPipeline: MTLRenderPipelineState
-   private let bloomBlurPipeline: MTLRenderPipelineState
-   private let compositePipeline: MTLRenderPipelineState
-   private let overlayPipeline: MTLRenderPipelineState
+   private static let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "SharedMetalContext")
+   private static let preferredMsaaSampleCount = 2
+   private static let singleSampleCount = 1
+   private static let noiseTextureSize = 256
+   private static let noiseBytesPerPixel = 4
+   private static let noiseCloudBasePeriod = 4
+   private static let noiseCloudFinePeriod = 8
+   private static let noisePuddleMacroPeriod = 4
+   private static let noiseRippleMicroPeriod = 12
+   private static let noiseCloudOctaves = 5
+   private static let noiseFineOctaves = 4
+   private static let noiseSeedCloud: UInt32 = 1013
+   private static let noiseSeedFine: UInt32 = 4099
+   private static let noiseSeedMacro: UInt32 = 7919
+   private static let noiseSeedMicro: UInt32 = 15485
+   private static let noiseOctaveSeedStep: UInt32 = 97
+   private static let noiseHashMulX: UInt32 = 374_761_393
+   private static let noiseHashMulY: UInt32 = 668_265_263
+   private static let noiseHashMulSeed: UInt32 = 2_246_822_519
+   private static let noiseHashXor1: UInt32 = 61
+   private static let noiseHashMul2: UInt32 = 9
+   private static let noiseHashMul3: UInt32 = 0x27d4eb2d
+   private static let noiseHashMask: UInt32 = 0x00FF_FFFF
+   private static let noiseHashInvScale: Float = 1.0 / 16_777_216.0
+   private static let smoothstepA: Float = 3.0
+   private static let smoothstepB: Float = 2.0
+   private static let halfScale: Float = 0.5
+   private static let maxByteFloat: Float = 255.0
+   private static let lock = OSAllocatedUnfairLock<SharedMetalContext?>(initialState: nil)
 
-   // Depth & Sampler States
-   private let opaqueDepthState: MTLDepthStencilState
-   private let transparentDepthState: MTLDepthStencilState
-   private let noDepthState: MTLDepthStencilState
-   private let linearClampSampler: MTLSamplerState
+   let device: MTLDevice
+   let commandQueue: MTLCommandQueue
+   let library: MTLLibrary
+   let opaqueDepthState: MTLDepthStencilState
+   let transparentDepthState: MTLDepthStencilState
+   let noDepthState: MTLDepthStencilState
+   let linearClampSampler: MTLSamplerState
+   let linearWrapSampler: MTLSamplerState
+   let noiseTexture: MTLTexture
+   let supportsMemoryless: Bool
 
-   // Dynamic Real-Entity GPU Geometry Buffers (rebuilt ONLY when real fleet/workload topology changes)
-   private var geometryPack: MetropolisGeometryPack
-   private var currentTopologySignature: String = ""
-   private var cityVertexBuffer: MTLBuffer?
-   private var cityIndexBuffer: MTLBuffer?
-   private var ribbonVertexBuffer: MTLBuffer?
-   private var ribbonIndexBuffer: MTLBuffer?
-   private let floorVertexBuffer: MTLBuffer
-   private let packetQuadBuffer: MTLBuffer
-   private let fxQuadBuffer: MTLBuffer
+   private let pipelineCache = OSAllocatedUnfairLock<[UInt: PipelineBundle]>(initialState: [:])
 
-   // Dynamic Triple-Buffered Translucent Data Motes
-   private var packetFleet: [PacketAgentSpec]
-   private var packetScratch: [PacketInstance]
-   private let packetInstanceBuffers: [MTLBuffer]
-   private var currentBufferIndex = 0
-   private let mistPlumes: [MistPlumeSpec]
+   /// Returns the process-wide shared Metal context for the default system GPU, creating it lazily on first access.
+   static func shared(preferredDevice: MTLDevice? = nil) -> SharedMetalContext? {
+      lock.withLock { cached in
+         if let cached, preferredDevice == nil || preferredDevice?.registryID == cached.device.registryID {
+            return cached
+         }
+         guard let device = preferredDevice ?? MTLCreateSystemDefaultDevice(),
+            let context = SharedMetalContext(device: device)
+         else {
+            return nil
+         }
+         if cached == nil {
+            cached = context
+         }
+         return context
+      }
+   }
 
-   // Resize-Aware Offscreen HDR (+ 4x MSAA Resolve) + Reflection + Bloom Render Targets
-   private var drawablePixelSize: (width: Int, height: Int) = (0, 0)
-   private var hdrMsaaColorTex: MTLTexture?
-   private var hdrMsaaDepthTex: MTLTexture?
-   private var hdrColorTex: MTLTexture?
-   private var hdrDepthTex: MTLTexture?
-   private var reflColorTex: MTLTexture?
-   private var reflDepthTex: MTLTexture?
-   private var bloomTightA: MTLTexture?
-   private var bloomTightB: MTLTexture?
-   private var bloomWideA: MTLTexture?
-   private var bloomWideB: MTLTexture?
-   private var latestHudTexture: MTLTexture?
-   private var lastHudRasterTime: CFAbsoluteTime = 0
-
-   // Runtime Simulation & Telemetry State
-   private let startTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
-   private var lastFrameTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
-   private var simulationTime: Float = 0.0
-   private var smoothedBottleneck: Float = 0.0
-   private var hasInitializedThermalEnvelope: Bool = false
-
-   /// Active user settings controlling palette, redaction, FPS, and demo mode.
-   public var settings: VigiliaSettings
-   /// Active camera preset (Flythrough, Aerial Orbit, or Canyon Dive).
-   public var cameraMode: MetropolisCameraMode = .flythrough
-   /// Interactive spike override (primarily for Preview App testing).
-   public var spikeOverride: Bool = false
-   /// Interactive Night Watch override (primarily for Preview App testing).
-   public var nightWatchOverride: Bool = false
-   /// True when hosted inside the standalone `VigiliaPreview` app (enables subtle bottom-right hotkey hint).
-   public var isPreviewApp: Bool = false
-   /// When true, locks simulation time to `sharedClockEpoch` so multiple screens animate in exact unison.
-   public var useSharedClock: Bool = false
-   /// Multi-monitor panoramic span descriptor for this view (`nil` falls back to single-screen viewport).
-   public var displaySpan: DisplaySpanViewport?
-   /// Latest telemetry update supplied by `TelemetryClient`.
-   public var telemetryUpdate: TelemetryUpdate
-
-   /// Creates a `MetropolisRenderer` bound to `view` using the shader library inside this bundle.
-   public init?(view: MTKView, settings: VigiliaSettings = VigiliaSettings()) {
-      guard let device = view.device,
-         let queue = device.makeCommandQueue()
-      else {
+   /// Initializes the shared Metal command queue, bundled shader library, depth states, and bilinear sampler.
+   private init?(device: MTLDevice) {
+      guard let queue = device.makeCommandQueue() else {
          return nil
       }
 
       let bundle = Bundle(for: MetropolisRenderer.self)
-      let library: MTLLibrary
+      let loadedLibrary: MTLLibrary
       do {
-         library = try device.makeDefaultLibrary(bundle: bundle)
+         loadedLibrary = try device.makeDefaultLibrary(bundle: bundle)
       } catch {
          guard let fallbackLib = device.makeDefaultLibrary() else {
             Self.logger.error("Unable to load Metal shader library from bundle or default: \(error.localizedDescription, privacy: .public)")
             return nil
          }
-         library = fallbackLib
+         loadedLibrary = fallbackLib
       }
-
-      let hdrFormat: MTLPixelFormat = .rgba16Float
-      let depthFormat: MTLPixelFormat = .depth32Float
-      let drawableFormat = view.colorPixelFormat
-      let sampleCount = device.supportsTextureSampleCount(Constants.preferredMsaaSampleCount)
-         ? Constants.preferredMsaaSampleCount
-         : Constants.singleSampleCount
-
-      do {
-         let singleSampleWorld = try Self.makeWorldPipelines(
-            device: device,
-            library: library,
-            colorFormat: hdrFormat,
-            depthFormat: depthFormat,
-            sampleCount: Constants.singleSampleCount,
-            includeFloor: sampleCount == Constants.singleSampleCount
-         )
-         self.reflPipelines = singleSampleWorld
-         if sampleCount > Constants.singleSampleCount {
-            self.mainPipelines = try Self.makeWorldPipelines(
-               device: device,
-               library: library,
-               colorFormat: hdrFormat,
-               depthFormat: depthFormat,
-               sampleCount: sampleCount,
-               includeFloor: true
-            )
-         } else {
-            self.mainPipelines = singleSampleWorld
-         }
-
-         self.bloomExtractPipeline = try Self.makePipeline(
-            device: device, library: library,
-            vertex: "skyVertex", fragment: "bloomExtractFragment",
-            colorFormat: hdrFormat, depthFormat: .invalid,
-            sampleCount: Constants.singleSampleCount,
-            blendMode: .opaque, label: "BloomExtractPipeline"
-         )
-         self.bloomBlurPipeline = try Self.makePipeline(
-            device: device, library: library,
-            vertex: "skyVertex", fragment: "bloomBlurFragment",
-            colorFormat: hdrFormat, depthFormat: .invalid,
-            sampleCount: Constants.singleSampleCount,
-            blendMode: .opaque, label: "BloomBlurPipeline"
-         )
-         self.compositePipeline = try Self.makePipeline(
-            device: device, library: library,
-            vertex: "skyVertex", fragment: "compositeFragment",
-            colorFormat: drawableFormat, depthFormat: .invalid,
-            sampleCount: Constants.singleSampleCount,
-            blendMode: .opaque, label: "ACESCompositePipeline"
-         )
-         self.overlayPipeline = try Self.makePipeline(
-            device: device, library: library,
-            vertex: "overlayVertex", fragment: "overlayFragment",
-            colorFormat: drawableFormat, depthFormat: .invalid,
-            sampleCount: Constants.singleSampleCount,
-            blendMode: .premultipliedAlpha, label: "HUDOverlayPipeline"
-         )
-      } catch {
-         Self.logger.error("Failed to create Metal render pipelines: \(error.localizedDescription, privacy: .public)")
-         return nil
-      }
-      self.msaaSampleCount = sampleCount
 
       let opaqueDepthDesc = MTLDepthStencilDescriptor()
       opaqueDepthDesc.depthCompareFunction = .lessEqual
@@ -306,12 +136,585 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       samplerDesc.sAddressMode = .clampToEdge
       samplerDesc.tAddressMode = .clampToEdge
 
+      let wrapSamplerDesc = MTLSamplerDescriptor()
+      wrapSamplerDesc.minFilter = .linear
+      wrapSamplerDesc.magFilter = .linear
+      wrapSamplerDesc.sAddressMode = .repeat
+      wrapSamplerDesc.tAddressMode = .repeat
+
       guard let opaqueDepth = device.makeDepthStencilState(descriptor: opaqueDepthDesc),
          let transparentDepth = device.makeDepthStencilState(descriptor: transparentDepthDesc),
          let noDepth = device.makeDepthStencilState(descriptor: noDepthDesc),
-         let sampler = device.makeSamplerState(descriptor: samplerDesc)
+         let sampler = device.makeSamplerState(descriptor: samplerDesc),
+         let wrapSampler = device.makeSamplerState(descriptor: wrapSamplerDesc),
+         let noiseTex = Self.makeProceduralNoiseTexture(device: device)
       else {
-         Self.logger.error("Failed to create Metal depth/sampler states")
+         Self.logger.error("Failed to create shared Metal depth/sampler/noise states")
+         return nil
+      }
+
+      self.device = device
+      self.commandQueue = queue
+      self.library = loadedLibrary
+      self.opaqueDepthState = opaqueDepth
+      self.transparentDepthState = transparentDepth
+      self.noDepthState = noDepth
+      self.linearClampSampler = sampler
+      self.linearWrapSampler = wrapSampler
+      self.noiseTexture = noiseTex
+      self.supportsMemoryless = device.supportsFamily(.apple4)
+   }
+
+   /// Generates a seamless 256x256 RGBA8 tileable noise texture once per process to replace per-pixel procedural FBM loops.
+   private static func makeProceduralNoiseTexture(device: MTLDevice) -> MTLTexture? {
+      let size = noiseTextureSize
+      var pixels = [UInt8](repeating: 0, count: size * size * noiseBytesPerPixel)
+      let invSize = 1.0 / Float(size)
+
+      for y in 0..<size {
+         let v = Float(y) * invSize
+         for x in 0..<size {
+            let u = Float(x) * invSize
+            let r = evaluateTileableFbm(u: u, v: v, basePeriod: noiseCloudBasePeriod, octaves: noiseCloudOctaves, seed: noiseSeedCloud)
+            let g = evaluateTileableFbm(u: u, v: v, basePeriod: noiseCloudFinePeriod, octaves: noiseFineOctaves, seed: noiseSeedFine)
+            let b = evaluateTileableValueNoise(x: u * Float(noisePuddleMacroPeriod), y: v * Float(noisePuddleMacroPeriod), period: noisePuddleMacroPeriod, seed: noiseSeedMacro)
+            let a = evaluateTileableValueNoise(x: u * Float(noiseRippleMicroPeriod), y: v * Float(noiseRippleMicroPeriod), period: noiseRippleMicroPeriod, seed: noiseSeedMicro)
+
+            let idx = (y * size + x) * noiseBytesPerPixel
+            pixels[idx] = UInt8(min(255, max(0, Int((r * maxByteFloat).rounded()))))
+            pixels[idx + 1] = UInt8(min(255, max(0, Int((g * maxByteFloat).rounded()))))
+            pixels[idx + 2] = UInt8(min(255, max(0, Int((b * maxByteFloat).rounded()))))
+            pixels[idx + 3] = UInt8(min(255, max(0, Int((a * maxByteFloat).rounded()))))
+         }
+      }
+
+      let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: size, height: size, mipmapped: false)
+      desc.usage = [.shaderRead]
+      desc.storageMode = .shared
+      guard let tex = device.makeTexture(descriptor: desc) else {
+         return nil
+      }
+
+      pixels.withUnsafeBytes { raw in
+         if let base = raw.baseAddress {
+            tex.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0, withBytes: base, bytesPerRow: size * noiseBytesPerPixel)
+         }
+      }
+      return tex
+   }
+
+   /// Evaluates seamless periodic fractal Brownian motion over `[0, 1)^2` with integer base frequency `basePeriod`.
+   private static func evaluateTileableFbm(u: Float, v: Float, basePeriod: Int, octaves: Int, seed: UInt32) -> Float {
+      var sum: Float = 0.0
+      var amp: Float = halfScale
+      var norm: Float = 0.0
+      var period = basePeriod
+      for o in 0..<octaves {
+         let pFloat = Float(period)
+         sum += amp * evaluateTileableValueNoise(x: u * pFloat, y: v * pFloat, period: period, seed: seed &+ UInt32(o) &* noiseOctaveSeedStep)
+         norm += amp
+         period *= 2
+         amp *= halfScale
+      }
+      return norm > 0.0 ? sum / norm : 0.0
+   }
+
+   /// Evaluates Hermite-interpolated periodic 2D value noise wrapping seamlessly across `period`.
+   private static func evaluateTileableValueNoise(x: Float, y: Float, period: Int, seed: UInt32) -> Float {
+      var x0 = Int(floor(x)) % period
+      if x0 < 0 { x0 += period }
+      var y0 = Int(floor(y)) % period
+      if y0 < 0 { y0 += period }
+      let x1 = (x0 + 1) % period
+      let y1 = (y0 + 1) % period
+
+      var fx = x - floor(x)
+      var fy = y - floor(y)
+      fx = fx * fx * (smoothstepA - smoothstepB * fx)
+      fy = fy * fy * (smoothstepA - smoothstepB * fy)
+
+      let v00 = hashTileCoord(x: x0, y: y0, seed: seed)
+      let v10 = hashTileCoord(x: x1, y: y0, seed: seed)
+      let v01 = hashTileCoord(x: x0, y: y1, seed: seed)
+      let v11 = hashTileCoord(x: x1, y: y1, seed: seed)
+      let row0 = v00 + (v10 - v00) * fx
+      let row1 = v01 + (v11 - v01) * fx
+      return row0 + (row1 - row0) * fy
+   }
+
+   /// Computes an unsigned integer avalanche hash in `[0, 1)` for periodic noise texture lattice points.
+   private static func hashTileCoord(x: Int, y: Int, seed: UInt32) -> Float {
+      var h = (UInt32(bitPattern: Int32(x)) &* noiseHashMulX)
+         ^ (UInt32(bitPattern: Int32(y)) &* noiseHashMulY)
+         ^ (seed &* noiseHashMulSeed)
+      h = (h ^ noiseHashXor1) ^ (h >> 16)
+      h = h &* noiseHashMul2
+      h ^= h >> 4
+      h = h &* noiseHashMul3
+      h ^= h >> 15
+      return Float(h & noiseHashMask) * noiseHashInvScale
+   }
+
+   /// Returns (or compiles and caches) the full world and post-process pipeline bundle for `drawableFormat`.
+   func pipelineBundle(for drawableFormat: MTLPixelFormat) -> PipelineBundle? {
+      pipelineCache.withLock { cache in
+         if let existing = cache[drawableFormat.rawValue] {
+            return existing
+         }
+
+         let hdrFormat: MTLPixelFormat = .rgba16Float
+         let depthFormat: MTLPixelFormat = .depth32Float
+         let sampleCount = device.supportsTextureSampleCount(Self.preferredMsaaSampleCount)
+            ? Self.preferredMsaaSampleCount
+            : Self.singleSampleCount
+
+         do {
+            let singleSampleWorld = try makeWorldPipelines(
+               colorFormat: hdrFormat,
+               depthFormat: depthFormat,
+               sampleCount: Self.singleSampleCount,
+               includeFloor: sampleCount == Self.singleSampleCount
+            )
+            let mainWorld: WorldPipelines
+            if sampleCount > Self.singleSampleCount {
+               mainWorld = try makeWorldPipelines(
+                  colorFormat: hdrFormat,
+                  depthFormat: depthFormat,
+                  sampleCount: sampleCount,
+                  includeFloor: true
+               )
+            } else {
+               mainWorld = singleSampleWorld
+            }
+
+            let bundle = PipelineBundle(
+               msaaSampleCount: sampleCount,
+               reflPipelines: singleSampleWorld,
+               mainPipelines: mainWorld,
+               bloomExtractPipeline: try makePipeline(
+                  vertex: "skyVertex", fragment: "bloomExtractFragment",
+                  colorFormat: hdrFormat, depthFormat: .invalid,
+                  sampleCount: Self.singleSampleCount,
+                  blendMode: .opaque, label: "BloomExtractPipeline"
+               ),
+               bloomBlurPipeline: try makePipeline(
+                  vertex: "skyVertex", fragment: "bloomBlurFragment",
+                  colorFormat: hdrFormat, depthFormat: .invalid,
+                  sampleCount: Self.singleSampleCount,
+                  blendMode: .opaque, label: "BloomBlurPipeline"
+               ),
+               compositePipeline: try makePipeline(
+                  vertex: "skyVertex", fragment: "compositeFragment",
+                  colorFormat: drawableFormat, depthFormat: .invalid,
+                  sampleCount: Self.singleSampleCount,
+                  blendMode: .opaque, label: "ACESCompositePipeline"
+               ),
+               overlayPipeline: try makePipeline(
+                  vertex: "overlayVertex", fragment: "overlayFragment",
+                  colorFormat: drawableFormat, depthFormat: .invalid,
+                  sampleCount: Self.singleSampleCount,
+                  blendMode: .premultipliedAlpha, label: "HUDOverlayPipeline"
+               )
+            )
+            cache[drawableFormat.rawValue] = bundle
+            return bundle
+         } catch {
+            Self.logger.error("Failed to compile Metal render pipelines: \(error.localizedDescription, privacy: .public)")
+            return nil
+         }
+      }
+   }
+
+   /// Builds all world-pass Metal render pipelines for the specified MSAA sample count.
+   private func makeWorldPipelines(
+      colorFormat: MTLPixelFormat,
+      depthFormat: MTLPixelFormat,
+      sampleCount: Int,
+      includeFloor: Bool
+   ) throws -> WorldPipelines {
+      let suffix = sampleCount > Self.singleSampleCount ? "_\(sampleCount)xMSAA" : "_1x"
+      let sky = try makePipeline(
+         vertex: "skyVertex", fragment: "skyFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .opaque, label: "SkyPipeline\(suffix)"
+      )
+      let building = try makePipeline(
+         vertex: "buildingVertex", fragment: "buildingFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .opaque, label: "BuildingPipeline\(suffix)"
+      )
+      let floor: MTLRenderPipelineState? = includeFloor
+         ? try makePipeline(
+            vertex: "floorVertex", fragment: "floorFragment",
+            colorFormat: colorFormat, depthFormat: depthFormat,
+            sampleCount: sampleCount, blendMode: .opaque, label: "FloorPipeline\(suffix)"
+         )
+         : nil
+      let highway = try makePipeline(
+         vertex: "highwayVertex", fragment: "highwayFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .additive, label: "HighwayPipeline\(suffix)"
+      )
+      let packet = try makePipeline(
+         vertex: "packetVertex", fragment: "packetFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .additive, label: "PacketPipeline\(suffix)"
+      )
+      let ring = try makePipeline(
+         vertex: "ringVertex", fragment: "ringFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .additive, label: "RingFXPipeline\(suffix)"
+      )
+      return WorldPipelines(sky: sky, building: building, floor: floor, highway: highway, packet: packet, ring: ring)
+   }
+
+   /// Compiles one `MTLRenderPipelineState` from named shader functions, pixel formats, and blend mode.
+   private func makePipeline(
+      vertex: String,
+      fragment: String,
+      colorFormat: MTLPixelFormat,
+      depthFormat: MTLPixelFormat,
+      sampleCount: Int,
+      blendMode: BlendMode,
+      label: String
+   ) throws -> MTLRenderPipelineState {
+      let desc = MTLRenderPipelineDescriptor()
+      desc.label = label
+      desc.vertexFunction = library.makeFunction(name: vertex)
+      desc.fragmentFunction = library.makeFunction(name: fragment)
+      desc.depthAttachmentPixelFormat = depthFormat
+      desc.rasterSampleCount = sampleCount
+
+      if let attachment = desc.colorAttachments[0] {
+         attachment.pixelFormat = colorFormat
+         switch blendMode {
+         case .opaque:
+            attachment.isBlendingEnabled = false
+         case .additive:
+            attachment.isBlendingEnabled = true
+            attachment.rgbBlendOperation = .add
+            attachment.alphaBlendOperation = .add
+            attachment.sourceRGBBlendFactor = .sourceAlpha
+            attachment.destinationRGBBlendFactor = .one
+            attachment.sourceAlphaBlendFactor = .one
+            attachment.destinationAlphaBlendFactor = .one
+         case .premultipliedAlpha:
+            attachment.isBlendingEnabled = true
+            attachment.rgbBlendOperation = .add
+            attachment.alphaBlendOperation = .add
+            attachment.sourceRGBBlendFactor = .one
+            attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            attachment.sourceAlphaBlendFactor = .one
+            attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+         }
+      }
+
+      return try device.makeRenderPipelineState(descriptor: desc)
+   }
+}
+
+/// Native Metal 3 renderer for the Vigilia Grand Mainframe Metropolis with Apple Silicon zero-bandwidth
+/// `.memoryless` 4x MSAA, half-res planar reflections, dual-stage Gaussian HDR bloom, ACES/EDR tone mapping,
+/// lock-free async CoreText HUD rasterization, and parallel per-display background frame submission.
+public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sendable {
+   /// Architectural specification for a molten crimson compute-bottleneck shockwave ring.
+   private struct ShockwaveRingSpec: Sendable {
+      let heightFraction: Float
+      let baseRadius: Float
+      let spikeRadiusGain: Float
+      let tiltX: Float
+      let tiltZ: Float
+      let phase: Float
+   }
+
+   /// Architectural specification for a spinning primary-host cyan orbital halo ring.
+   private struct OrbitalRingSpec: Sendable {
+      let heightFraction: Float
+      let baseRadius: Float
+      let tiltX: Float
+      let tiltZ: Float
+      let phase: Float
+   }
+
+   /// Immutable snapshot of cross-thread configuration updated by AppKit and read by the render queue.
+   private struct RuntimeConfig: Sendable {
+      var settings: VigiliaSettings
+      var cameraMode: MetropolisCameraMode = .flythrough
+      var spikeOverride: Bool = false
+      var nightWatchOverride: Bool = false
+      var isPreviewApp: Bool = false
+      var useSharedClock: Bool = false
+      var displaySpan: DisplaySpanViewport?
+      var telemetryUpdate: TelemetryUpdate
+   }
+
+   /// Sendable wrapper around an immutable `MTLTexture` reference for Swift 6 strict concurrency handoff.
+   private struct SendableTextureBox: @unchecked Sendable {
+      let texture: MTLTexture
+   }
+
+   /// Thread-safe asynchronous HUD rasterization handoff state shared between the render queue and HUD queue.
+   private struct HudAsyncState: Sendable {
+      var latestTexture: SendableTextureBox?
+      var isRasterizing: Bool = false
+      var lastKickoffTime: CFAbsoluteTime = 0.0
+   }
+
+   /// Summary metrics returned by `runBenchmark(width:height:frames:)`.
+   public struct BenchmarkResult: Sendable {
+      /// GPU device display name reported by Metal.
+      public let deviceName: String
+      /// Target drawable width in pixels.
+      public let drawableWidth: Int
+      /// Target drawable height in pixels.
+      public let drawableHeight: Int
+      /// Internal 3D render target width in pixels.
+      public let internalWidth: Int
+      /// Internal 3D render target height in pixels.
+      public let internalHeight: Int
+      /// Number of timed frames measured.
+      public let frameCount: Int
+      /// Average pipelined frame time in milliseconds (triple-buffered GPU throughput).
+      public let pipelinedAvgFrameMs: Double
+      /// Sustained uncapped pipelined frames per second.
+      public let pipelinedFps: Double
+      /// Total elapsed wall time in seconds for the pipelined pass.
+      public let pipelinedTotalSeconds: Double
+      /// Average serial frame latency in milliseconds (per-frame waitUntilCompleted).
+      public let serialAvgFrameMs: Double
+      /// Uncapped serial frames per second.
+      public let serialFps: Double
+   }
+
+   /// Render pass sizing, thermal smoothing, holographic FX, bloom radius, FPS smoothing, and EDR headroom constants.
+   private enum Constants {
+      static let tripleBufferCount = 3
+      static let singleSampleCount = 1
+      static let nearPlane: Float = MetropolisSceneMath.defaultNearPlane
+      static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
+      static let floorHalfExtent: Float = 960.0
+      static let maxOffscreenEdge = 2_560
+      static let hudRefreshInterval: CFAbsoluteTime = 0.20
+      static let demoSnapshotRefreshInterval: Float = 0.50
+      static let benchmarkWarmupFrames = 10
+      static let benchmarkFrameStep: Float = 1.0 / 60.0
+      static let millisecondsPerSecond: Double = 1_000.0
+      static let maxDeltaTimeSeconds: CFAbsoluteTime = 0.05
+      static let inFlightWaitMilliseconds = 12
+      static let degreesToRadians: Float = Float.pi / 180.0
+      static let defaultBackingScale: CGFloat = 2.0
+      static let fullscreenTriangleVertexCount = 3
+      static let quadVertexCount = 6
+
+      static let maxTrackedHeroSlots = 8
+      static let heroSlotPrimary = 0
+      static let heroSlotBottleneck = 1
+      static let heroSlotSecondary = 2
+      static let heroSlotTertiary = 3
+      static let heroSlotOffline = 4
+      static let wideBloomTextureIndex = 2
+      static let packetFrameUniformsIndex = 2
+      static let fxUniformsVertexIndex = 2
+
+      static let bottleneckRampStartLoad: Float = 0.78
+      static let bottleneckRampSpan: Float = 0.12
+      static let smoothstepCoeffA: Float = 3.0
+      static let smoothstepCoeffB: Float = 2.0
+      static let subThresholdBottleneckWeight: Float = 0.55
+      static let thermalRiseRate: Float = 0.85
+      static let thermalDecayRate: Float = 0.42
+      static let thermalZeroEpsilon: Float = 0.002
+
+      static let fpsSmoothingHistoryWeight: Double = 0.88
+      static let fpsSmoothingSampleWeight: Double = 0.12
+      static let fpsMinDeltaSeconds: Double = 0.001
+      static let fpsMaxDeltaSeconds: Double = 1.0
+      static let fpsMaxDisplayCap: Double = 240.0
+      static let captureSyntheticFps: Double = 60.0
+
+      static let edrActivationThreshold: Float = 1.05
+      static let edrUiMaxScale: Float = 1.30
+      static let edrUiHeadroomSlope: Float = 0.14
+
+      static let shockwaveBottleneckThreshold: Float = 0.004
+      static let shockwaveSpikeThreshold: Float = 0.05
+      static let heroRadiusMinScale: Float = 0.72
+      static let heroRadiusMaxScale: Float = 1.38
+      static let heroBaselineRadius: Float = 10.0
+      static let orbitalBaselineRadius: Float = 10.5
+      static let orbitalMinScale: Float = 0.75
+      static let orbitalMaxScale: Float = 1.35
+      static let shockwaveRadiusBase: Float = 0.78
+      static let shockwaveRadiusFadeGain: Float = 0.22
+      static let shockwaveSecondaryColor = SIMD3<Float>(1.0, 0.24, 0.03)
+      static let fxTypeShockwave: Float = 0.0
+      static let fxTypeOrbitalHalo: Float = 1.0
+      static let fxTypeGodRay: Float = 2.0
+      static let fxTypeMistPlume: Float = 3.0
+      static let fxTypeAviationBeacon: Float = 4.0
+      static let godRayNightDimFactor: Float = 0.3
+
+      static let mistCrimsonScale = SIMD3<Float>(0.52, 0.30, 0.20)
+      static let mistBrightScale = SIMD3<Float>(0.32, 0.40, 0.48)
+      static let mistPrimaryScale = SIMD3<Float>(0.28, 0.33, 0.40)
+      static let mistSecondaryScale = SIMD3<Float>(0.22, 0.36, 0.30)
+      static let mistFogScale = SIMD3<Float>(1.12, 1.22, 1.32)
+      static let mistAspectRatioY: Float = 0.52
+
+      static let offlineBeaconHeightOffset: Float = 3.4
+      static let offlineBeaconScale: Float = 13.5
+      static let offlineBeaconPrimaryColor = SIMD3<Float>(1.0, 0.12, 0.05)
+      static let offlineBeaconCoreColor = SIMD3<Float>(1.0, 0.85, 0.80)
+
+      static let bloomTightBlurRadius: Float = 1.35
+      static let bloomWideBlurRadiusPass1: Float = 2.0
+
+      static let minRenderTargetDimension = 16
+      static let reflectionDivisor = 4
+      static let reflectionUpdateIntervalFrames = 2
+      static let minReflectionDimension = 8
+      static let bloomTightDivisor = 4
+      static let minBloomTightDimension = 4
+      static let bloomWideDivisor = 8
+      static let minBloomWideDimension = 2
+      static let bytesPerPixelBGRA8 = 4
+      static let bitsPerComponent8 = 8
+
+      static let shockwaveRings: [ShockwaveRingSpec] = [
+         ShockwaveRingSpec(heightFraction: 0.36, baseRadius: 30.0, spikeRadiusGain: 6.0, tiltX: 0.04, tiltZ: -0.05, phase: 0.0),
+         ShockwaveRingSpec(heightFraction: 0.43, baseRadius: 39.0, spikeRadiusGain: 8.0, tiltX: -0.05, tiltZ: 0.04, phase: 1.0),
+         ShockwaveRingSpec(heightFraction: 0.50, baseRadius: 24.0, spikeRadiusGain: 5.0, tiltX: 0.03, tiltZ: 0.03, phase: 2.0)
+      ]
+
+      static let orbitalRings: [OrbitalRingSpec] = [
+         OrbitalRingSpec(heightFraction: 0.90, baseRadius: 14.5, tiltX: 0.18, tiltZ: -0.14, phase: 0.0),
+         OrbitalRingSpec(heightFraction: 0.95, baseRadius: 11.8, tiltX: -0.22, tiltZ: 0.16, phase: 1.4),
+         OrbitalRingSpec(heightFraction: 0.85, baseRadius: 16.5, tiltX: 0.08, tiltZ: 0.10, phase: 2.8)
+      ]
+   }
+
+   /// Process-wide animation epoch so all monitors inside `legacyScreenSaver` lock to the exact same camera & roaming phase.
+   public static let sharedClockEpoch: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+
+   private static let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "MetropolisRenderer")
+
+   private let sharedContext: SharedMetalContext
+   private let pipelines: SharedMetalContext.PipelineBundle
+   private let drawablePixelFormat: MTLPixelFormat
+   private let textRasterizer: TextRasterizer
+   private let hudQueue: DispatchQueue
+   private let hudState = OSAllocatedUnfairLock<HudAsyncState>(initialState: HudAsyncState())
+   private let configLock: OSAllocatedUnfairLock<RuntimeConfig>
+   private let inFlightSemaphore = DispatchSemaphore(value: Constants.tripleBufferCount)
+
+   // Dynamic Real-Entity GPU Geometry Buffers (owned exclusively by the single render thread)
+   private var geometryPack: MetropolisGeometryPack
+   private var currentTopologySignature: String = ""
+   private var cityVertexBuffer: MTLBuffer?
+   private var cityIndexBuffer: MTLBuffer?
+   private var ribbonVertexBuffer: MTLBuffer?
+   private var ribbonIndexBuffer: MTLBuffer?
+   private let floorVertexBuffer: MTLBuffer
+   private let packetQuadBuffer: MTLBuffer
+   private let fxQuadBuffer: MTLBuffer
+
+   // Dynamic Triple-Buffered Translucent Data Motes
+   private var packetFleet: [PacketAgentSpec]
+   private var packetScratch: [PacketInstance]
+   private let packetInstanceBuffers: [MTLBuffer]
+   private var currentBufferIndex = 0
+   private let mistPlumes: [MistPlumeSpec]
+
+   // Resize-Aware Offscreen HDR (+ Memoryless 4x MSAA) + Reflection + Bloom Render Targets
+   private var drawablePixelSize: (width: Int, height: Int) = (0, 0)
+   private var internalRenderSize: (width: Int, height: Int) = (0, 0)
+   private var hdrMsaaColorTex: MTLTexture?
+   private var hdrMsaaDepthTex: MTLTexture?
+   private var hdrColorTex: MTLTexture?
+   private var hdrDepthTex: MTLTexture?
+   private var reflColorTex: MTLTexture?
+   private var reflDepthTex: MTLTexture?
+   private var bloomTightA: MTLTexture?
+   private var bloomTightB: MTLTexture?
+   private var bloomWideA: MTLTexture?
+   private var bloomWideB: MTLTexture?
+
+   // Runtime Simulation, Per-Hero Thermal Envelopes & Live FPS State
+   private let startTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+   private var lastFrameTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+   private var lastFpsTimestamp: CFAbsoluteTime = 0.0
+   private var smoothedFps: Double = 0.0
+   private var simulationTime: Float = 0.0
+   private var smoothedHeroHot: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
+   private var hasInitializedThermalEnvelopes: Bool = false
+   private var cachedDemoSnapshot: VigiliaSnapshot?
+   private var cachedDemoSnapshotTime: Float = -10.0
+   private var cachedDemoSpike: Bool = false
+   private var cachedDemoNight: Bool = false
+   private var cachedDemoRedacted: Bool = false
+   private var cachedHeroBindings: [HeroCitadelBinding] = []
+   private var cachedBindingsTimestamp: String = ""
+   private var cachedBindingsMode: String = ""
+   private var reflectionFrameCounter: Int = 0
+   private var hasValidReflection: Bool = false
+
+   /// Active user settings controlling palette, redaction, FPS, and demo mode.
+   public var settings: VigiliaSettings {
+      get { configLock.withLock { $0.settings } }
+      set { configLock.withLock { $0.settings = newValue } }
+   }
+
+   /// Active camera preset (Flythrough, Aerial Orbit, or Canyon Dive).
+   public var cameraMode: MetropolisCameraMode {
+      get { configLock.withLock { $0.cameraMode } }
+      set { configLock.withLock { $0.cameraMode = newValue } }
+   }
+
+   /// Interactive spike override (primarily for Preview App testing).
+   public var spikeOverride: Bool {
+      get { configLock.withLock { $0.spikeOverride } }
+      set { configLock.withLock { $0.spikeOverride = newValue } }
+   }
+
+   /// Interactive Night Watch override (primarily for Preview App testing).
+   public var nightWatchOverride: Bool {
+      get { configLock.withLock { $0.nightWatchOverride } }
+      set { configLock.withLock { $0.nightWatchOverride = newValue } }
+   }
+
+   /// True when hosted inside the standalone `VigiliaPreview` app (enables subtle bottom-right hotkey hint).
+   public var isPreviewApp: Bool {
+      get { configLock.withLock { $0.isPreviewApp } }
+      set { configLock.withLock { $0.isPreviewApp = newValue } }
+   }
+
+   /// When true, locks simulation time to `sharedClockEpoch` so multiple screens animate in exact unison.
+   public var useSharedClock: Bool {
+      get { configLock.withLock { $0.useSharedClock } }
+      set { configLock.withLock { $0.useSharedClock = newValue } }
+   }
+
+   /// Multi-monitor panoramic span descriptor for this view (`nil` falls back to single-screen viewport).
+   public var displaySpan: DisplaySpanViewport? {
+      get { configLock.withLock { $0.displaySpan } }
+      set { configLock.withLock { $0.displaySpan = newValue } }
+   }
+
+   /// Latest telemetry update supplied by `TelemetryClient`.
+   public var telemetryUpdate: TelemetryUpdate {
+      get { configLock.withLock { $0.telemetryUpdate } }
+      set { configLock.withLock { $0.telemetryUpdate = newValue } }
+   }
+
+   /// Creates a `MetropolisRenderer` sharing the process-wide Metal context for a specific drawable pixel format.
+   public init?(
+      device: MTLDevice? = nil,
+      drawablePixelFormat: MTLPixelFormat = .rgba16Float,
+      settings: VigiliaSettings = VigiliaSettings()
+   ) {
+      guard let context = SharedMetalContext.shared(preferredDevice: device),
+         let bundle = context.pipelineBundle(for: drawablePixelFormat)
+      else {
          return nil
       }
 
@@ -345,32 +748,40 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let packetBufferBytes = max(MemoryLayout<PacketInstanceData>.stride, MetropolisSceneMath.packetCount * MemoryLayout<PacketInstanceData>.stride)
       var ringBuffers: [MTLBuffer] = []
       for _ in 0..<Constants.tripleBufferCount {
-         if let buf = device.makeBuffer(length: packetBufferBytes, options: .storageModeShared) {
+         if let buf = context.device.makeBuffer(length: packetBufferBytes, options: .storageModeShared) {
             ringBuffers.append(buf)
          }
       }
 
-      guard let floorVB = Self.makeBuffer(device: device, array: floorVerts),
-         let pktQuadB = Self.makeBuffer(device: device, array: packetQuad),
-         let fxQuadB = Self.makeBuffer(device: device, array: fxQuad),
+      guard let floorVB = Self.makeBuffer(device: context.device, array: floorVerts),
+         let pktQuadB = Self.makeBuffer(device: context.device, array: packetQuad),
+         let fxQuadB = Self.makeBuffer(device: context.device, array: fxQuad),
          ringBuffers.count == Constants.tripleBufferCount
       else {
          Self.logger.error("Failed to allocate GPU geometry buffers")
          return nil
       }
 
-      self.device = device
-      self.commandQueue = queue
-      self.textRasterizer = TextRasterizer(device: device)
-      self.opaqueDepthState = opaqueDepth
-      self.transparentDepthState = transparentDepth
-      self.noDepthState = noDepth
-      self.linearClampSampler = sampler
+      self.sharedContext = context
+      self.pipelines = bundle
+      self.drawablePixelFormat = drawablePixelFormat
+      self.textRasterizer = TextRasterizer(device: context.device)
+      self.hudQueue = DispatchQueue(label: "com.koftwentytwo.vigilia.hud-raster.\(UUID().uuidString)", qos: .utility)
+      self.configLock = OSAllocatedUnfairLock(
+         initialState: RuntimeConfig(
+            settings: settings,
+            telemetryUpdate: TelemetryUpdate(
+               snapshot: nil,
+               connectionState: settings.demoMode ? .demo : .connecting,
+               lastSuccessDate: nil
+            )
+         )
+      )
       self.geometryPack = geometry
-      self.cityVertexBuffer = Self.makeBuffer(device: device, array: geometry.cityVertices)
-      self.cityIndexBuffer = Self.makeBuffer(device: device, array: geometry.cityIndices)
-      self.ribbonVertexBuffer = Self.makeBuffer(device: device, array: geometry.ribbonVertices)
-      self.ribbonIndexBuffer = Self.makeBuffer(device: device, array: geometry.ribbonIndices)
+      self.cityVertexBuffer = Self.makeBuffer(device: context.device, array: geometry.cityVertices)
+      self.cityIndexBuffer = Self.makeBuffer(device: context.device, array: geometry.cityIndices)
+      self.ribbonVertexBuffer = Self.makeBuffer(device: context.device, array: geometry.ribbonVertices)
+      self.ribbonIndexBuffer = Self.makeBuffer(device: context.device, array: geometry.ribbonIndices)
       self.floorVertexBuffer = floorVB
       self.packetQuadBuffer = pktQuadB
       self.fxQuadBuffer = fxQuadB
@@ -378,25 +789,25 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       self.packetScratch = []
       self.packetInstanceBuffers = ringBuffers
       self.mistPlumes = MetropolisSceneMath.buildMistPlumes()
-      self.settings = settings
-      self.telemetryUpdate = TelemetryUpdate(
-         snapshot: nil,
-         connectionState: settings.demoMode ? .demo : .connecting,
-         lastSuccessDate: nil
-      )
 
       super.init()
-      Self.logger.info("Initialized Vigilia Metal 3 Real-Entity World (\(geometry.totalBuildingCount) real entities, \(fleet.count) motes)")
+      Self.logger.info("Initialized Vigilia Metal 3 Renderer (\(geometry.totalBuildingCount) entities, \(bundle.msaaSampleCount)x MSAA, memoryless=\(context.supportsMemoryless))")
+   }
+
+   /// Convenience initializer binding `MetropolisRenderer` to an `MTKView` (used by `VigiliaPreview`).
+   @MainActor
+   public convenience init?(view: MTKView, settings: VigiliaSettings = VigiliaSettings()) {
+      self.init(device: view.device, drawablePixelFormat: view.colorPixelFormat, settings: settings)
    }
 
    /// Updates settings at runtime (palette, redaction, FPS, demo mode).
    public func updateSettings(_ newSettings: VigiliaSettings) {
-      settings = newSettings
+      configLock.withLock { $0.settings = newSettings }
    }
 
    /// Supplies the newest telemetry update from `TelemetryClient`.
    public func applyTelemetry(_ update: TelemetryUpdate) {
-      telemetryUpdate = update
+      configLock.withLock { $0.telemetryUpdate = update }
    }
 
    /// Releases all offscreen GPU render targets and HUD backing stores when the screen saver stops.
@@ -411,121 +822,392 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       bloomTightB = nil
       bloomWideA = nil
       bloomWideB = nil
-      latestHudTexture = nil
       drawablePixelSize = (0, 0)
-      textRasterizer.releaseBackingStore()
+      internalRenderSize = (0, 0)
+      hudState.withLock {
+         $0.latestTexture = nil
+         $0.lastKickoffTime = 0.0
+      }
+      hudQueue.async { [textRasterizer] in
+         textRasterizer.releaseBackingStore()
+      }
    }
 
-   // MARK: - MTKViewDelegate
+   /// Renders one complete Metal frame directly to a `CAMetalLayer` from a dedicated background render queue.
+   /// Uses non-blocking triple-buffered pacing so multi-monitor arrays never serialize VSync waits on `DispatchQueue.main`.
+   public func renderFrame(
+      to layer: CAMetalLayer,
+      logicalBounds: CGSize,
+      backingScale: CGFloat,
+      edrHeadroom: Float
+   ) {
+      let waitResult = inFlightSemaphore.wait(timeout: .now() + .milliseconds(Constants.inFlightWaitMilliseconds))
+      guard waitResult == .success else {
+         return
+      }
+
+      var signaled = false
+      defer {
+         if !signaled {
+            inFlightSemaphore.signal()
+         }
+      }
+
+      let pixelWidth = max(Constants.minRenderTargetDimension, Int(layer.drawableSize.width.rounded(.down)))
+      let pixelHeight = max(Constants.minRenderTargetDimension, Int(layer.drawableSize.height.rounded(.down)))
+      guard let drawable = layer.nextDrawable(),
+         let commandBuffer = sharedContext.commandQueue.makeCommandBuffer()
+      else {
+         return
+      }
+
+      let semaphore = inFlightSemaphore
+      commandBuffer.addCompletedHandler { _ in
+         semaphore.signal()
+      }
+      signaled = true
+
+      encodeCompleteFrame(
+         commandBuffer: commandBuffer,
+         targetTexture: drawable.texture,
+         drawableWidth: pixelWidth,
+         drawableHeight: pixelHeight,
+         logicalBounds: logicalBounds,
+         backingScale: backingScale,
+         edrHeadroom: edrHeadroom,
+         explicitTimeSeconds: nil,
+         synchronousHud: false
+      )
+
+      commandBuffer.present(drawable)
+      commandBuffer.commit()
+   }
+
+   /// Renders a single high-resolution offscreen Metal frame at `elapsedSeconds` and saves an sRGB PNG to `outputURL`.
+   public func renderAndSavePNG(
+      to outputURL: URL,
+      width: Int,
+      height: Int,
+      elapsedSeconds: Float,
+      edrHeadroom: Float = 1.0
+   ) throws {
+      let safeW = max(Constants.minRenderTargetDimension, width)
+      let safeH = max(Constants.minRenderTargetDimension, height)
+      let outDesc = MTLTextureDescriptor.texture2DDescriptor(
+         pixelFormat: .bgra8Unorm,
+         width: safeW,
+         height: safeH,
+         mipmapped: false
+      )
+      outDesc.usage = [.renderTarget, .shaderRead]
+      outDesc.storageMode = .shared
+
+      guard let outputTex = sharedContext.device.makeTexture(descriptor: outDesc),
+         let commandBuffer = sharedContext.commandQueue.makeCommandBuffer()
+      else {
+         throw NSError(domain: "com.koftwentytwo.vigilia", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to allocate Metal capture target"])
+      }
+
+      smoothedFps = Constants.captureSyntheticFps
+      encodeCompleteFrame(
+         commandBuffer: commandBuffer,
+         targetTexture: outputTex,
+         drawableWidth: safeW,
+         drawableHeight: safeH,
+         logicalBounds: CGSize(width: safeW, height: safeH),
+         backingScale: 1.0,
+         edrHeadroom: edrHeadroom,
+         explicitTimeSeconds: elapsedSeconds,
+         synchronousHud: true
+      )
+
+      commandBuffer.commit()
+      commandBuffer.waitUntilCompleted()
+
+      let bytesPerRow = safeW * Constants.bytesPerPixelBGRA8
+      var pixels = [UInt8](repeating: 0, count: bytesPerRow * safeH)
+      pixels.withUnsafeMutableBytes { ptr in
+         if let base = ptr.baseAddress {
+            outputTex.getBytes(base, bytesPerRow: bytesPerRow, from: MTLRegionMake2D(0, 0, safeW, safeH), mipmapLevel: 0)
+         }
+      }
+
+      let colorSpace = CGColorSpaceCreateDeviceRGB()
+      let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+      guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+         let cgImage = CGImage(
+            width: safeW,
+            height: safeH,
+            bitsPerComponent: Constants.bitsPerComponent8,
+            bitsPerPixel: Constants.bitsPerComponent8 * Constants.bytesPerPixelBGRA8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+         )
+      else {
+         throw NSError(domain: "com.koftwentytwo.vigilia", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to construct CGImage from Metal texture"])
+      }
+
+      try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      guard let dest = CGImageDestinationCreateWithURL(outputURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+         throw NSError(domain: "com.koftwentytwo.vigilia", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create PNG image destination"])
+      }
+      CGImageDestinationAddImage(dest, cgImage, nil)
+      guard CGImageDestinationFinalize(dest) else {
+         throw NSError(domain: "com.koftwentytwo.vigilia", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to write PNG capture to disk"])
+      }
+   }
+
+   /// Benchmarks sustained Metal 3 GPU throughput (both pipelined triple-buffered and serial latency) over `frames` frames.
+   public func runBenchmark(
+      width: Int,
+      height: Int,
+      frames: Int = 120
+   ) throws -> BenchmarkResult {
+      let safeW = max(Constants.minRenderTargetDimension, width)
+      let safeH = max(Constants.minRenderTargetDimension, height)
+      let count = max(1, frames)
+
+      let outDesc = MTLTextureDescriptor.texture2DDescriptor(
+         pixelFormat: drawablePixelFormat,
+         width: safeW,
+         height: safeH,
+         mipmapped: false
+      )
+      outDesc.usage = [.renderTarget, .shaderRead]
+      outDesc.storageMode = .private
+
+      guard let outputTex = sharedContext.device.makeTexture(descriptor: outDesc) else {
+         throw NSError(domain: "com.koftwentytwo.vigilia", code: 10, userInfo: [NSLocalizedDescriptionKey: "Failed to allocate Metal benchmark target"])
+      }
+
+      let logicalSize = CGSize(width: safeW, height: safeH)
+      let warmup = Constants.benchmarkWarmupFrames
+      for i in 0..<warmup {
+         guard let cb = sharedContext.commandQueue.makeCommandBuffer() else { continue }
+         encodeCompleteFrame(
+            commandBuffer: cb,
+            targetTexture: outputTex,
+            drawableWidth: safeW,
+            drawableHeight: safeH,
+            logicalBounds: logicalSize,
+            backingScale: 1.0,
+            edrHeadroom: 1.0,
+            explicitTimeSeconds: Float(i) * Constants.benchmarkFrameStep,
+            synchronousHud: false
+         )
+         cb.commit()
+         cb.waitUntilCompleted()
+      }
+      hudQueue.sync {}
+
+      // 1. Pipelined triple-buffered GPU throughput (matches live CAMetalLayer submission & Windows D3D11 RunBenchmark)
+      let pipeStart = CFAbsoluteTimeGetCurrent()
+      var lastCommandBuffer: MTLCommandBuffer?
+      for i in 0..<count {
+         inFlightSemaphore.wait()
+         guard let cb = sharedContext.commandQueue.makeCommandBuffer() else {
+            inFlightSemaphore.signal()
+            continue
+         }
+         let sem = inFlightSemaphore
+         cb.addCompletedHandler { _ in sem.signal() }
+         encodeCompleteFrame(
+            commandBuffer: cb,
+            targetTexture: outputTex,
+            drawableWidth: safeW,
+            drawableHeight: safeH,
+            logicalBounds: logicalSize,
+            backingScale: 1.0,
+            edrHeadroom: 1.0,
+            explicitTimeSeconds: Float(warmup + i) * Constants.benchmarkFrameStep,
+            synchronousHud: false
+         )
+         cb.commit()
+         lastCommandBuffer = cb
+      }
+      lastCommandBuffer?.waitUntilCompleted()
+      hudQueue.sync {}
+      let pipeTotalSec = CFAbsoluteTimeGetCurrent() - pipeStart
+      let pipeAvgMs = (pipeTotalSec * Constants.millisecondsPerSecond) / Double(count)
+      let pipeFps = pipeAvgMs > 0.0 ? Constants.millisecondsPerSecond / pipeAvgMs : 0.0
+
+      // 2. Serial per-frame latency (includes per-frame waitUntilCompleted synchronization)
+      let serialStart = CFAbsoluteTimeGetCurrent()
+      for i in 0..<count {
+         guard let cb = sharedContext.commandQueue.makeCommandBuffer() else { continue }
+         encodeCompleteFrame(
+            commandBuffer: cb,
+            targetTexture: outputTex,
+            drawableWidth: safeW,
+            drawableHeight: safeH,
+            logicalBounds: logicalSize,
+            backingScale: 1.0,
+            edrHeadroom: 1.0,
+            explicitTimeSeconds: Float(warmup + count + i) * Constants.benchmarkFrameStep,
+            synchronousHud: false
+         )
+         cb.commit()
+         cb.waitUntilCompleted()
+      }
+      hudQueue.sync {}
+      let serialTotalSec = CFAbsoluteTimeGetCurrent() - serialStart
+      let serialAvgMs = (serialTotalSec * Constants.millisecondsPerSecond) / Double(count)
+      let serialFps = serialAvgMs > 0.0 ? Constants.millisecondsPerSecond / serialAvgMs : 0.0
+
+      return BenchmarkResult(
+         deviceName: sharedContext.device.name,
+         drawableWidth: safeW,
+         drawableHeight: safeH,
+         internalWidth: internalRenderSize.width,
+         internalHeight: internalRenderSize.height,
+         frameCount: count,
+         pipelinedAvgFrameMs: pipeAvgMs,
+         pipelinedFps: pipeFps,
+         pipelinedTotalSeconds: pipeTotalSec,
+         serialAvgFrameMs: serialAvgMs,
+         serialFps: serialFps
+      )
+   }
+
+   // MARK: - MTKViewDelegate (VigiliaPreview Interactive Window)
 
    /// Rebuilds offscreen HDR, reflection, and bloom render targets whenever the `MTKView` drawable dimensions change.
+   @MainActor
    public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-      let width = max(1, Int(size.width.rounded(.down)))
-      let height = max(1, Int(size.height.rounded(.down)))
+      let width = max(Constants.minRenderTargetDimension, Int(size.width.rounded(.down)))
+      let height = max(Constants.minRenderTargetDimension, Int(size.height.rounded(.down)))
       rebuildRenderTargets(width: width, height: height)
    }
 
-   /// Advances simulation state and encodes reflection, MSAA HDR world, dual-stage Gaussian bloom, ACES composite, and HUD overlay passes for one frame.
+   /// Advances simulation state and encodes one complete frame into an `MTKView` drawable.
+   @MainActor
    public func draw(in view: MTKView) {
+      let width = max(Constants.minRenderTargetDimension, Int(view.drawableSize.width.rounded(.down)))
+      let height = max(Constants.minRenderTargetDimension, Int(view.drawableSize.height.rounded(.down)))
+      guard let drawable = view.currentDrawable,
+         let commandBuffer = sharedContext.commandQueue.makeCommandBuffer()
+      else {
+         return
+      }
+
+      let rawEdr = Float(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1.0)
+      let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? Constants.defaultBackingScale
+      encodeCompleteFrame(
+         commandBuffer: commandBuffer,
+         targetTexture: drawable.texture,
+         drawableWidth: width,
+         drawableHeight: height,
+         logicalBounds: view.bounds.size,
+         backingScale: scale,
+         edrHeadroom: rawEdr,
+         explicitTimeSeconds: nil,
+         synchronousHud: false
+      )
+
+      commandBuffer.present(drawable)
+      commandBuffer.commit()
+   }
+
+   // MARK: - Core Frame Graph
+
+   /// Encodes planar reflection, memoryless MSAA HDR world, dual-stage Gaussian bloom, ACES/EDR composite, and async CoreText HUD passes.
+   private func encodeCompleteFrame(
+      commandBuffer: MTLCommandBuffer,
+      targetTexture: MTLTexture,
+      drawableWidth: Int,
+      drawableHeight: Int,
+      logicalBounds: CGSize,
+      backingScale: CGFloat,
+      edrHeadroom rawEdrHeadroom: Float,
+      explicitTimeSeconds: Float?,
+      synchronousHud: Bool
+   ) {
       let now = CFAbsoluteTimeGetCurrent()
       let dt = Float(min(Constants.maxDeltaTimeSeconds, max(0.0, now - lastFrameTime)))
       lastFrameTime = now
-      if useSharedClock {
+
+      if explicitTimeSeconds == nil {
+         if lastFpsTimestamp > 0.0 {
+            let wallDelta = now - lastFpsTimestamp
+            if wallDelta >= Constants.fpsMinDeltaSeconds && wallDelta <= Constants.fpsMaxDeltaSeconds {
+               let instantFps = min(Constants.fpsMaxDisplayCap, 1.0 / wallDelta)
+               smoothedFps = smoothedFps <= 0.0
+                  ? instantFps
+                  : (smoothedFps * Constants.fpsSmoothingHistoryWeight + instantFps * Constants.fpsSmoothingSampleWeight)
+            }
+         }
+         lastFpsTimestamp = now
+      }
+
+      let config = configLock.withLock { $0 }
+      if let explicitTimeSeconds {
+         simulationTime = explicitTimeSeconds
+      } else if config.useSharedClock {
          simulationTime = Float(max(0.0, now - Self.sharedClockEpoch))
       } else {
          simulationTime += dt
       }
 
-      let width = max(1, Int(view.drawableSize.width.rounded(.down)))
-      let height = max(1, Int(view.drawableSize.height.rounded(.down)))
-      if drawablePixelSize.width != width || drawablePixelSize.height != height || hdrColorTex == nil {
-         rebuildRenderTargets(width: width, height: height)
+      if drawablePixelSize.width != drawableWidth || drawablePixelSize.height != drawableHeight || hdrColorTex == nil {
+         rebuildRenderTargets(width: drawableWidth, height: drawableHeight)
       }
 
-      guard let drawable = view.currentDrawable,
-         let hdrColor = hdrColorTex,
-         let hdrDepth = hdrDepthTex,
+      guard let hdrColor = hdrColorTex,
          let reflColor = reflColorTex,
          let reflDepth = reflDepthTex,
          let tightA = bloomTightA,
          let tightB = bloomTightB,
          let wideA = bloomWideA,
-         let wideB = bloomWideB,
-         let commandBuffer = commandQueue.makeCommandBuffer()
+         let wideB = bloomWideB
       else {
          return
       }
 
-      // 1. Resolve live or demo snapshot & effective visual modes
+      // 1. Resolve live or cached demo snapshot & effective visual modes (avoids 600 Hz heap churn)
       let effectiveSnapshot: VigiliaSnapshot?
-      if settings.demoMode {
-         effectiveSnapshot = DemoSnapshotGenerator.makeSnapshot(
-            elapsedSeconds: Double(simulationTime),
-            spike: spikeOverride,
-            nightWatch: nightWatchOverride,
-            redacted: settings.redactedMode
+      if config.settings.demoMode {
+         effectiveSnapshot = resolveCachedDemoSnapshot(
+            at: simulationTime,
+            spike: config.spikeOverride,
+            nightWatch: config.nightWatchOverride,
+            redacted: config.settings.redactedMode
          )
-      } else if let live = telemetryUpdate.snapshot {
-         effectiveSnapshot = settings.redactedMode ? live.redactedCopy() : live
+      } else if let live = config.telemetryUpdate.snapshot {
+         effectiveSnapshot = config.settings.redactedMode ? live.redactedCopy() : live
       } else {
          effectiveSnapshot = nil
       }
 
-      let isNightWatch = nightWatchOverride || (effectiveSnapshot?.mode == .nightWatch)
+      let isNightWatch = config.nightWatchOverride || (effectiveSnapshot?.mode == .nightWatch)
       let nightFactor: Float = isNightWatch ? 1.0 : 0.0
       let luminanceScale: Float = isNightWatch ? MetropolisPalette.nightWatchLuminanceMultiplier : 1.0
-      let basePalette = MetropolisPalette.palette(for: settings.paletteId)
+      let basePalette = MetropolisPalette.palette(for: config.settings.paletteId)
       let hudPalette = basePalette.appliedForNightWatch(isNightWatch)
 
-      let heroBindings: [HeroCitadelBinding]
-      if let snap = effectiveSnapshot {
-         heroBindings = MetropolisSceneMath.bindHeroCitadels(from: snap)
-      } else {
-         let standby = DemoSnapshotGenerator.makeSnapshot(elapsedSeconds: Double(simulationTime), redacted: settings.redactedMode)
-         heroBindings = MetropolisSceneMath.bindHeroCitadels(from: standby)
-      }
+      let heroBindings = resolveCachedHeroBindings(
+         snapshot: effectiveSnapshot,
+         simulationTime: simulationTime,
+         redacted: config.settings.redactedMode
+      )
 
-      let darkHorseBinding = heroBindings.count > Constants.darkHorseSlotIndex ? heroBindings[Constants.darkHorseSlotIndex] : nil
-      let darthOffline = heroBindings.count > Constants.darthSlotIndex && heroBindings[Constants.darthSlotIndex].isOffline
-      let targetBottleneck: Float
-      if spikeOverride {
-         targetBottleneck = 1.0
-      } else if let dh = darkHorseBinding {
-         if dh.isBottlenecked {
-            targetBottleneck = 1.0
-         } else if dh.isStandby || dh.isOffline {
-            targetBottleneck = 0.0
-         } else {
-            let ramp = min(1.0, max(0.0, (dh.normalizedLoad - Constants.bottleneckRampStartLoad) / Constants.bottleneckRampSpan))
-            targetBottleneck = ramp * ramp * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * ramp) * Constants.subThresholdBottleneckWeight
-         }
-      } else {
-         targetBottleneck = 0.0
-      }
-
-      if !hasInitializedThermalEnvelope {
-         smoothedBottleneck = targetBottleneck
-         hasInitializedThermalEnvelope = true
-      } else {
-         let rate: Float = targetBottleneck > smoothedBottleneck ? Constants.thermalRiseRate : Constants.thermalDecayRate
-         let alpha = 1.0 - exp(-dt * rate)
-         smoothedBottleneck += (targetBottleneck - smoothedBottleneck) * alpha
-         if smoothedBottleneck < Constants.thermalZeroEpsilon && targetBottleneck <= 0.0 {
-            smoothedBottleneck = 0.0
-         }
-      }
-      let bottleneckActive = smoothedBottleneck
-      let spikeAmp: Float = spikeOverride ? 1.0 : 0.0
+      updateSmoothedThermalEnvelopes(heroBindings: heroBindings, spikeOverride: config.spikeOverride, dt: dt)
+      let bottleneckActive = smoothedHeroHot[Constants.heroSlotBottleneck]
+      let spikeAmp: Float = config.spikeOverride ? 1.0 : 0.0
 
       // 2. Rebuild real-entity world buffers ONLY if topology changed, then update translucent data motes
       let signature = MetropolisSceneMath.topologySignature(for: heroBindings)
       if signature != currentTopologySignature {
          let rebuilt = MetropolisSceneMath.buildDynamicWorldGeometry(from: heroBindings)
          geometryPack = rebuilt
-         cityVertexBuffer = Self.makeBuffer(device: device, array: rebuilt.cityVertices)
-         cityIndexBuffer = Self.makeBuffer(device: device, array: rebuilt.cityIndices)
-         ribbonVertexBuffer = Self.makeBuffer(device: device, array: rebuilt.ribbonVertices)
-         ribbonIndexBuffer = Self.makeBuffer(device: device, array: rebuilt.ribbonIndices)
+         cityVertexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.cityVertices)
+         cityIndexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.cityIndices)
+         ribbonVertexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.ribbonVertices)
+         ribbonIndexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.ribbonIndices)
          packetFleet = MetropolisSceneMath.buildPacketFleet(routes: rebuilt.routeSamples)
          currentTopologySignature = signature
       }
@@ -552,10 +1234,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       }
 
       // 3. Camera matrices (Metal right-handed NDC z in [0, 1]) with adaptive canvas zoom-out & seamless off-axis projection
-      let logicalBoundsW = Float(max(1.0, view.bounds.width))
-      let logicalBoundsH = Float(max(1.0, view.bounds.height))
-      let activeSpan = displaySpan ?? DisplaySpanViewport.singleScreen(width: logicalBoundsW, height: logicalBoundsH)
-      let basePose = MetropolisSceneMath.cameraPose(at: simulationTime, mode: cameraMode)
+      let logicalBoundsW = Float(max(1.0, logicalBounds.width))
+      let logicalBoundsH = Float(max(1.0, logicalBounds.height))
+      let activeSpan = config.displaySpan ?? DisplaySpanViewport.singleScreen(width: logicalBoundsW, height: logicalBoundsH)
+      let basePose = MetropolisSceneMath.cameraPose(at: simulationTime, mode: config.cameraMode)
       let pose = MetropolisSceneMath.zoomedCameraPose(basePose, for: activeSpan)
       let proj = MetropolisSceneMath.perspectiveMetalOffAxis(
          fovRadians: pose.fovDegrees * Constants.degreesToRadians,
@@ -566,64 +1248,73 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let viewMat = MetropolisSceneMath.lookAt(eye: pose.eye, target: pose.target)
       let vp = simd_mul(proj, viewMat)
       let invVP = simd_inverse(vp)
-      let driftClock = useSharedClock ? max(0.0, now - Self.sharedClockEpoch) : (now - startTime)
+      let driftClock = config.useSharedClock ? max(0.0, now - Self.sharedClockEpoch) : (now - startTime)
       let oledDrift = MetropolisSceneMath.oledPixelDriftOffset(elapsedSeconds: driftClock)
 
+      let heroUniformLoads = packHeroLoadUniforms(heroBindings: heroBindings)
       var reflUniforms = makeFrameUniforms(
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: -1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
          luminanceScale: luminanceScale, palette: basePalette,
-         viewportPx: SIMD2<Float>(Float(width), Float(height)), driftPx: oledDrift
+         viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: heroUniformLoads.bottleneckB
       )
       var mainUniforms = makeFrameUniforms(
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: 1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
          luminanceScale: luminanceScale, palette: basePalette,
-         viewportPx: SIMD2<Float>(Float(width), Float(height)), driftPx: oledDrift
+         viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: heroUniformLoads.bottleneckB
       )
 
-      // 4. PASS 1: Half-Resolution Planar Reflection Pass (mirrored across Y = 0, 1x non-MSAA)
-      encodeWorldPass(
-         commandBuffer: commandBuffer,
-         colorTarget: reflColor,
-         resolveTarget: nil,
-         depthTarget: reflDepth,
-         pipelines: reflPipelines,
-         reflectionTexture: nil,
-         uniforms: &reflUniforms,
-         packetBuffer: activePacketBuffer,
-         cameraPosition: pose.eye,
-         palette: basePalette,
-         heroBindings: heroBindings,
-         bottleneckActive: bottleneckActive,
-         darthOffline: darthOffline,
-         spikeAmp: spikeAmp,
-         nightFactor: nightFactor,
-         label: "PlanarReflectionPass"
-      )
+      // 4. PASS 1: Quarter-Resolution Planar Reflection Pass (refreshed every 2nd frame for blurred dark puddles, always on capture)
+      let shouldUpdateReflection = synchronousHud || !hasValidReflection || (reflectionFrameCounter % Constants.reflectionUpdateIntervalFrames == 0)
+      reflectionFrameCounter += 1
+      if shouldUpdateReflection {
+         encodeWorldPass(
+            commandBuffer: commandBuffer,
+            colorTarget: reflColor,
+            resolveTarget: nil,
+            depthTarget: reflDepth,
+            pipelines: pipelines.reflPipelines,
+            reflectionTexture: nil,
+            uniforms: &reflUniforms,
+            packetBuffer: activePacketBuffer,
+            cameraPosition: pose.eye,
+            palette: basePalette,
+            heroBindings: heroBindings,
+            bottleneckActive: bottleneckActive,
+            spikeAmp: spikeAmp,
+            nightFactor: nightFactor,
+            label: "PlanarReflectionPass"
+         )
+         hasValidReflection = true
+      }
 
-      // 5. PASS 2: Full-Resolution HDR Main World Pass (4x MSAA resolving cleanly into non-MSAA hdrColor)
-      let mainColorTarget = (msaaSampleCount > Constants.singleSampleCount ? hdrMsaaColorTex : nil) ?? hdrColor
-      let mainResolveTarget: MTLTexture? = (msaaSampleCount > Constants.singleSampleCount && hdrMsaaColorTex != nil) ? hdrColor : nil
-      let mainDepthTarget = (msaaSampleCount > Constants.singleSampleCount ? hdrMsaaDepthTex : nil) ?? hdrDepth
-      encodeWorldPass(
-         commandBuffer: commandBuffer,
-         colorTarget: mainColorTarget,
-         resolveTarget: mainResolveTarget,
-         depthTarget: mainDepthTarget,
-         pipelines: mainPipelines,
-         reflectionTexture: reflColor,
-         uniforms: &mainUniforms,
-         packetBuffer: activePacketBuffer,
-         cameraPosition: pose.eye,
-         palette: basePalette,
-         heroBindings: heroBindings,
-         bottleneckActive: bottleneckActive,
-         darthOffline: darthOffline,
-         spikeAmp: spikeAmp,
-         nightFactor: nightFactor,
-         label: "HDRMainWorldPass"
-      )
+      // 5. PASS 2: Full-Resolution HDR Main World Pass (Apple Silicon memoryless 4x MSAA resolving cleanly into hdrColor)
+      let useMsaa = pipelines.msaaSampleCount > Constants.singleSampleCount && hdrMsaaColorTex != nil && hdrMsaaDepthTex != nil
+      let mainColorTarget = useMsaa ? (hdrMsaaColorTex ?? hdrColor) : hdrColor
+      let mainResolveTarget: MTLTexture? = useMsaa ? hdrColor : nil
+      let mainDepthTarget = useMsaa ? hdrMsaaDepthTex : hdrDepthTex
+      if let mainDepthTarget {
+         encodeWorldPass(
+            commandBuffer: commandBuffer,
+            colorTarget: mainColorTarget,
+            resolveTarget: mainResolveTarget,
+            depthTarget: mainDepthTarget,
+            pipelines: pipelines.mainPipelines,
+            reflectionTexture: reflColor,
+            uniforms: &mainUniforms,
+            packetBuffer: activePacketBuffer,
+            cameraPosition: pose.eye,
+            palette: basePalette,
+            heroBindings: heroBindings,
+            bottleneckActive: bottleneckActive,
+            spikeAmp: spikeAmp,
+            nightFactor: nightFactor,
+            label: "HDRMainWorldPass"
+         )
+      }
 
       // 6. PASS 3: Dual-Stage Separable Gaussian HDR Bloom
       encodeBloomPasses(
@@ -635,49 +1326,50 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          wideB: wideB
       )
 
-      // 7. Refresh CoreText HUD texture at lightweight 4 Hz cadence (prevents multi-monitor main-thread contention)
-      if latestHudTexture == nil || (now - lastHudRasterTime) >= Constants.hudRefreshInterval {
-         let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? Constants.defaultBackingScale
-         let logicalSize = CGSize(
-            width: max(1.0, view.bounds.width),
-            height: max(1.0, view.bounds.height)
-         )
-         let hudInput = HUDFrameInput(
-            viewProjection: vp,
-            viewportPoints: logicalSize,
-            backingScale: scale,
-            palette: hudPalette,
-            snapshot: effectiveSnapshot,
-            heroBindings: heroBindings,
-            connectionState: settings.demoMode ? .demo : telemetryUpdate.connectionState,
-            elapsedTime: simulationTime,
-            isNightWatch: isNightWatch,
-            isRedacted: settings.redactedMode,
-            isDemoMode: settings.demoMode,
-            isSpikeActive: spikeOverride,
-            isPreviewApp: isPreviewApp,
-            displaySpan: activeSpan
-         )
-         latestHudTexture = textRasterizer.rasterizeHUD(hudInput)
-         lastHudRasterTime = now
-      }
+      // 7. Trigger zero-stall async CoreText HUD rasterization on dedicated background queue (or sync for offscreen capture)
+      let isExtendedLinear = drawablePixelFormat == .rgba16Float
+      let edrHeadroom: Float = isExtendedLinear ? max(1.0, rawEdrHeadroom) : 1.0
+      let isEdrActive = isExtendedLinear && edrHeadroom > Constants.edrActivationThreshold
+
+      let hudTexture = resolveOrScheduleHudTexture(
+         now: now,
+         synchronous: synchronousHud,
+         makeInput: {
+            HUDFrameInput(
+               viewProjection: vp,
+               viewportPoints: CGSize(width: max(1.0, logicalBounds.width), height: max(1.0, logicalBounds.height)),
+               backingScale: backingScale,
+               palette: hudPalette,
+               snapshot: effectiveSnapshot,
+               heroBindings: heroBindings,
+               connectionState: config.settings.demoMode ? .demo : config.telemetryUpdate.connectionState,
+               elapsedTime: simulationTime,
+               isNightWatch: isNightWatch,
+               isRedacted: config.settings.redactedMode,
+               isDemoMode: config.settings.demoMode,
+               isSpikeActive: config.spikeOverride,
+               isPreviewApp: config.isPreviewApp,
+               displaySpan: activeSpan,
+               measuredFps: smoothedFps,
+               isEdrActive: isEdrActive,
+               renderPixelWidth: internalRenderSize.width,
+               renderPixelHeight: internalRenderSize.height
+            )
+         }
+      )
 
       // 8. PASS 4 & 5: ACES Filmic / EDR HDR Composite + CoreText HUD Overlay (with OLED Pixel Drift)
       let finalPassDesc = MTLRenderPassDescriptor()
-      finalPassDesc.colorAttachments[0].texture = drawable.texture
+      finalPassDesc.colorAttachments[0].texture = targetTexture
       finalPassDesc.colorAttachments[0].loadAction = .dontCare
       finalPassDesc.colorAttachments[0].storeAction = .store
 
       if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: finalPassDesc) {
          encoder.label = "ACESCompositeAndHUDOverlay"
-         encoder.setDepthStencilState(noDepthState)
-
-         let isExtendedLinear = view.colorPixelFormat == .rgba16Float
-         let rawEdr = Float(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1.0)
-         let edrHeadroom: Float = isExtendedLinear ? max(1.0, rawEdr) : 1.0
+         encoder.setDepthStencilState(sharedContext.noDepthState)
 
          var compUniforms = MetropolisCompositeUniforms(
-            resolution: SIMD2<Float>(Float(width), Float(height)),
+            resolution: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)),
             time: simulationTime,
             nightFactor: nightFactor,
             luminanceScale: luminanceScale,
@@ -686,37 +1378,205 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
             padding2: 0.0,
             virtualUvRect: activeSpan.virtualUvRect
          )
-         encoder.setRenderPipelineState(compositePipeline)
+         encoder.setRenderPipelineState(pipelines.compositePipeline)
          encoder.setFragmentBytes(&compUniforms, length: MemoryLayout<MetropolisCompositeUniforms>.stride, index: 0)
          encoder.setFragmentTexture(hdrColor, index: 0)
          encoder.setFragmentTexture(tightA, index: 1)
          encoder.setFragmentTexture(wideB, index: Constants.wideBloomTextureIndex)
-         encoder.setFragmentSamplerState(linearClampSampler, index: 0)
+         encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
 
-         if let hudTex = latestHudTexture {
+         if let hudTex = hudTexture {
             let uiEdrScale: Float = isExtendedLinear
-               ? (edrHeadroom > Constants.edrActivationThreshold
+               ? (isEdrActive
                   ? min(Constants.edrUiMaxScale, 1.0 + (edrHeadroom - 1.0) * Constants.edrUiHeadroomSlope)
                   : 1.0)
                : 0.0
             var overlayUniforms = MetropolisOverlayUniforms(
-               uvShift: SIMD2<Float>(oledDrift.x / Float(width), oledDrift.y / Float(height)),
+               uvShift: SIMD2<Float>(oledDrift.x / Float(drawableWidth), oledDrift.y / Float(drawableHeight)),
                opacity: 1.0,
                edrUiScale: uiEdrScale
             )
-            encoder.setRenderPipelineState(overlayPipeline)
+            encoder.setRenderPipelineState(pipelines.overlayPipeline)
             encoder.setFragmentBytes(&overlayUniforms, length: MemoryLayout<MetropolisOverlayUniforms>.stride, index: 0)
             encoder.setFragmentTexture(hudTex, index: 0)
-            encoder.setFragmentSamplerState(linearClampSampler, index: 0)
+            encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
          }
 
          encoder.endEncoding()
       }
+   }
 
-      commandBuffer.present(drawable)
-      commandBuffer.commit()
+   /// Returns a cached synthetic demo snapshot refreshed at 2 Hz or immediately when demo mode flags change.
+   private func resolveCachedDemoSnapshot(
+      at elapsedSeconds: Float,
+      spike: Bool,
+      nightWatch: Bool,
+      redacted: Bool
+   ) -> VigiliaSnapshot {
+      if let cached = cachedDemoSnapshot,
+         spike == cachedDemoSpike,
+         nightWatch == cachedDemoNight,
+         redacted == cachedDemoRedacted,
+         abs(elapsedSeconds - cachedDemoSnapshotTime) < Constants.demoSnapshotRefreshInterval
+      {
+         return cached
+      }
+
+      let generated = DemoSnapshotGenerator.makeSnapshot(
+         elapsedSeconds: Double(elapsedSeconds),
+         spike: spike,
+         nightWatch: nightWatch,
+         redacted: redacted
+      )
+      cachedDemoSnapshot = generated
+      cachedDemoSnapshotTime = elapsedSeconds
+      cachedDemoSpike = spike
+      cachedDemoNight = nightWatch
+      cachedDemoRedacted = redacted
+      return generated
+   }
+
+   /// Returns cached hero citadel bindings whenever the active snapshot timestamp and mode remain unchanged.
+   private func resolveCachedHeroBindings(
+      snapshot: VigiliaSnapshot?,
+      simulationTime: Float,
+      redacted: Bool
+   ) -> [HeroCitadelBinding] {
+      let resolvedSnap = snapshot ?? resolveCachedDemoSnapshot(
+         at: simulationTime,
+         spike: false,
+         nightWatch: false,
+         redacted: redacted
+      )
+      let modeKey = "\(resolvedSnap.mode.rawValue)|\(redacted)"
+      if !cachedHeroBindings.isEmpty
+         && resolvedSnap.generatedAt == cachedBindingsTimestamp
+         && modeKey == cachedBindingsMode
+      {
+         return cachedHeroBindings
+      }
+
+      let bound = MetropolisSceneMath.bindHeroCitadels(from: resolvedSnap)
+      cachedHeroBindings = bound
+      cachedBindingsTimestamp = resolvedSnap.generatedAt
+      cachedBindingsMode = modeKey
+      return bound
+   }
+
+   /// Returns the latest completed HUD texture lock-free and kicks off a background raster pass when due.
+   private func resolveOrScheduleHudTexture(
+      now: CFAbsoluteTime,
+      synchronous: Bool,
+      makeInput: () -> HUDFrameInput
+   ) -> MTLTexture? {
+      if synchronous {
+         let input = makeInput()
+         let tex = textRasterizer.rasterizeHUD(input)
+         let boxed = tex.map { SendableTextureBox(texture: $0) }
+         hudState.withLock {
+            $0.latestTexture = boxed
+            $0.lastKickoffTime = now
+         }
+         return tex
+      }
+
+      let (currentBox, shouldDispatch) = hudState.withLock { state -> (SendableTextureBox?, Bool) in
+         let due = state.latestTexture == nil || (now - state.lastKickoffTime) >= Constants.hudRefreshInterval
+         if due && !state.isRasterizing {
+            state.isRasterizing = true
+            state.lastKickoffTime = now
+            return (state.latestTexture, true)
+         }
+         return (state.latestTexture, false)
+      }
+
+      if shouldDispatch {
+         let input = makeInput()
+         hudQueue.async { [textRasterizer, hudState] in
+            let renderedBox = textRasterizer.rasterizeHUD(input).map { SendableTextureBox(texture: $0) }
+            hudState.withLock { state in
+               if let renderedBox {
+                  state.latestTexture = renderedBox
+               }
+               state.isRasterizing = false
+            }
+         }
+      }
+
+      return currentBox?.texture
+   }
+
+   /// Smooths per-hero thermal bottleneck envelopes across frames so molten glow & shockwaves ease without popping.
+   private func updateSmoothedThermalEnvelopes(heroBindings: [HeroCitadelBinding], spikeOverride: Bool, dt: Float) {
+      let riseAlpha = 1.0 - exp(-dt * Constants.thermalRiseRate)
+      let decayAlpha = 1.0 - exp(-dt * Constants.thermalDecayRate)
+
+      for slotIdx in 0..<Constants.maxTrackedHeroSlots {
+         let binding = heroBindings.first(where: { $0.slotIndex == slotIdx })
+         let target: Float
+         if spikeOverride && slotIdx == Constants.heroSlotBottleneck {
+            target = 1.0
+         } else if let b = binding {
+            if b.isBottlenecked {
+               target = 1.0
+            } else if b.isStandby || b.isOffline {
+               target = 0.0
+            } else {
+               let ramp = min(1.0, max(0.0, (b.normalizedLoad - Constants.bottleneckRampStartLoad) / Constants.bottleneckRampSpan))
+               target = ramp * ramp * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * ramp) * Constants.subThresholdBottleneckWeight
+            }
+         } else {
+            target = 0.0
+         }
+
+         if !hasInitializedThermalEnvelopes {
+            smoothedHeroHot[slotIdx] = target
+         } else {
+            let alpha = target > smoothedHeroHot[slotIdx] ? riseAlpha : decayAlpha
+            smoothedHeroHot[slotIdx] += (target - smoothedHeroHot[slotIdx]) * alpha
+            if smoothedHeroHot[slotIdx] < Constants.thermalZeroEpsilon && target <= 0.0 {
+               smoothedHeroHot[slotIdx] = 0.0
+            }
+         }
+      }
+      hasInitializedThermalEnvelopes = true
+   }
+
+   /// Packs per-hero live compute load and smoothed thermal bottleneck uniforms matching Windows `BuildingConstants`.
+   private func packHeroLoadUniforms(heroBindings: [HeroCitadelBinding]) -> (
+      loads0: SIMD4<Float>,
+      loads1: SIMD4<Float>,
+      bottleneckB: SIMD4<Float>
+   ) {
+      /// Resolves normalized compute load for `slotIndex`, returning `0` when absent, offline, or standby.
+      func loadFor(_ slotIndex: Int) -> Float {
+         guard let b = heroBindings.first(where: { $0.slotIndex == slotIndex }), !b.isOffline, !b.isStandby else {
+            return 0.0
+         }
+         return b.normalizedLoad
+      }
+
+      let loads0 = SIMD4<Float>(
+         loadFor(Constants.heroSlotPrimary),
+         loadFor(Constants.heroSlotBottleneck),
+         loadFor(Constants.heroSlotSecondary),
+         loadFor(Constants.heroSlotTertiary)
+      )
+      let loads1 = SIMD4<Float>(
+         loadFor(Constants.heroSlotOffline),
+         smoothedHeroHot[Constants.heroSlotPrimary],
+         smoothedHeroHot[Constants.heroSlotBottleneck],
+         smoothedHeroHot[Constants.heroSlotSecondary]
+      )
+      let bottleneckB = SIMD4<Float>(
+         smoothedHeroHot[Constants.heroSlotTertiary],
+         smoothedHeroHot[Constants.heroSlotOffline],
+         0.0,
+         0.0
+      )
+      return (loads0, loads1, bottleneckB)
    }
 
    // MARK: - Render Passes
@@ -727,7 +1587,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       colorTarget: MTLTexture,
       resolveTarget: MTLTexture?,
       depthTarget: MTLTexture,
-      pipelines: WorldPipelines,
+      pipelines: SharedMetalContext.WorldPipelines,
       reflectionTexture: MTLTexture?,
       uniforms: inout MetropolisFrameUniforms,
       packetBuffer: MTLBuffer,
@@ -735,7 +1595,6 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       palette: MetropolisPalette,
       heroBindings: [HeroCitadelBinding],
       bottleneckActive: Float,
-      darthOffline: Bool,
       spikeAmp: Float,
       nightFactor: Float,
       label: String
@@ -764,19 +1623,14 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let isMainPass = uniforms.flags.x > 0.0
       let uniformsLen = MemoryLayout<MetropolisFrameUniforms>.stride
 
-      // 1. Pitch-obsidian night sky dome
-      encoder.setRenderPipelineState(pipelines.sky)
-      encoder.setDepthStencilState(noDepthState)
-      encoder.setCullMode(.none)
-      encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
-      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
-
-      // 2. Opaque real-entity fleet citadels & active workload/service pavilions (ZERO filler, ZERO solid highway decks)
+      // 1. Opaque real-entity fleet citadels & active workload/service pavilions (populate depth first for Early-Z sky)
       encoder.setRenderPipelineState(pipelines.building)
-      encoder.setDepthStencilState(opaqueDepthState)
+      encoder.setDepthStencilState(sharedContext.opaqueDepthState)
       encoder.setCullMode(isMainPass ? .back : .front)
       encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+      encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
+      encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
 
       if let cityVB = cityVertexBuffer, let cityIB = cityIndexBuffer, !geometryPack.cityIndices.isEmpty {
          encoder.setVertexBuffer(cityVB, offset: 0, index: 0)
@@ -789,7 +1643,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          )
       }
 
-      // 3. Wet obsidian PCB floor with soft blurred reflection (main pass only)
+      // 2. Wet obsidian PCB floor with soft 5-tap blurred reflection (main pass only)
       if isMainPass, let reflectionTexture, let floorPipeline = pipelines.floor {
          encoder.setRenderPipelineState(floorPipeline)
          encoder.setCullMode(.none)
@@ -797,18 +1651,31 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
          encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
          encoder.setFragmentTexture(reflectionTexture, index: 0)
-         encoder.setFragmentSamplerState(linearClampSampler, index: 0)
+         encoder.setFragmentTexture(sharedContext.noiseTexture, index: 1)
+         encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
+         encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 1)
          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount)
       }
 
-      // 4. Transparent, unstructured gossamer energy links strictly between real active entities
+      // 3. Pitch-obsidian night sky dome at far depth Z=0.9999 with Early-Z rejection against buildings & floor
+      encoder.setRenderPipelineState(pipelines.sky)
+      encoder.setDepthStencilState(sharedContext.transparentDepthState)
+      encoder.setCullMode(.none)
+      encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+      encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
+      encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
+
+      // 4. Transparent gossamer energy links strictly between real active entities
       encoder.setRenderPipelineState(pipelines.highway)
-      encoder.setDepthStencilState(transparentDepthState)
+      encoder.setDepthStencilState(sharedContext.transparentDepthState)
       encoder.setCullMode(.none)
       if let ribbonVB = ribbonVertexBuffer, let ribbonIB = ribbonIndexBuffer, !geometryPack.ribbonIndices.isEmpty {
          encoder.setVertexBuffer(ribbonVB, offset: 0, index: 0)
          encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
          encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+         encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
+         encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
          encoder.drawIndexedPrimitives(
             type: .triangle,
             indexCount: geometryPack.ribbonIndices.count,
@@ -818,8 +1685,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          )
       }
 
-      // 5. Restrained translucent drifting data motes along active entity links
-      if !packetFleet.isEmpty {
+      // 5. Restrained translucent drifting data motes along active entity links (main pass only)
+      if isMainPass, !packetFleet.isEmpty {
          encoder.setRenderPipelineState(pipelines.packet)
          encoder.setVertexBuffer(packetQuadBuffer, offset: 0, index: 0)
          encoder.setVertexBuffer(packetBuffer, offset: 0, index: 1)
@@ -827,21 +1694,22 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount, instanceCount: packetFleet.count)
       }
 
-      // 6. Holographic FX: Dark Horse shockwaves, Workstation orbitals, god-rays, mist plumes, Darth beacon
+      // 6. Holographic FX: shockwave rings, primary orbital halos, god-rays, mist plumes, and offline lattice beacons
       encoder.setRenderPipelineState(pipelines.ring)
       encoder.setVertexBuffer(fxQuadBuffer, offset: 0, index: 0)
       encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+      encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
+      encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
 
-      // 6a. Dark Horse molten crimson shockwave vortex rings (silky-smooth fade-in/fade-out — never abrupt pop!)
+      // 6a. Bottleneck peer molten crimson shockwave vortex rings
       if (bottleneckActive > Constants.shockwaveBottleneckThreshold || spikeAmp > Constants.shockwaveSpikeThreshold),
-         heroBindings.count > Constants.darkHorseSlotIndex
+         let dh = heroBindings.first(where: { $0.slotIndex == Constants.heroSlotBottleneck })
       {
-         let dh = heroBindings[Constants.darkHorseSlotIndex]
-         let dhR = max(Constants.heroRadiusMinScale, dh.radius / Constants.heroBaselineRadius)
+         let dhR = min(Constants.heroRadiusMaxScale, max(Constants.heroRadiusMinScale, dh.radius / Constants.heroBaselineRadius))
          let smoothFade = bottleneckActive * bottleneckActive * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * bottleneckActive)
          let radiusScale = (Constants.shockwaveRadiusBase + Constants.shockwaveRadiusFadeGain * smoothFade) * dhR
-         for ring in Constants.darkHorseShockwaveRings {
+         for ring in Constants.shockwaveRings {
             let model = MetropolisSceneMath.horizontalRingMatrix(
                center: SIMD3<Float>(dh.position.x, dh.height * ring.heightFraction, dh.position.z),
                radius: (ring.baseRadius + spikeAmp * ring.spikeRadiusGain) * radiusScale,
@@ -859,10 +1727,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          }
       }
 
-      // 6b. Workstation spinning cyan orbital halos scaled to local host hardware tower dimensions
+      // 6b. Primary host spinning cyan orbital halos
       if let ws = heroBindings.first {
-         let wsR = max(Constants.heroRadiusMinScale, ws.radius / Constants.heroBaselineRadius)
-         for ring in Constants.workstationOrbitalRings {
+         let wsR = min(Constants.orbitalMaxScale, max(Constants.orbitalMinScale, ws.radius / Constants.orbitalBaselineRadius))
+         for ring in Constants.orbitalRings {
             let model = MetropolisSceneMath.horizontalRingMatrix(
                center: SIMD3<Float>(ws.position.x, ws.height * ring.heightFraction, ws.position.z),
                radius: ring.baseRadius * wsR,
@@ -925,19 +1793,20 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          }
       }
 
-      // 6e. Darth outer-rim ghost lattice pulsing red aviation beacon (only when Slot 4 is genuinely offline)
-      if darthOffline {
+      // 6e. Offline lattice pulsing red aviation beacons placed dynamically on every offline peer mast
+      for binding in heroBindings where binding.isOffline {
+         let beaconPos = SIMD3<Float>(binding.position.x, binding.height + Constants.offlineBeaconHeightOffset, binding.position.z)
          let beaconModel = MetropolisSceneMath.billboardMatrix(
-            position: Constants.darthBeaconPosition,
+            position: beaconPos,
             cameraPosition: cameraPosition,
-            scaleX: Constants.darthBeaconScale,
-            scaleY: Constants.darthBeaconScale
+            scaleX: Constants.offlineBeaconScale,
+            scaleY: Constants.offlineBeaconScale
          )
          drawFXQuad(
             encoder: encoder,
             model: beaconModel,
-            colorA: Constants.darthBeaconPrimaryColor,
-            colorB: Constants.darthBeaconCoreColor,
+            colorA: Constants.offlineBeaconPrimaryColor,
+            colorB: Constants.offlineBeaconCoreColor,
             param: 1.0,
             fxType: Constants.fxTypeAviationBeacon
          )
@@ -975,21 +1844,18 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       wideA: MTLTexture,
       wideB: MTLTexture
    ) {
-      // 1. Bright-pass extract -> tightA
       encodeFullscreenPostPass(
          commandBuffer: commandBuffer,
          target: tightA,
-         pipeline: bloomExtractPipeline,
+         pipeline: pipelines.bloomExtractPipeline,
          source: hdrSource,
          blurDirection: nil,
          label: "BloomBrightPass"
       )
-
-      // 2. Tight separable Gaussian blur (H -> tightB, V -> tightA)
       encodeFullscreenPostPass(
          commandBuffer: commandBuffer,
          target: tightB,
-         pipeline: bloomBlurPipeline,
+         pipeline: pipelines.bloomBlurPipeline,
          source: tightA,
          blurDirection: SIMD2<Float>(Constants.bloomTightBlurRadius / Float(max(1, tightA.width)), 0.0),
          label: "BloomTightBlurH"
@@ -997,20 +1863,19 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       encodeFullscreenPostPass(
          commandBuffer: commandBuffer,
          target: tightA,
-         pipeline: bloomBlurPipeline,
+         pipeline: pipelines.bloomBlurPipeline,
          source: tightB,
          blurDirection: SIMD2<Float>(0.0, Constants.bloomTightBlurRadius / Float(max(1, tightA.height))),
          label: "BloomTightBlurV"
       )
 
-      // 3. Wide atmospheric halation blur (2x H/V at 1/8 resolution)
       let wideInvW = 1.0 / Float(max(1, wideA.width))
       let wideInvH = 1.0 / Float(max(1, wideA.height))
 
       encodeFullscreenPostPass(
          commandBuffer: commandBuffer,
          target: wideA,
-         pipeline: bloomBlurPipeline,
+         pipeline: pipelines.bloomBlurPipeline,
          source: tightA,
          blurDirection: SIMD2<Float>(Constants.bloomWideBlurRadiusPass1 * wideInvW, 0.0),
          label: "BloomWideBlurH1"
@@ -1018,26 +1883,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       encodeFullscreenPostPass(
          commandBuffer: commandBuffer,
          target: wideB,
-         pipeline: bloomBlurPipeline,
+         pipeline: pipelines.bloomBlurPipeline,
          source: wideA,
          blurDirection: SIMD2<Float>(0.0, Constants.bloomWideBlurRadiusPass1 * wideInvH),
          label: "BloomWideBlurV1"
-      )
-      encodeFullscreenPostPass(
-         commandBuffer: commandBuffer,
-         target: wideA,
-         pipeline: bloomBlurPipeline,
-         source: wideB,
-         blurDirection: SIMD2<Float>(Constants.bloomWideBlurRadiusPass2 * wideInvW, 0.0),
-         label: "BloomWideBlurH2"
-      )
-      encodeFullscreenPostPass(
-         commandBuffer: commandBuffer,
-         target: wideB,
-         pipeline: bloomBlurPipeline,
-         source: wideA,
-         blurDirection: SIMD2<Float>(0.0, Constants.bloomWideBlurRadiusPass2 * wideInvH),
-         label: "BloomWideBlurV2"
       )
    }
 
@@ -1060,20 +1909,20 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       }
       encoder.label = label
       encoder.setRenderPipelineState(pipeline)
-      encoder.setDepthStencilState(noDepthState)
+      encoder.setDepthStencilState(sharedContext.noDepthState)
       if let dir = blurDirection {
          var blurUniforms = MetropolisBlurUniforms(texelDirection: dir, padding: .zero)
          encoder.setFragmentBytes(&blurUniforms, length: MemoryLayout<MetropolisBlurUniforms>.stride, index: 0)
       }
       encoder.setFragmentTexture(source, index: 0)
-      encoder.setFragmentSamplerState(linearClampSampler, index: 0)
+      encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
       encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
       encoder.endEncoding()
    }
 
-   // MARK: - Helpers
+   // MARK: - Uniform & Render Target Helpers
 
-   /// Packs camera matrices, palette colors, simulation flags, and OLED drift into a GPU-aligned `MetropolisFrameUniforms` buffer.
+   /// Packs camera matrices, palette colors, simulation flags, OLED drift, and per-hero loads into `MetropolisFrameUniforms`.
    private func makeFrameUniforms(
       vp: simd_float4x4,
       invVP: simd_float4x4,
@@ -1085,7 +1934,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       luminanceScale: Float,
       palette: MetropolisPalette,
       viewportPx: SIMD2<Float>,
-      driftPx: SIMD2<Float>
+      driftPx: SIMD2<Float>,
+      heroLoads0: SIMD4<Float>,
+      heroLoads1: SIMD4<Float>,
+      heroBottleneckB: SIMD4<Float>
    ) -> MetropolisFrameUniforms {
       MetropolisFrameUniforms(
          viewProjection: vp,
@@ -1102,24 +1954,26 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          secondaryAndPadding: SIMD4<Float>(palette.secondary.x, palette.secondary.y, palette.secondary.z, 0.0),
          amberAndPadding: SIMD4<Float>(palette.amber.x, palette.amber.y, palette.amber.z, 0.0),
          crimsonAndPadding: SIMD4<Float>(palette.crimson.x, palette.crimson.y, palette.crimson.z, 0.0),
-         viewportAndDrift: SIMD4<Float>(viewportPx.x, viewportPx.y, driftPx.x, driftPx.y)
+         viewportAndDrift: SIMD4<Float>(viewportPx.x, viewportPx.y, driftPx.x, driftPx.y),
+         heroLoads0: heroLoads0,
+         heroLoads1: heroLoads1,
+         heroBottleneckB: heroBottleneckB
       )
    }
 
-   /// Reallocates MSAA HDR, half-res reflection, and quarter/eighth-res bloom textures capped to `Constants.maxOffscreenEdge`.
+   /// Reallocates memoryless MSAA/depth attachments and offscreen HDR/reflection/bloom targets up to `Constants.maxOffscreenEdge`.
    private func rebuildRenderTargets(width: Int, height: Int) {
       let safeW = max(Constants.minRenderTargetDimension, width)
       let safeH = max(Constants.minRenderTargetDimension, height)
       drawablePixelSize = (safeW, safeH)
 
-      // Cap internal offscreen HDR/MSAA/reflection/bloom render target longest edge to 2048 px
-      // so 3x 5K/6K Retina multi-monitor arrays stay under ~400 MB VRAM instead of ballooning to >8 GB.
       let longestEdge = max(safeW, safeH)
       let renderScale: Double = longestEdge > Constants.maxOffscreenEdge
          ? Double(Constants.maxOffscreenEdge) / Double(longestEdge)
          : 1.0
       let internalW = max(Constants.minRenderTargetDimension, Int((Double(safeW) * renderScale).rounded()))
       let internalH = max(Constants.minRenderTargetDimension, Int((Double(safeH) * renderScale).rounded()))
+      internalRenderSize = (internalW, internalH)
 
       let halfW = max(Constants.minReflectionDimension, internalW / Constants.reflectionDivisor)
       let halfH = max(Constants.minReflectionDimension, internalH / Constants.reflectionDivisor)
@@ -1128,38 +1982,49 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let eighthW = max(Constants.minBloomWideDimension, internalW / Constants.bloomWideDivisor)
       let eighthH = max(Constants.minBloomWideDimension, internalH / Constants.bloomWideDivisor)
 
-      if msaaSampleCount > Constants.singleSampleCount {
-         hdrMsaaColorTex = makePrivateTexture(
+      let transientMode: MTLStorageMode = sharedContext.supportsMemoryless ? .memoryless : .private
+
+      if pipelines.msaaSampleCount > Constants.singleSampleCount {
+         hdrMsaaColorTex = makeOffscreenTexture(
             width: internalW, height: internalH, format: .rgba16Float,
-            usage: [.renderTarget], sampleCount: msaaSampleCount
+            usage: [.renderTarget], sampleCount: pipelines.msaaSampleCount, storageMode: transientMode
          )
-         hdrMsaaDepthTex = makePrivateTexture(
+         hdrMsaaDepthTex = makeOffscreenTexture(
             width: internalW, height: internalH, format: .depth32Float,
-            usage: [.renderTarget], sampleCount: msaaSampleCount
+            usage: [.renderTarget], sampleCount: pipelines.msaaSampleCount, storageMode: transientMode
          )
+         hdrDepthTex = nil
       } else {
          hdrMsaaColorTex = nil
          hdrMsaaDepthTex = nil
+         hdrDepthTex = makeOffscreenTexture(
+            width: internalW, height: internalH, format: .depth32Float,
+            usage: [.renderTarget], storageMode: transientMode
+         )
       }
 
-      hdrColorTex = makePrivateTexture(width: internalW, height: internalH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      hdrDepthTex = makePrivateTexture(width: internalW, height: internalH, format: .depth32Float, usage: [.renderTarget])
-      reflColorTex = makePrivateTexture(width: halfW, height: halfH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      reflDepthTex = makePrivateTexture(width: halfW, height: halfH, format: .depth32Float, usage: [.renderTarget])
-      bloomTightA = makePrivateTexture(width: quarterW, height: quarterH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      bloomTightB = makePrivateTexture(width: quarterW, height: quarterH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      bloomWideA = makePrivateTexture(width: eighthW, height: eighthH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      bloomWideB = makePrivateTexture(width: eighthW, height: eighthH, format: .rgba16Float, usage: [.renderTarget, .shaderRead])
-      latestHudTexture = nil
+      hdrColorTex = makeOffscreenTexture(width: internalW, height: internalH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      reflColorTex = makeOffscreenTexture(width: halfW, height: halfH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      reflDepthTex = makeOffscreenTexture(width: halfW, height: halfH, format: .depth32Float, usage: [.renderTarget], storageMode: transientMode)
+      bloomTightA = makeOffscreenTexture(width: quarterW, height: quarterH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      bloomTightB = makeOffscreenTexture(width: quarterW, height: quarterH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      bloomWideA = makeOffscreenTexture(width: eighthW, height: eighthH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      bloomWideB = makeOffscreenTexture(width: eighthW, height: eighthH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
+      hasValidReflection = false
+      hudState.withLock {
+         $0.latestTexture = nil
+         $0.lastKickoffTime = 0.0
+      }
    }
 
-   /// Allocates a GPU-private 2D or multisample Metal texture with the requested dimensions, format, and usage flags.
-   private func makePrivateTexture(
+   /// Allocates an offscreen 2D or multisample Metal texture with explicit `MTLStorageMode` (`.memoryless` or `.private`).
+   private func makeOffscreenTexture(
       width: Int,
       height: Int,
       format: MTLPixelFormat,
       usage: MTLTextureUsage,
-      sampleCount: Int = Constants.singleSampleCount
+      sampleCount: Int = Constants.singleSampleCount,
+      storageMode: MTLStorageMode
    ) -> MTLTexture? {
       let desc = MTLTextureDescriptor.texture2DDescriptor(
          pixelFormat: format,
@@ -1171,122 +2036,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          desc.textureType = .type2DMultisample
          desc.sampleCount = sampleCount
       }
-      desc.storageMode = .private
+      desc.storageMode = storageMode
       desc.usage = usage
-      return device.makeTexture(descriptor: desc)
-   }
-
-   /// Color attachment blending preset used when constructing Metal render pipeline states.
-   private enum BlendMode {
-      /// No color blending; fragment output overwrites destination directly.
-      case opaque
-      /// Additive blending (`srcAlpha * src + dst`) for volumetric FX, links, and data motes.
-      case additive
-      /// Premultiplied alpha blending (`src + (1 - srcAlpha) * dst`) for CoreText HUD compositing.
-      case premultipliedAlpha
-   }
-
-   /// Builds all world-pass Metal render pipelines (sky, building, optional floor, links, packets, and FX) for the given MSAA sample count.
-   private static func makeWorldPipelines(
-      device: MTLDevice,
-      library: MTLLibrary,
-      colorFormat: MTLPixelFormat,
-      depthFormat: MTLPixelFormat,
-      sampleCount: Int,
-      includeFloor: Bool
-   ) throws -> WorldPipelines {
-      let suffix = sampleCount > Constants.singleSampleCount ? "_\(sampleCount)xMSAA" : "_1x"
-      let sky = try makePipeline(
-         device: device, library: library,
-         vertex: "skyVertex", fragment: "skyFragment",
-         colorFormat: colorFormat, depthFormat: depthFormat,
-         sampleCount: sampleCount,
-         blendMode: .opaque, label: "SkyPipeline\(suffix)"
-      )
-      let building = try makePipeline(
-         device: device, library: library,
-         vertex: "buildingVertex", fragment: "buildingFragment",
-         colorFormat: colorFormat, depthFormat: depthFormat,
-         sampleCount: sampleCount,
-         blendMode: .opaque, label: "BuildingPipeline\(suffix)"
-      )
-      let floor: MTLRenderPipelineState? = includeFloor
-         ? try makePipeline(
-            device: device, library: library,
-            vertex: "floorVertex", fragment: "floorFragment",
-            colorFormat: colorFormat, depthFormat: depthFormat,
-            sampleCount: sampleCount,
-            blendMode: .opaque, label: "FloorPipeline\(suffix)"
-         )
-         : nil
-      let highway = try makePipeline(
-         device: device, library: library,
-         vertex: "highwayVertex", fragment: "highwayFragment",
-         colorFormat: colorFormat, depthFormat: depthFormat,
-         sampleCount: sampleCount,
-         blendMode: .additive, label: "HighwayPipeline\(suffix)"
-      )
-      let packet = try makePipeline(
-         device: device, library: library,
-         vertex: "packetVertex", fragment: "packetFragment",
-         colorFormat: colorFormat, depthFormat: depthFormat,
-         sampleCount: sampleCount,
-         blendMode: .additive, label: "PacketPipeline\(suffix)"
-      )
-      let ring = try makePipeline(
-         device: device, library: library,
-         vertex: "ringVertex", fragment: "ringFragment",
-         colorFormat: colorFormat, depthFormat: depthFormat,
-         sampleCount: sampleCount,
-         blendMode: .additive, label: "RingFXPipeline\(suffix)"
-      )
-      return WorldPipelines(sky: sky, building: building, floor: floor, highway: highway, packet: packet, ring: ring)
-   }
-
-   /// Compiles a single `MTLRenderPipelineState` from named shader entry points, pixel formats, sample count, and `BlendMode`.
-   private static func makePipeline(
-      device: MTLDevice,
-      library: MTLLibrary,
-      vertex: String,
-      fragment: String,
-      colorFormat: MTLPixelFormat,
-      depthFormat: MTLPixelFormat,
-      sampleCount: Int,
-      blendMode: BlendMode,
-      label: String
-   ) throws -> MTLRenderPipelineState {
-      let desc = MTLRenderPipelineDescriptor()
-      desc.label = label
-      desc.vertexFunction = library.makeFunction(name: vertex)
-      desc.fragmentFunction = library.makeFunction(name: fragment)
-      desc.depthAttachmentPixelFormat = depthFormat
-      desc.rasterSampleCount = sampleCount
-
-      if let attachment = desc.colorAttachments[0] {
-         attachment.pixelFormat = colorFormat
-         switch blendMode {
-         case .opaque:
-            attachment.isBlendingEnabled = false
-         case .additive:
-            attachment.isBlendingEnabled = true
-            attachment.rgbBlendOperation = .add
-            attachment.alphaBlendOperation = .add
-            attachment.sourceRGBBlendFactor = .sourceAlpha
-            attachment.destinationRGBBlendFactor = .one
-            attachment.sourceAlphaBlendFactor = .one
-            attachment.destinationAlphaBlendFactor = .one
-         case .premultipliedAlpha:
-            attachment.isBlendingEnabled = true
-            attachment.rgbBlendOperation = .add
-            attachment.alphaBlendOperation = .add
-            attachment.sourceRGBBlendFactor = .one
-            attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
-            attachment.sourceAlphaBlendFactor = .one
-            attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-         }
-      }
-
-      return try device.makeRenderPipelineState(descriptor: desc)
+      return sharedContext.device.makeTexture(descriptor: desc)
    }
 
    /// Copies a non-empty typed Swift array into a shared-storage `MTLBuffer`, returning `nil` when empty or allocation fails.

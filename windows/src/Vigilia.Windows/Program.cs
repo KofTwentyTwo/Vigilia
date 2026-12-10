@@ -48,6 +48,12 @@ internal static class Program
       var options = ScreenSaverLaunchOptions.Parse(args);
       var settings = VigiliaSettings.Load();
 
+      if(HasFlag(args, "--benchmark"))
+      {
+         RunBenchmark(options, settings);
+         return ExitCodeSuccess;
+      }
+
       if(!string.IsNullOrWhiteSpace(options.CapturePath))
       {
          RunOffscreenCapture(options, settings);
@@ -107,6 +113,45 @@ internal static class Program
             forceBottleneckSpike: false,
             forceNightWatch: false,
             showDevHotkeys: true);
+      }
+      finally
+      {
+         UnregisterPrivateFonts(registeredFonts);
+      }
+   }
+
+   /// <summary>
+   /// Runs an offscreen GPU + HUD throughput benchmark at the requested resolution and prints timing statistics.
+   /// </summary>
+   private static void RunBenchmark(ScreenSaverLaunchOptions options, VigiliaSettings settings)
+   {
+      const int BenchmarkFrames = 120;
+      const int DefaultBenchmarkWidth = 2560;
+      const int DefaultBenchmarkHeight = 1440;
+      List<string> registeredFonts = RegisterPrivateFonts();
+      try
+      {
+         string fontFamily = registeredFonts.Count > 0 ? "JetBrains Mono" : "Consolas";
+         var palette = CyberdeckPalette.Resolve(options.PaletteOverride ?? settings.PaletteId);
+         MetropolisCameraMode cameraMode = options.CameraOverride ?? MetropolisCameraMode.Flythrough;
+         VigiliaSnapshot snapshot = DemoSnapshotGenerator.Generate(tick: DemoCaptureTick, redacted: false);
+
+         int benchW = Math.Clamp(options.CaptureWidth ?? DefaultBenchmarkWidth, MinCaptureWidth, MaxCaptureWidth);
+         int benchH = Math.Clamp(options.CaptureHeight ?? DefaultBenchmarkHeight, MinCaptureHeight, MaxCaptureHeight);
+
+         using var hostForm = new Form
+         {
+            FormBorderStyle = FormBorderStyle.None,
+            ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(OffscreenHostCoordinate, OffscreenHostCoordinate),
+            ClientSize = new Size(benchW, benchH),
+         };
+         hostForm.CreateControl();
+
+         using var renderer = new MetropolisD3D11Renderer(hostForm.Handle, benchW, benchH, fontFamily);
+         (double totalMs, double avgMs, double fps) = renderer.RunBenchmark(BenchmarkFrames, snapshot, palette, cameraMode, includeHud: true);
+         Console.WriteLine($"BENCHMARK Windows {benchW}x{benchH} ({BenchmarkFrames} frames, 3D+HUD): {avgMs:F3} ms/frame | {fps:F1} FPS | total {totalMs:F1} ms");
       }
       finally
       {
