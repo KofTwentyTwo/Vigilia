@@ -2,8 +2,106 @@ using System.Globalization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Generates deterministic synthetic <see cref="VigiliaSnapshot"/> payloads for demo and offline preview modes.
+/// </summary>
 public static class DemoSnapshotGenerator
 {
+   private const float PhaseStepPerTick = 0.25f;
+   private const float SingleDecimalScale = 10f;
+   private const float HighCpuWarningThreshold = 85f;
+   private const float HighGpuWarningThreshold = 86f;
+
+   private const float LocalCpuBase = 38f;
+   private const float LocalCpuSinAmplitude = 18f;
+   private const float LocalCpuCosFrequency = 0.37f;
+   private const float LocalCpuCosAmplitude = 9f;
+   private const float LocalCpuMin = 8f;
+   private const float LocalCpuMax = 96f;
+   private const float LocalGpuBase = 52f;
+   private const float LocalGpuCosFrequency = 0.7f;
+   private const float LocalGpuCosAmplitude = 22f;
+   private const float LocalGpuMin = 10f;
+   private const float LocalGpuMax = 94f;
+   private const float LocalRamPercent = 61.4f;
+   private const float LocalRamUsedGb = 39.3f;
+   private const float LocalRamTotalGb = 64.0f;
+   private const int LocalCpuCores = 16;
+   private const float LocalGpuVramGb = 16.0f;
+   private const int LocalActiveAgents = 3;
+   private const float LocalWaveBase = 44f;
+   private const float LocalWaveAmplitude = 18f;
+
+   private const float DarkHorseCpuBase = 64f;
+   private const float DarkHorseCpuPhaseOffset = 1.1f;
+   private const float DarkHorseCpuAmplitude = 21f;
+   private const float DarkHorseCpuMin = 12f;
+   private const float DarkHorseCpuMax = 95f;
+   private const float DarkHorseGpuBase = 78f;
+   private const float DarkHorseGpuFrequency = 0.5f;
+   private const float DarkHorseGpuAmplitude = 16f;
+   private const float DarkHorseGpuMin = 15f;
+   private const float DarkHorseGpuMax = 98f;
+   private const float DarkHorseRamPercent = 68.2f;
+   private const float DarkHorseRamUsedGb = 87.3f;
+   private const float DarkHorseRamTotalGb = 128.0f;
+   private const int DarkHorseCpuCores = 32;
+   private const float DarkHorseGpuVramGb = 96.0f;
+   private const int DarkHorseActiveAgents = 2;
+   private const int DarkHorseLatencyMs = 12;
+   private const float DarkHorseWaveBase = 68f;
+   private const float DarkHorseWaveAmplitude = 17f;
+
+   private const float GroguCpuBase = 29f;
+   private const float GroguCpuPhaseOffset = 2.3f;
+   private const float GroguCpuAmplitude = 14f;
+   private const float GroguCpuMin = 5f;
+   private const float GroguCpuMax = 88f;
+   private const float GroguGpuBase = 44f;
+   private const float GroguGpuFrequency = 0.8f;
+   private const float GroguGpuAmplitude = 20f;
+   private const float GroguGpuMin = 8f;
+   private const float GroguGpuMax = 92f;
+   private const float GroguRamPercent = 51.0f;
+   private const float GroguRamUsedGb = 16.3f;
+   private const float GroguRamTotalGb = 32.0f;
+   private const int GroguCpuCores = 12;
+   private const float GroguGpuVramGb = 24.0f;
+   private const int GroguActiveAgents = 1;
+   private const int GroguLatencyMs = 9;
+   private const float GroguWaveBase = 34f;
+   private const float GroguWaveAmplitude = 14f;
+
+   private const float LoreCpuBase = 48f;
+   private const float LoreCpuPhaseOffset = 3.1f;
+   private const float LoreCpuAmplitude = 16f;
+   private const float LoreCpuMin = 10f;
+   private const float LoreCpuMax = 92f;
+   private const float LoreGpuBase = 82f;
+   private const float LoreGpuFrequency = 0.4f;
+   private const float LoreGpuAmplitude = 11f;
+   private const float LoreGpuMin = 20f;
+   private const float LoreGpuMax = 97f;
+   private const float LoreRamPercent = 72.5f;
+   private const float LoreRamUsedGb = 92.8f;
+   private const float LoreRamTotalGb = 128.0f;
+   private const int LoreCpuCores = 24;
+   private const float LoreGpuVramGb = 24.0f;
+   private const int LoreLatencyMs = 6;
+   private const float LoreWaveBase = 71f;
+   private const float LoreWaveAmplitude = 12f;
+
+   private const int PrimaryThreadSubagents = 2;
+   private const int SecondaryThreadSubagents = 1;
+   private const int OpsEventCount = 18;
+   private const int OpsEventSpacingSeconds = 4;
+   private const int SparklineSampleCount = 60;
+   private const float SparklinePhaseStep = 0.22f;
+   private const float SparklineHarmonicFrequency = 0.43f;
+   private const float SparklineHarmonicAmplitudeRatio = 0.45f;
+   private const float SparklineMinPercent = 4f;
+   private const float SparklineMaxPercent = 99f;
+
    private static readonly (string Verb, string Status, string Project, string Summary)[] s_opsCatalog =
    [
       ("EDIT", "ok", "Vigilia", "windows/src/Vigilia.Windows/MetropolisShaders.cs (+142 -68)"),
@@ -26,14 +124,20 @@ public static class DemoSnapshotGenerator
       ("EXEC", "ok", "Vigilia", "Vigilia.exe --demo --capture d3d11-v2-ultrawide.png --width 2560"),
    ];
 
+   /// <summary>
+   /// Generates a synthetic fleet telemetry snapshot for the given simulation tick.
+   /// </summary>
+   /// <param name="tick">Monotonic simulation tick index.</param>
+   /// <param name="redacted">Whether to apply redaction before returning the snapshot.</param>
+   /// <returns>A populated demo <see cref="VigiliaSnapshot"/>.</returns>
    public static VigiliaSnapshot Generate(long tick, bool redacted = false)
    {
       string now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-      float phase = tick * 0.25f;
+      float phase = tick * PhaseStepPerTick;
 
       var snapshot = new VigiliaSnapshot
       {
-         SchemaVersion = 1,
+         SchemaVersion = VigiliaSnapshot.CurrentSchemaVersion,
          GeneratedAt = now,
          Mode = "active_ops",
          Redacted = false,
@@ -47,10 +151,23 @@ public static class DemoSnapshotGenerator
       return redacted ? snapshot.WithRedaction() : snapshot;
    }
 
+   /// <summary>
+   /// Synthesizes telemetry for the local workstation host at the given phase.
+   /// </summary>
+   /// <param name="tick">Current simulation tick.</param>
+   /// <param name="phase">Current waveform phase in radians.</param>
+   /// <param name="now">Formatted ISO-8601 UTC timestamp.</param>
+   /// <returns>A synthetic local <see cref="NodeTelemetry"/> record.</returns>
    private static NodeTelemetry BuildLocalNode(long tick, float phase, string now)
    {
-      float localCpu = Math.Clamp(38f + (MathF.Sin(phase) * 18f) + (MathF.Cos(phase * 0.37f) * 9f), 8f, 96f);
-      float localGpu = Math.Clamp(52f + (MathF.Cos(phase * 0.7f) * 22f), 10f, 94f);
+      float localCpu = Math.Clamp(
+         LocalCpuBase + (MathF.Sin(phase) * LocalCpuSinAmplitude) + (MathF.Cos(phase * LocalCpuCosFrequency) * LocalCpuCosAmplitude),
+         LocalCpuMin,
+         LocalCpuMax);
+      float localGpu = Math.Clamp(
+         LocalGpuBase + (MathF.Cos(phase * LocalGpuCosFrequency) * LocalGpuCosAmplitude),
+         LocalGpuMin,
+         LocalGpuMax);
       return new NodeTelemetry
       {
          Id = "local",
@@ -61,27 +178,34 @@ public static class DemoSnapshotGenerator
          Source = "local",
          Status = "online",
          CpuPercent = Round1(localCpu),
-         RamPercent = 61.4f,
-         RamUsedGb = 39.3f,
-         RamTotalGb = 64.0f,
-         CpuCores = 16,
+         RamPercent = LocalRamPercent,
+         RamUsedGb = LocalRamUsedGb,
+         RamTotalGb = LocalRamTotalGb,
+         CpuCores = LocalCpuCores,
          GpuPercent = Round1(localGpu),
-         GpuVramGb = 16.0f,
-         ActiveAgents = 3,
+         GpuVramGb = LocalGpuVramGb,
+         ActiveAgents = LocalActiveAgents,
          LatencyMs = 0,
-         Sparkline = BuildWave(tick, 44f, 18f, 0f),
-         Warning = localCpu >= 85f ? "HIGH CPU LOAD" : null,
+         Sparkline = BuildWave(tick, LocalWaveBase, LocalWaveAmplitude, 0f),
+         Warning = localCpu >= HighCpuWarningThreshold ? "HIGH CPU LOAD" : null,
          Headline = "ACTIVE · Vigilia (main) · 3 agents · D3D11 Metropolis + Rust SSE",
          ActiveProject = "Vigilia",
          LastSeenAt = now,
       };
    }
 
+   /// <summary>
+   /// Synthesizes telemetry for the demo fleet of remote peers.
+   /// </summary>
+   /// <param name="tick">Current simulation tick.</param>
+   /// <param name="phase">Current waveform phase in radians.</param>
+   /// <param name="now">Formatted ISO-8601 UTC timestamp.</param>
+   /// <returns>An array of synthetic peer <see cref="NodeTelemetry"/> records.</returns>
    private static NodeTelemetry[] BuildPeers(long tick, float phase, string now) =>
    [
-      BuildPeer("peer-dark-horse", "Dark Horse", "100.83.9.85", "macos", "t3_linked", tick, Math.Clamp(64f + (MathF.Sin(phase + 1.1f) * 21f), 12f, 95f), Math.Clamp(78f + (MathF.Sin(phase * 0.5f) * 16f), 15f, 98f), 68.2f, 87.3f, 128.0f, 32, 96.0f, 2, 12, 68f, 17f, 1.1f, "ACTIVE · Vigilia/macos · Compiling Metal shader pipelines", "Vigilia", now),
-      BuildPeer("peer-grogu", "Grogu", "100.76.27.27", "macos", "t3_linked", tick, Math.Clamp(29f + (MathF.Cos(phase + 2.3f) * 14f), 5f, 88f), Math.Clamp(44f + (MathF.Sin((phase * 0.8f) + 1f) * 20f), 8f, 92f), 51.0f, 16.3f, 32.0f, 12, 24.0f, 1, 9, 34f, 14f, 2.3f, "ACTIVE · FleetWatch · Running local Qwen3.8 inference", "FleetWatch", now),
-      BuildPeer("peer-lore", "Lore", "100.110.181.33", "linux", "manual", tick, Math.Clamp(48f + (MathF.Sin(phase + 3.1f) * 16f), 10f, 92f), Math.Clamp(82f + (MathF.Cos(phase * 0.4f) * 11f), 20f, 97f), 72.5f, 92.8f, 128.0f, 24, 24.0f, 0, 6, 71f, 12f, 3.1f, "INFERENCE · LiteLLM Gateway serving Qwen3.8-27B", "LiteLLM", now),
+      BuildDarkHorsePeer(tick, phase, now),
+      BuildGroguPeer(tick, phase, now),
+      BuildLorePeer(tick, phase, now),
       new NodeTelemetry
       {
          Id = "peer-darth",
@@ -94,6 +218,102 @@ public static class DemoSnapshotGenerator
       },
    ];
 
+   /// <summary>
+   /// Synthesizes telemetry for the Dark Horse macOS compute peer.
+   /// </summary>
+   private static NodeTelemetry BuildDarkHorsePeer(long tick, float phase, string now)
+   {
+      float cpu = Math.Clamp(DarkHorseCpuBase + (MathF.Sin(phase + DarkHorseCpuPhaseOffset) * DarkHorseCpuAmplitude), DarkHorseCpuMin, DarkHorseCpuMax);
+      float gpu = Math.Clamp(DarkHorseGpuBase + (MathF.Sin(phase * DarkHorseGpuFrequency) * DarkHorseGpuAmplitude), DarkHorseGpuMin, DarkHorseGpuMax);
+      return BuildPeer(
+         "peer-dark-horse",
+         "Dark Horse",
+         "100.83.9.85",
+         "macos",
+         "t3_linked",
+         tick,
+         cpu,
+         gpu,
+         DarkHorseRamPercent,
+         DarkHorseRamUsedGb,
+         DarkHorseRamTotalGb,
+         DarkHorseCpuCores,
+         DarkHorseGpuVramGb,
+         DarkHorseActiveAgents,
+         DarkHorseLatencyMs,
+         DarkHorseWaveBase,
+         DarkHorseWaveAmplitude,
+         DarkHorseCpuPhaseOffset,
+         "ACTIVE · Vigilia/macos · Compiling Metal shader pipelines",
+         "Vigilia",
+         now);
+   }
+
+   /// <summary>
+   /// Synthesizes telemetry for the Grogu macOS inference peer.
+   /// </summary>
+   private static NodeTelemetry BuildGroguPeer(long tick, float phase, string now)
+   {
+      float cpu = Math.Clamp(GroguCpuBase + (MathF.Cos(phase + GroguCpuPhaseOffset) * GroguCpuAmplitude), GroguCpuMin, GroguCpuMax);
+      float gpu = Math.Clamp(GroguGpuBase + (MathF.Sin((phase * GroguGpuFrequency) + 1f) * GroguGpuAmplitude), GroguGpuMin, GroguGpuMax);
+      return BuildPeer(
+         "peer-grogu",
+         "Grogu",
+         "100.76.27.27",
+         "macos",
+         "t3_linked",
+         tick,
+         cpu,
+         gpu,
+         GroguRamPercent,
+         GroguRamUsedGb,
+         GroguRamTotalGb,
+         GroguCpuCores,
+         GroguGpuVramGb,
+         GroguActiveAgents,
+         GroguLatencyMs,
+         GroguWaveBase,
+         GroguWaveAmplitude,
+         GroguCpuPhaseOffset,
+         "ACTIVE · FleetWatch · Running local Qwen3.8 inference",
+         "FleetWatch",
+         now);
+   }
+
+   /// <summary>
+   /// Synthesizes telemetry for the Lore Linux inference gateway peer.
+   /// </summary>
+   private static NodeTelemetry BuildLorePeer(long tick, float phase, string now)
+   {
+      float cpu = Math.Clamp(LoreCpuBase + (MathF.Sin(phase + LoreCpuPhaseOffset) * LoreCpuAmplitude), LoreCpuMin, LoreCpuMax);
+      float gpu = Math.Clamp(LoreGpuBase + (MathF.Cos(phase * LoreGpuFrequency) * LoreGpuAmplitude), LoreGpuMin, LoreGpuMax);
+      return BuildPeer(
+         "peer-lore",
+         "Lore",
+         "100.110.181.33",
+         "linux",
+         "manual",
+         tick,
+         cpu,
+         gpu,
+         LoreRamPercent,
+         LoreRamUsedGb,
+         LoreRamTotalGb,
+         LoreCpuCores,
+         LoreGpuVramGb,
+         0,
+         LoreLatencyMs,
+         LoreWaveBase,
+         LoreWaveAmplitude,
+         LoreCpuPhaseOffset,
+         "INFERENCE · LiteLLM Gateway serving Qwen3.8-27B",
+         "LiteLLM",
+         now);
+   }
+
+   /// <summary>
+   /// Constructs an online remote peer telemetry record with a synthetic sparkline history.
+   /// </summary>
    private static NodeTelemetry BuildPeer(
       string id,
       string label,
@@ -135,13 +355,18 @@ public static class DemoSnapshotGenerator
          ActiveAgents = agents,
          LatencyMs = latency,
          Sparkline = BuildWave(tick, waveBase, waveAmp, waveOffset),
-         Warning = gpu >= 86f ? "HIGH GPU LOAD" : null,
+         Warning = gpu >= HighGpuWarningThreshold ? "HIGH GPU LOAD" : null,
          Headline = headline,
          ActiveProject = project,
          LastSeenAt = now,
       };
    }
 
+   /// <summary>
+   /// Builds the synthetic mission spotlight containing active demo threads and completed tasks.
+   /// </summary>
+   /// <param name="now">Formatted ISO-8601 UTC timestamp.</param>
+   /// <returns>A populated <see cref="MissionSpotlight"/>.</returns>
    private static MissionSpotlight BuildMission(string now)
    {
       return new MissionSpotlight
@@ -160,7 +385,7 @@ public static class DemoSnapshotGenerator
                Status = "running",
                Provider = "antigravity",
                Model = "gemini-4-neon",
-               ActiveSubagents = 2,
+               ActiveSubagents = PrimaryThreadSubagents,
                UpdatedAt = now,
             },
             new ThreadSummary
@@ -172,7 +397,7 @@ public static class DemoSnapshotGenerator
                Status = "running",
                Provider = "claudeAgent",
                Model = "claude-opus",
-               ActiveSubagents = 1,
+               ActiveSubagents = SecondaryThreadSubagents,
                UpdatedAt = now,
             },
             new ThreadSummary
@@ -197,15 +422,23 @@ public static class DemoSnapshotGenerator
       };
    }
 
+   /// <summary>
+   /// Generates a rotating window of synthetic operations stream events for the current tick.
+   /// </summary>
+   /// <param name="tick">Current simulation tick.</param>
+   /// <param name="now">Formatted ISO-8601 UTC timestamp for the newest event.</param>
+   /// <returns>A list of synthetic <see cref="OpsEvent"/> entries.</returns>
    private static List<OpsEvent> BuildOps(long tick, string now)
    {
       DateTimeOffset baseTime = DateTimeOffset.UtcNow;
-      var ops = new List<OpsEvent>(18);
-      for(int offset = 0; offset < 18; offset++)
+      var ops = new List<OpsEvent>(OpsEventCount);
+      for(int offset = 0; offset < OpsEventCount; offset++)
       {
          int idx = (int)((Math.Abs(tick) + offset) % s_opsCatalog.Length);
          (string verb, string status, string proj, string summary) = s_opsCatalog[idx];
-         string evTime = offset == 0 ? now : baseTime.AddSeconds(-(offset * 4)).ToString("O", CultureInfo.InvariantCulture);
+         string evTime = offset == 0
+            ? now
+            : baseTime.AddSeconds(-(offset * OpsEventSpacingSeconds)).ToString("O", CultureInfo.InvariantCulture);
          ops.Add(new OpsEvent
          {
             Id = string.Format(CultureInfo.InvariantCulture, "demo-{0}-{1}", tick, offset),
@@ -220,18 +453,33 @@ public static class DemoSnapshotGenerator
       return ops;
    }
 
+   /// <summary>
+   /// Generates a 60-sample composite sinusoidal sparkline history ending at the specified tick.
+   /// </summary>
+   /// <param name="tick">Current simulation tick.</param>
+   /// <param name="baseVal">Baseline percentage around which the sparkline oscillates.</param>
+   /// <param name="amp">Primary oscillation amplitude.</param>
+   /// <param name="offset">Phase offset in radians.</param>
+   /// <returns>An array of 60 clamped utilization samples.</returns>
    private static float[] BuildWave(long tick, float baseVal, float amp, float offset)
    {
-      float[] arr = new float[60];
-      for(int i = 0; i < 60; i++)
+      float[] arr = new float[SparklineSampleCount];
+      for(int i = 0; i < SparklineSampleCount; i++)
       {
-         float x = ((tick - (60 - i)) * 0.22f) + offset;
-         float v = baseVal + (MathF.Sin(x) * amp) + (MathF.Cos(x * 0.43f) * (amp * 0.45f));
-         arr[i] = Round1(Math.Clamp(v, 4f, 99f));
+         float x = ((tick - (SparklineSampleCount - i)) * SparklinePhaseStep) + offset;
+         float v = baseVal
+            + (MathF.Sin(x) * amp)
+            + (MathF.Cos(x * SparklineHarmonicFrequency) * (amp * SparklineHarmonicAmplitudeRatio));
+         arr[i] = Round1(Math.Clamp(v, SparklineMinPercent, SparklineMaxPercent));
       }
 
       return arr;
    }
 
-   private static float Round1(float v) => MathF.Round(v * 10f) / 10f;
+   /// <summary>
+   /// Rounds a floating-point metric value to a single decimal place.
+   /// </summary>
+   /// <param name="v">Value to round.</param>
+   /// <returns>The value rounded to tenths.</returns>
+   private static float Round1(float v) => MathF.Round(v * SingleDecimalScale) / SingleDecimalScale;
 }

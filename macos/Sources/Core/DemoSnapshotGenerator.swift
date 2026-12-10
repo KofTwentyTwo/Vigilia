@@ -2,12 +2,108 @@ import Foundation
 
 /// Generates deterministic, smoothly animated synthetic fleet telemetry matching the Vigilia daemon & Windows fixtures.
 public enum DemoSnapshotGenerator {
+   /// Waveform, hardware specification, and cadence constants for deterministic synthetic telemetry generation.
    private enum Constants {
       static let sparklineSamples = 24
+      static let sparklineStepRadians: Double = 0.35
+      static let sparklineAmplitude: Double = 6.5
       static let maxPercent: Double = 100.0
       static let minPercent: Double = 0.0
       static let nightIdleSeconds = 1_840
       static let activeIdleSeconds = 12
+
+      // Workstation synthetic telemetry parameters
+      static let wsCpuBase: Double = 46.0
+      static let wsCpuFreq: Double = 0.42
+      static let wsCpuAmp: Double = 8.0
+      static let wsCpuSpikeBoost: Double = 16.0
+      static let wsGpuBase: Double = 58.0
+      static let wsGpuFreq: Double = 0.35
+      static let wsGpuAmp: Double = 9.0
+      static let wsGpuSpikeBoost: Double = 14.0
+      static let wsRamBase: Double = 54.0
+      static let wsRamFreq: Double = 0.15
+      static let wsRamAmp: Double = 2.5
+      static let wsRamUsedGb: Double = 39.3
+      static let wsRamTotalGb: Double = 64.0
+      static let wsCpuCores = 16
+      static let wsGpuVramGb: Double = 16.0
+      static let wsNormalAgents = 3
+      static let wsSpikeAgents = 5
+      static let wsSparklineFreq: Double = 0.5
+
+      // Dark Horse synthetic telemetry parameters
+      static let dhCpuBase: Double = 74.0
+      static let dhCpuFreq: Double = 0.68
+      static let dhCpuAmp: Double = 7.0
+      static let dhCpuSpikeBoost: Double = 18.0
+      static let dhGpuBase: Double = 89.0
+      static let dhGpuFreq: Double = 0.55
+      static let dhGpuAmp: Double = 4.5
+      static let dhGpuSpikeBoost: Double = 8.0
+      static let dhRamBase: Double = 78.0
+      static let dhRamFreq: Double = 0.22
+      static let dhRamAmp: Double = 3.0
+      static let dhRamUsedGb: Double = 87.3
+      static let dhRamTotalGb: Double = 128.0
+      static let dhCpuCores = 32
+      static let dhGpuVramGb: Double = 96.0
+      static let dhNormalAgents = 2
+      static let dhSpikeAgents = 4
+      static let dhNormalLatencyMs = 4
+      static let dhSpikeLatencyMs = 14
+      static let dhSparklineFreq: Double = 0.7
+      static let dhSparklinePhaseOffset: Double = 1.0
+
+      // Grogu synthetic telemetry parameters
+      static let grCpuBase: Double = 31.0
+      static let grCpuFreq: Double = 0.31
+      static let grCpuPhaseOffset: Double = 1.2
+      static let grCpuAmp: Double = 6.0
+      static let grGpuBase: Double = 44.0
+      static let grGpuFreq: Double = 0.28
+      static let grGpuPhaseOffset: Double = 0.7
+      static let grGpuAmp: Double = 7.0
+      static let grRamBase: Double = 41.0
+      static let grRamFreq: Double = 0.14
+      static let grRamAmp: Double = 2.0
+      static let grRamUsedGb: Double = 16.3
+      static let grRamTotalGb: Double = 32.0
+      static let grCpuCores = 12
+      static let grGpuVramGb: Double = 24.0
+      static let grActiveAgents = 1
+      static let grLatencyMs = 6
+      static let grSparklineFreq: Double = 0.4
+      static let grSparklinePhaseOffset: Double = 2.2
+
+      // Lore synthetic telemetry parameters
+      static let lrCpuBase: Double = 48.0
+      static let lrCpuFreq: Double = 0.37
+      static let lrCpuPhaseOffset: Double = 2.1
+      static let lrCpuAmp: Double = 8.0
+      static let lrCpuSpikeBoost: Double = 9.0
+      static let lrGpuBase: Double = 82.0
+      static let lrGpuFreq: Double = 0.44
+      static let lrGpuPhaseOffset: Double = 1.1
+      static let lrGpuAmp: Double = 5.0
+      static let lrGpuSpikeBoost: Double = 6.0
+      static let lrRamBase: Double = 63.0
+      static let lrRamFreq: Double = 0.18
+      static let lrRamAmp: Double = 2.5
+      static let lrRamUsedGb: Double = 92.8
+      static let lrRamTotalGb: Double = 128.0
+      static let lrCpuCores = 24
+      static let lrGpuVramGb: Double = 24.0
+      static let lrActiveAgents = 2
+      static let lrLatencyMs = 9
+      static let lrSparklineFreq: Double = 0.6
+      static let lrSparklinePhaseOffset: Double = 3.4
+
+      // Demo mission thread subagent counts
+      static let metalThreadSubagents = 3
+      static let d3d11ThreadSubagents = 2
+      static let daemonThreadSubagents = 2
+      static let hudThreadSubagents = 1
    }
 
    /// Produces an animated `VigiliaSnapshot` at `elapsedSeconds` with optional spike, Night Watch, and redaction flags.
@@ -17,21 +113,63 @@ public enum DemoSnapshotGenerator {
       nightWatch: Bool = false,
       redacted: Bool = false
    ) -> VigiliaSnapshot {
-      let wsCpu = clampPercent(46.0 + sin(elapsedSeconds * 0.42) * 8.0 + (spike ? 16.0 : 0.0))
-      let wsGpu = clampPercent(58.0 + cos(elapsedSeconds * 0.35) * 9.0 + (spike ? 14.0 : 0.0))
-      let wsRam = clampPercent(54.0 + sin(elapsedSeconds * 0.15) * 2.5)
+      let wsCpu = clampPercent(
+         Constants.wsCpuBase
+            + sin(elapsedSeconds * Constants.wsCpuFreq) * Constants.wsCpuAmp
+            + (spike ? Constants.wsCpuSpikeBoost : 0.0)
+      )
+      let wsGpu = clampPercent(
+         Constants.wsGpuBase
+            + cos(elapsedSeconds * Constants.wsGpuFreq) * Constants.wsGpuAmp
+            + (spike ? Constants.wsGpuSpikeBoost : 0.0)
+      )
+      let wsRam = clampPercent(
+         Constants.wsRamBase
+            + sin(elapsedSeconds * Constants.wsRamFreq) * Constants.wsRamAmp
+      )
 
-      let dhCpu = clampPercent(74.0 + sin(elapsedSeconds * 0.68) * 7.0 + (spike ? 18.0 : 0.0))
-      let dhGpu = clampPercent(89.0 + cos(elapsedSeconds * 0.55) * 4.5 + (spike ? 8.0 : 0.0))
-      let dhRam = clampPercent(78.0 + sin(elapsedSeconds * 0.22) * 3.0)
+      let dhCpu = clampPercent(
+         Constants.dhCpuBase
+            + sin(elapsedSeconds * Constants.dhCpuFreq) * Constants.dhCpuAmp
+            + (spike ? Constants.dhCpuSpikeBoost : 0.0)
+      )
+      let dhGpu = clampPercent(
+         Constants.dhGpuBase
+            + cos(elapsedSeconds * Constants.dhGpuFreq) * Constants.dhGpuAmp
+            + (spike ? Constants.dhGpuSpikeBoost : 0.0)
+      )
+      let dhRam = clampPercent(
+         Constants.dhRamBase
+            + sin(elapsedSeconds * Constants.dhRamFreq) * Constants.dhRamAmp
+      )
 
-      let grCpu = clampPercent(31.0 + sin(elapsedSeconds * 0.31 + 1.2) * 6.0)
-      let grGpu = clampPercent(44.0 + cos(elapsedSeconds * 0.28 + 0.7) * 7.0)
-      let grRam = clampPercent(41.0 + sin(elapsedSeconds * 0.14) * 2.0)
+      let grCpu = clampPercent(
+         Constants.grCpuBase
+            + sin(elapsedSeconds * Constants.grCpuFreq + Constants.grCpuPhaseOffset) * Constants.grCpuAmp
+      )
+      let grGpu = clampPercent(
+         Constants.grGpuBase
+            + cos(elapsedSeconds * Constants.grGpuFreq + Constants.grGpuPhaseOffset) * Constants.grGpuAmp
+      )
+      let grRam = clampPercent(
+         Constants.grRamBase
+            + sin(elapsedSeconds * Constants.grRamFreq) * Constants.grRamAmp
+      )
 
-      let lrCpu = clampPercent(48.0 + sin(elapsedSeconds * 0.37 + 2.1) * 8.0 + (spike ? 9.0 : 0.0))
-      let lrGpu = clampPercent(82.0 + cos(elapsedSeconds * 0.44 + 1.1) * 5.0 + (spike ? 6.0 : 0.0))
-      let lrRam = clampPercent(63.0 + sin(elapsedSeconds * 0.18) * 2.5)
+      let lrCpu = clampPercent(
+         Constants.lrCpuBase
+            + sin(elapsedSeconds * Constants.lrCpuFreq + Constants.lrCpuPhaseOffset) * Constants.lrCpuAmp
+            + (spike ? Constants.lrCpuSpikeBoost : 0.0)
+      )
+      let lrGpu = clampPercent(
+         Constants.lrGpuBase
+            + cos(elapsedSeconds * Constants.lrGpuFreq + Constants.lrGpuPhaseOffset) * Constants.lrGpuAmp
+            + (spike ? Constants.lrGpuSpikeBoost : 0.0)
+      )
+      let lrRam = clampPercent(
+         Constants.lrRamBase
+            + sin(elapsedSeconds * Constants.lrRamFreq) * Constants.lrRamAmp
+      )
 
       let timestamp = ISO8601DateFormatter().string(from: Date())
 
@@ -45,14 +183,14 @@ public enum DemoSnapshotGenerator {
          status: .online,
          cpuPercent: wsCpu,
          ramPercent: wsRam,
-         ramUsedGb: 39.3,
-         ramTotalGb: 64.0,
-         cpuCores: 16,
+         ramUsedGb: Constants.wsRamUsedGb,
+         ramTotalGb: Constants.wsRamTotalGb,
+         cpuCores: Constants.wsCpuCores,
          gpuPercent: wsGpu,
-         gpuVramGb: 16.0,
-         activeAgents: spike ? 5 : 3,
+         gpuVramGb: Constants.wsGpuVramGb,
+         activeAgents: spike ? Constants.wsSpikeAgents : Constants.wsNormalAgents,
          latencyMs: 0,
-         sparkline: makeSparkline(base: wsCpu, phase: elapsedSeconds * 0.5),
+         sparkline: makeSparkline(base: wsCpu, phase: elapsedSeconds * Constants.wsSparklineFreq),
          warning: nil,
          headline: "Orchestrating dual-native Metal & Direct3D pipeline",
          activeProject: "KofTwentyTwo/Vigilia",
@@ -69,14 +207,17 @@ public enum DemoSnapshotGenerator {
          status: .online,
          cpuPercent: dhCpu,
          ramPercent: dhRam,
-         ramUsedGb: 87.3,
-         ramTotalGb: 128.0,
-         cpuCores: 32,
+         ramUsedGb: Constants.dhRamUsedGb,
+         ramTotalGb: Constants.dhRamTotalGb,
+         cpuCores: Constants.dhCpuCores,
          gpuPercent: dhGpu,
-         gpuVramGb: 96.0,
-         activeAgents: spike ? 4 : 2,
-         latencyMs: spike ? 14 : 4,
-         sparkline: makeSparkline(base: dhGpu, phase: elapsedSeconds * 0.7 + 1.0),
+         gpuVramGb: Constants.dhGpuVramGb,
+         activeAgents: spike ? Constants.dhSpikeAgents : Constants.dhNormalAgents,
+         latencyMs: spike ? Constants.dhSpikeLatencyMs : Constants.dhNormalLatencyMs,
+         sparkline: makeSparkline(
+            base: dhGpu,
+            phase: elapsedSeconds * Constants.dhSparklineFreq + Constants.dhSparklinePhaseOffset
+         ),
          warning: "BOTTLENECK",
          headline: "Compiling shader verification suite under load",
          activeProject: "KofTwentyTwo/Vigilia",
@@ -93,14 +234,17 @@ public enum DemoSnapshotGenerator {
          status: .online,
          cpuPercent: grCpu,
          ramPercent: grRam,
-         ramUsedGb: 16.3,
-         ramTotalGb: 32.0,
-         cpuCores: 12,
+         ramUsedGb: Constants.grRamUsedGb,
+         ramTotalGb: Constants.grRamTotalGb,
+         cpuCores: Constants.grCpuCores,
          gpuPercent: grGpu,
-         gpuVramGb: 24.0,
-         activeAgents: 1,
-         latencyMs: 6,
-         sparkline: makeSparkline(base: grCpu, phase: elapsedSeconds * 0.4 + 2.2),
+         gpuVramGb: Constants.grGpuVramGb,
+         activeAgents: Constants.grActiveAgents,
+         latencyMs: Constants.grLatencyMs,
+         sparkline: makeSparkline(
+            base: grCpu,
+            phase: elapsedSeconds * Constants.grSparklineFreq + Constants.grSparklinePhaseOffset
+         ),
          warning: nil,
          headline: "Streaming Metal 3 frame capture metrics",
          activeProject: "KofTwentyTwo/Vigilia",
@@ -117,14 +261,17 @@ public enum DemoSnapshotGenerator {
          status: .online,
          cpuPercent: lrCpu,
          ramPercent: lrRam,
-         ramUsedGb: 92.8,
-         ramTotalGb: 128.0,
-         cpuCores: 24,
+         ramUsedGb: Constants.lrRamUsedGb,
+         ramTotalGb: Constants.lrRamTotalGb,
+         cpuCores: Constants.lrCpuCores,
          gpuPercent: lrGpu,
-         gpuVramGb: 24.0,
-         activeAgents: 2,
-         latencyMs: 9,
-         sparkline: makeSparkline(base: lrGpu, phase: elapsedSeconds * 0.6 + 3.4),
+         gpuVramGb: Constants.lrGpuVramGb,
+         activeAgents: Constants.lrActiveAgents,
+         latencyMs: Constants.lrLatencyMs,
+         sparkline: makeSparkline(
+            base: lrGpu,
+            phase: elapsedSeconds * Constants.lrSparklineFreq + Constants.lrSparklinePhaseOffset
+         ),
          warning: nil,
          headline: "Routing Tailscale telemetry gateway streams",
          activeProject: "KofTwentyTwo/Vigilia",
@@ -161,7 +308,7 @@ public enum DemoSnapshotGenerator {
             : "BUILDING DUAL-NATIVE METAL & DIRECT3D 3D MAINFRAME WORLD",
          headlineSource: nightWatch ? .standby : .template,
          idleSeconds: nightWatch ? Constants.nightIdleSeconds : Constants.activeIdleSeconds,
-          activeThreads: nightWatch ? [] : [
+         activeThreads: nightWatch ? [] : [
             ThreadSummary(
                threadId: "thr-vigilia-metal",
                title: "Native macOS Metal 3 Grand Metropolis Screen Saver",
@@ -170,7 +317,7 @@ public enum DemoSnapshotGenerator {
                status: "running",
                provider: "anthropic",
                model: "claude-opus-4",
-               activeSubagents: 3,
+               activeSubagents: Constants.metalThreadSubagents,
                updatedAt: timestamp
             ),
             ThreadSummary(
@@ -181,7 +328,7 @@ public enum DemoSnapshotGenerator {
                status: "running",
                provider: "openai",
                model: "gpt-5-codex",
-               activeSubagents: 2,
+               activeSubagents: Constants.d3d11ThreadSubagents,
                updatedAt: timestamp
             ),
             ThreadSummary(
@@ -192,7 +339,7 @@ public enum DemoSnapshotGenerator {
                status: "running",
                provider: "google",
                model: "gemini-2.5-pro",
-               activeSubagents: 2,
+               activeSubagents: Constants.daemonThreadSubagents,
                updatedAt: timestamp
             ),
             ThreadSummary(
@@ -203,7 +350,7 @@ public enum DemoSnapshotGenerator {
                status: "running",
                provider: "anthropic",
                model: "claude-sonnet-4",
-               activeSubagents: 1,
+               activeSubagents: Constants.hudThreadSubagents,
                updatedAt: timestamp
             )
          ],
@@ -239,7 +386,7 @@ public enum DemoSnapshotGenerator {
       ]
 
       let snapshot = VigiliaSnapshot(
-         schemaVersion: 1,
+         schemaVersion: VigiliaSnapshot.currentSchemaVersion,
          generatedAt: timestamp,
          mode: nightWatch ? .nightWatch : .activeOps,
          redacted: false,
@@ -253,14 +400,16 @@ public enum DemoSnapshotGenerator {
       return redacted ? snapshot.redactedCopy() : snapshot
    }
 
+   /// Clamps a raw utilization percentage into the canonical `[0, 100]` range.
    private static func clampPercent(_ value: Double) -> Double {
       min(Constants.maxPercent, max(Constants.minPercent, value))
    }
 
+   /// Synthesizes a deterministic sinusoidal sparkline series centered around `base` at the given `phase` offset.
    private static func makeSparkline(base: Double, phase: Double) -> [Double] {
       (0..<Constants.sparklineSamples).map { idx in
-         let step = Double(idx) * 0.35
-         return clampPercent(base + sin(phase + step) * 6.5)
+         let step = Double(idx) * Constants.sparklineStepRadians
+         return clampPercent(base + sin(phase + step) * Constants.sparklineAmplitude)
       }
    }
 }

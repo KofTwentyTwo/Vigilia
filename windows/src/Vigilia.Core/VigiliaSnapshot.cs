@@ -4,42 +4,85 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Represents a point-in-time fleet telemetry snapshot streamed from the Vigilia daemon.
+/// </summary>
 public sealed record VigiliaSnapshot
 {
+   /// <summary>
+   /// Current telemetry snapshot schema version.
+   /// </summary>
+   public const int CurrentSchemaVersion = 1;
+
    private static readonly JsonSerializerOptions s_jsonOptions = new()
    {
       PropertyNameCaseInsensitive = true,
    };
 
+   /// <summary>
+   /// Gets the snapshot schema version number.
+   /// </summary>
    [JsonPropertyName("schemaVersion")]
-   public int SchemaVersion { get; init; } = 1;
+   public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
+   /// <summary>
+   /// Gets the ISO-8601 UTC timestamp when this snapshot was generated.
+   /// </summary>
    [JsonPropertyName("generatedAt")]
    public string GeneratedAt { get; init; } = string.Empty;
 
+   /// <summary>
+   /// Gets the operational mode (<c>active_ops</c> or <c>night_watch</c>).
+   /// </summary>
    [JsonPropertyName("mode")]
    public string Mode { get; init; } = "night_watch";
 
+   /// <summary>
+   /// Gets a value indicating whether sensitive identifiers in this snapshot have been redacted.
+   /// </summary>
    [JsonPropertyName("redacted")]
    public bool Redacted { get; init; }
 
+   /// <summary>
+   /// Gets a value indicating whether this snapshot was synthesized in demo mode.
+   /// </summary>
    [JsonPropertyName("demo")]
    public bool Demo { get; init; }
 
+   /// <summary>
+   /// Gets the telemetry payload for the local host machine.
+   /// </summary>
    [JsonPropertyName("localNode")]
    public NodeTelemetry LocalNode { get; init; } = new();
 
+   /// <summary>
+   /// Gets the telemetry payloads for remote Tailscale or linked peer hosts.
+   /// </summary>
    [JsonPropertyName("peers")]
    public IReadOnlyList<NodeTelemetry> Peers { get; init; } = [];
 
+   /// <summary>
+   /// Gets the current mission spotlight summary and active workstreams.
+   /// </summary>
    [JsonPropertyName("mission")]
    public MissionSpotlight Mission { get; init; } = new();
 
+   /// <summary>
+   /// Gets the chronological list of recent operations stream events.
+   /// </summary>
    [JsonPropertyName("opsStream")]
    public IReadOnlyList<OpsEvent> OpsStream { get; init; } = [];
 
+   /// <summary>
+   /// Gets a value indicating whether the snapshot is currently in low-luminance night watch mode.
+   /// </summary>
    public bool IsNightWatch => string.Equals(Mode, "night_watch", StringComparison.OrdinalIgnoreCase);
 
+   /// <summary>
+   /// Attempts to deserialize a JSON payload into a <see cref="VigiliaSnapshot"/>.
+   /// </summary>
+   /// <param name="json">Raw JSON text representing a snapshot.</param>
+   /// <returns>The parsed snapshot, or <see langword="null"/> if the input is blank or malformed.</returns>
    public static VigiliaSnapshot? TryParseJson(string json)
    {
       if(string.IsNullOrWhiteSpace(json))
@@ -57,6 +100,10 @@ public sealed record VigiliaSnapshot
       }
    }
 
+   /// <summary>
+   /// Returns a copy of this snapshot with workspace names, branches, and event summaries replaced by redacted placeholders.
+   /// </summary>
+   /// <returns>A redacted <see cref="VigiliaSnapshot"/> instance.</returns>
    public VigiliaSnapshot WithRedaction()
    {
       if(Redacted)
@@ -93,6 +140,11 @@ public sealed record VigiliaSnapshot
       };
    }
 
+   /// <summary>
+   /// Redacts project and headline fields for each peer telemetry record.
+   /// </summary>
+   /// <param name="peers">Original peer telemetry list.</param>
+   /// <returns>A new list containing redacted peer records.</returns>
    private static List<NodeTelemetry> RedactPeers(IReadOnlyList<NodeTelemetry> peers)
    {
       var list = new List<NodeTelemetry>(peers.Count);
@@ -108,6 +160,11 @@ public sealed record VigiliaSnapshot
       return list;
    }
 
+   /// <summary>
+   /// Redacts titles, projects, and branches for all active agent threads.
+   /// </summary>
+   /// <param name="threads">Original active thread summaries.</param>
+   /// <returns>A new list containing redacted thread summaries.</returns>
    private static List<ThreadSummary> RedactThreads(IReadOnlyList<ThreadSummary> threads)
    {
       var list = new List<ThreadSummary>(threads.Count);
@@ -124,6 +181,11 @@ public sealed record VigiliaSnapshot
       return list;
    }
 
+   /// <summary>
+   /// Redacts titles and projects for recently completed tasks.
+   /// </summary>
+   /// <param name="completed">Original completed task list.</param>
+   /// <returns>A new list containing redacted completed tasks.</returns>
    private static List<CompletedTask> RedactCompleted(IReadOnlyList<CompletedTask> completed)
    {
       var list = new List<CompletedTask>(completed.Count);
@@ -139,6 +201,11 @@ public sealed record VigiliaSnapshot
       return list;
    }
 
+   /// <summary>
+   /// Redacts project names and summary text for operations stream events.
+   /// </summary>
+   /// <param name="ops">Original operations events.</param>
+   /// <returns>A new list containing redacted operations events.</returns>
    private static List<OpsEvent> RedactOps(IReadOnlyList<OpsEvent> ops)
    {
       var list = new List<OpsEvent>(ops.Count);
@@ -154,6 +221,11 @@ public sealed record VigiliaSnapshot
       return list;
    }
 
+   /// <summary>
+   /// Formats a generic redacted status headline based on a host's active agent count.
+   /// </summary>
+   /// <param name="activeAgents">Number of active agents running on the host.</param>
+   /// <returns>A sanitized node headline string.</returns>
    private static string FormatRedactedNodeHeadline(int activeAgents)
    {
       return activeAgents > 0

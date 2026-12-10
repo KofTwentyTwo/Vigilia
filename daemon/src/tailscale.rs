@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs, UdpSocket};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 use serde_json::Value;
@@ -9,6 +11,25 @@ use serde_json::Value;
 use crate::config::{DEFAULT_PORT, ManualPeerConfig};
 use crate::protocol::{HostOs, NodeSource};
 use crate::t3_reader::T3PeerLink;
+
+/// Win32 process creation flag (`CREATE_NO_WINDOW`) preventing console window flashes on Windows.
+#[cfg(target_os = "windows")]
+const WINDOWS_CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Tailscale `MagicDNS` resolver IPv4 address used for unprivileged UDP route probing.
+const TAILSCALE_MAGIC_DNS_ADDR: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 100);
+
+/// Standard DNS UDP port used when probing the OS route to [`TAILSCALE_MAGIC_DNS_ADDR`].
+const DNS_PORT: u16 = 53;
+
+/// First IPv4 octet of the Tailscale CGNAT address space (`100.64.0.0/10`).
+const TAILSCALE_CGNAT_FIRST_OCTET: u8 = 100;
+
+/// Bitmask selecting the top two bits of the second IPv4 octet for `/10` CGNAT matching.
+const TAILSCALE_CGNAT_SECOND_OCTET_MASK: u8 = 0b1100_0000;
+
+/// Expected masked value of the second IPv4 octet inside `100.64.0.0/10` (`64..=127`).
+const TAILSCALE_CGNAT_SECOND_OCTET_PREFIX: u8 = 64;
 
 /// Parsed Tailscale peer directory entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +76,16 @@ pub struct ResolvedPeerTarget {
    pub t3_last_reached_at: Option<String>,
 }
 
-/// Normalizes a display label or hostname into a comparable slug
+/// Configures `cmd` with [`WINDOWS_CREATE_NO_WINDOW`] on Windows so background
+/// Tailscale CLI probes never flash a console window on the desktop.
+fn suppress_console_window(cmd: &mut Command) {
+   #[cfg(target_os = "windows")]
+   cmd.creation_flags(WINDOWS_CREATE_NO_WINDOW);
+   #[cfg(not(target_os = "windows"))]
+   let _ = cmd;
+}
+
+/// Normalizes a display label or hostname `raw` into a lowercase hyphenated slug
 /// (e.g. `"Dark Horse"` → `"dark-horse"`, `"Dark_Horse.tail.ts.net"` → `"dark-horse"`).
 #[must_use]
 pub fn normalize_label(raw: &str) -> String {
@@ -74,13 +104,17 @@ pub fn normalize_label(raw: &str) -> String {
    out.trim_end_matches('-').to_owned()
 }
 
-/// Queries the local `tailscale status --json` CLI safely, falling back to
-/// unprivileged UDP route probing against `100.100.100.100:53` (`Tailscale` `MagicDNS`)
-/// when `tailscaled` is running under another user account.
+/// Queries the local `tailscale status --json` CLI safely, falling back to unprivileged
+/// UDP route probing against [`TAILSCALE_MAGIC_DNS_ADDR`] when `tailscaled` runs under another user.
+///
+/// Returns a populated [`TailscaleStatus`] or default empty status if Tailscale is unavailable.
 #[must_use]
 pub fn query_tailscale_status() -> TailscaleStatus {
-   let mut status = Command::new("tailscale")
-      .args(["status", "--json"])
+   let mut cmd = Command::new("tailscale");
+   cmd.args(["status", "--json"]);
+   suppress_console_window(&mut cmd);
+
+   let mut status = cmd
       .output()
       .ok()
       .filter(|output| output.status.success())
@@ -93,12 +127,14 @@ pub fn query_tailscale_status() -> TailscaleStatus {
    status
 }
 
-/// Discovers the local `100.64.0.0/10` Tailscale IPv4 address without elevated
-/// privileges by asking the OS routing table which source IP reaches `100.100.100.100`.
+/// Discovers the local `100.64.0.0/10` Tailscale IPv4 address without elevated privileges
+/// by opening an unconnected-bound UDP socket routed toward [`TAILSCALE_MAGIC_DNS_ADDR`].
+///
+/// Returns the local IPv4 string if inside the Tailscale CGNAT range, or `None` otherwise.
 #[must_use]
 pub fn probe_local_tailscale_ipv4() -> Option<String> {
    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-   socket.connect((Ipv4Addr::new(100, 100, 100, 100), 53)).ok()?;
+   socket.connect((TAILSCALE_MAGIC_DNS_ADDR, DNS_PORT)).ok()?;
    if let IpAddr::V4(ip) = socket.local_addr().ok()?.ip()
       && is_tailscale_cgnat(ip)
    {
@@ -107,13 +143,15 @@ pub fn probe_local_tailscale_ipv4() -> Option<String> {
    None
 }
 
-/// Returns true if `ip` is inside the Tailscale CGNAT range (`100.64.0.0/10`).
+/// Returns `true` if IPv4 address `ip` belongs to the Tailscale CGNAT range (`100.64.0.0/10`).
 #[must_use]
 pub const fn is_tailscale_cgnat(ip: Ipv4Addr) -> bool {
    let octets = ip.octets();
-   octets[0] == 100 && (octets[1] & 0b1100_0000) == 64
+   octets[0] == TAILSCALE_CGNAT_FIRST_OCTET && (octets[1] & TAILSCALE_CGNAT_SECOND_OCTET_MASK) == TAILSCALE_CGNAT_SECOND_OCTET_PREFIX
 }
 
+/// Resolves a normalized peer `slug` and `port` via system/`MagicDNS` lookup,
+/// returning the first IPv4 address within the Tailscale CGNAT range or `None`.
 fn resolve_via_magic_dns(slug: &str, port: u16) -> Option<String> {
    let addrs = (slug, port).to_socket_addrs().ok()?;
    for addr in addrs {
@@ -126,7 +164,9 @@ fn resolve_via_magic_dns(slug: &str, port: u16) -> Option<String> {
    None
 }
 
-/// Parses `tailscale status --json` output into a `TailscaleStatus`.
+/// Parses raw `tailscale status --json` output `json_str` into a [`TailscaleStatus`].
+///
+/// Returns `None` if `json_str` is not valid JSON.
 #[must_use]
 pub fn parse_tailscale_status_json(json_str: &str) -> Option<TailscaleStatus> {
    let root: Value = serde_json::from_str(json_str).ok()?;
@@ -164,8 +204,10 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Option<TailscaleStatus> {
    Some(status)
 }
 
-/// Merges auto-discovered T3 Code peer links with optional manual `vigilia.toml` entries,
-/// resolving Tailscale IPs by normalized label slug and deduplicating cleanly.
+/// Merges auto-discovered T3 Code `t3_links` with optional `manual_peers` from `vigilia.toml`,
+/// resolving Tailscale IPs against `ts` (or `MagicDNS`) by normalized label slug and deduplicating.
+///
+/// Returns the ordered list of [`ResolvedPeerTarget`] descriptors ready for HTTP polling.
 #[must_use]
 pub fn resolve_fleet_peers(t3_links: &[T3PeerLink], manual_peers: &[ManualPeerConfig], ts: &TailscaleStatus) -> Vec<ResolvedPeerTarget> {
    let mut manual_by_slug: HashMap<String, &ManualPeerConfig> = HashMap::new();
@@ -241,6 +283,8 @@ pub fn resolve_fleet_peers(t3_links: &[T3PeerLink], manual_peers: &[ManualPeerCo
    resolved
 }
 
+/// Extracts the first valid IPv4 string from a JSON `TailscaleIPs` array `ips_val`,
+/// returning `None` if no IPv4 address is present.
 fn extract_ipv4(ips_val: Option<&Value>) -> Option<String> {
    let arr = ips_val?.as_array()?;
    for item in arr {
@@ -253,6 +297,7 @@ fn extract_ipv4(ips_val: Option<&Value>) -> Option<String> {
    None
 }
 
+/// Parses a Tailscale `OS` field string `raw` into a normalized [`HostOs`] enum variant.
 fn parse_os(raw: &str) -> HostOs {
    match raw.to_ascii_lowercase().as_str() {
       "windows" => HostOs::Windows,
@@ -262,10 +307,15 @@ fn parse_os(raw: &str) -> HostOs {
    }
 }
 
+/// Unit tests for label normalization, Tailscale JSON parsing, and peer resolution.
 #[cfg(test)]
 mod tests {
    use super::*;
 
+   /// Expected total number of resolved peer targets (2 T3-linked + 1 manual).
+   const EXPECTED_RESOLVED_PEER_COUNT: usize = 3;
+
+   /// Verifies label normalization, `tailscale status --json` parsing, and T3/manual peer merging.
    #[test]
    fn normalizes_labels_and_resolves_t3_plus_manual_peers() {
       assert_eq!(normalize_label("Dark Horse"), "dark-horse");
@@ -305,7 +355,7 @@ mod tests {
       }];
 
       let peers = resolve_fleet_peers(&t3_links, &manual, &ts);
-      assert_eq!(peers.len(), 3);
+      assert_eq!(peers.len(), EXPECTED_RESOLVED_PEER_COUNT);
       assert_eq!(peers[0].host.as_deref(), Some("100.83.9.85"));
       assert_eq!(peers[0].os_hint, HostOs::Macos);
       assert_eq!(peers[1].host, None);

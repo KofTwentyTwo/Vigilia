@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Represents a recently completed agent task shown in the mission spotlight.
+/// </summary>
 public sealed record CompletedTask
 {
    [JsonPropertyName("title")]

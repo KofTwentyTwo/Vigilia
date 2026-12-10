@@ -10,6 +10,11 @@ import VigiliaCore
 /// `legacyScreenSaver` reuse one SSE connection instead of opening N duplicate streams.
 @MainActor
 private final class SharedTelemetryHub {
+   /// Polling interval constants for synchronizing updates from the shared telemetry actor.
+   private enum Constants {
+      static let pollIntervalNanoseconds: UInt64 = 500_000_000
+   }
+
    static let shared = SharedTelemetryHub()
 
    private let client = TelemetryClient()
@@ -21,6 +26,7 @@ private final class SharedTelemetryHub {
       lastSuccessDate: nil
    )
 
+   /// Increments the active view reference count and starts or updates the shared telemetry stream.
    func retain(settings: VigiliaSettings) {
       activeSubscribers += 1
       let activeSettings = settings
@@ -38,7 +44,7 @@ private final class SharedTelemetryHub {
                await MainActor.run { [weak self] in
                   self?.latestUpdate = update
                }
-               try? await Task.sleep(nanoseconds: 500_000_000)
+               try? await Task.sleep(nanoseconds: Constants.pollIntervalNanoseconds)
             }
          }
       } else {
@@ -48,6 +54,7 @@ private final class SharedTelemetryHub {
       }
    }
 
+   /// Pushes updated user settings to the shared `TelemetryClient` when at least one subscriber is active.
    func updateSettings(_ settings: VigiliaSettings) {
       guard activeSubscribers > 0 else {
          return
@@ -57,6 +64,7 @@ private final class SharedTelemetryHub {
       }
    }
 
+   /// Decrements the active view reference count and stops the background stream when the last view detaches.
    func release() {
       activeSubscribers = max(0, activeSubscribers - 1)
       if activeSubscribers == 0 {
@@ -75,6 +83,16 @@ private final class SharedTelemetryHub {
 @MainActor
 @objc(VigiliaScreenSaverView)
 public final class VigiliaScreenSaverView: ScreenSaverView {
+   /// Metal clear-color, frame-rate safety floor, and minimum viewport geometry constants.
+   private enum Constants {
+      static let clearColorRed: Double = 0.012
+      static let clearColorGreen: Double = 0.024
+      static let clearColorBlue: Double = 0.047
+      static let clearColorAlpha: Double = 1.0
+      static let minEffectiveFps = 15
+      static let minBoundsDimension: CGFloat = 16.0
+   }
+
    private let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "VigiliaScreenSaverView")
    private let settingsStore: VigiliaSettingsStore
 
@@ -109,10 +127,12 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       setupMetalSurface()
    }
 
+   /// Advertises that this screen saver exposes an interactive Configure Sheet in System Settings.
    public override var hasConfigureSheet: Bool {
       true
    }
 
+   /// Lazily constructs and returns the dark-mode Configure Sheet window synchronized with current settings.
    public override var configureSheet: NSWindow? {
       if configureController == nil {
          configureController = ConfigureSheetController(
@@ -126,12 +146,14 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       return configureController?.window
    }
 
+   /// Synchronizes the embedded `MTKView` frame and panoramic display span when view bounds change.
    public override func layout() {
       super.layout()
       metalView?.frame = bounds
       updateDisplaySpan()
    }
 
+   /// Tears down GPU and telemetry subscriptions when removed from a window, or refreshes display mapping when attached.
    public override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
       if window == nil {
@@ -142,6 +164,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       }
    }
 
+   /// Reloads persisted preferences, retains the shared telemetry stream, and observes display topology changes.
    public override func startAnimation() {
       super.startAnimation()
       let saverDefaults = ScreenSaverDefaults(forModuleWithName: VigiliaSettings.moduleIdentifier)
@@ -172,11 +195,13 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       }
    }
 
+   /// Halts animation and releases offscreen Metal render targets and telemetry subscriptions.
    public override func stopAnimation() {
       super.stopAnimation()
       teardownResources()
    }
 
+   /// Drives one cooperative Metal render frame using the latest telemetry update and verified display span.
    public override func animateOneFrame() {
       guard let metalView, let renderer else {
          return
@@ -196,6 +221,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
 
    // MARK: - Private Setup & Lifecycle
 
+   /// Creates and attaches the EDR-capable paused `MTKView` and `MetropolisRenderer` instance.
    private func setupMetalSurface() {
       wantsLayer = true
       guard let device = MTLCreateSystemDefaultDevice() else {
@@ -207,7 +233,12 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       mtkView.autoresizingMask = [.width, .height]
       mtkView.colorPixelFormat = .rgba16Float
       mtkView.framebufferOnly = true
-      mtkView.clearColor = MTLClearColorMake(0.012, 0.024, 0.047, 1.0)
+      mtkView.clearColor = MTLClearColorMake(
+         Constants.clearColorRed,
+         Constants.clearColorGreen,
+         Constants.clearColorBlue,
+         Constants.clearColorAlpha
+      )
       mtkView.preferredFramesPerSecond = settings.targetFps
       // Cooperatively driven by ScreenSaverView.animateOneFrame() -> ZERO leaked CVDisplayLink threads across displays.
       mtkView.enableSetNeedsDisplay = false
@@ -232,6 +263,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       self.renderer = metropolisRenderer
    }
 
+   /// Removes screen notification observers, releases shared telemetry ownership, and frees GPU render targets.
    private func teardownResources() {
       if let observer = screenChangeObserver {
          NotificationCenter.default.removeObserver(observer)
@@ -244,12 +276,14 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       renderer?.releaseRenderTargets()
    }
 
+   /// Computes the cooperative frame interval in seconds, capping multi-monitor walls at Eco FPS to preserve thermal headroom.
    private func resolveFrameInterval() -> TimeInterval {
       let isMultiMonitor = !isPreview && NSScreen.screens.count > 1
       let effectiveFps = isMultiMonitor ? min(settings.targetFps, VigiliaSettings.ecoFps) : settings.targetFps
-      return 1.0 / Double(max(15, effectiveFps))
+      return 1.0 / Double(max(Constants.minEffectiveFps, effectiveFps))
    }
 
+   /// Computes and assigns the single-screen or multi-monitor panoramic `DisplaySpanViewport` for the renderer.
    private func updateDisplaySpan() {
       guard let renderer else {
          return
@@ -262,8 +296,8 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       renderer.cameraMode = .flythrough
       renderer.useSharedClock = !isPreview
 
-      let boundsW = Float(max(16.0, bounds.width))
-      let boundsH = Float(max(16.0, bounds.height))
+      let boundsW = Float(max(Constants.minBoundsDimension, bounds.width))
+      let boundsH = Float(max(Constants.minBoundsDimension, bounds.height))
 
       if isPreview || settings.multiMonitorMode == .mirror || screens.count <= 1 {
          renderer.displaySpan = DisplaySpanViewport.singleScreen(width: boundsW, height: boundsH)
@@ -285,6 +319,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       )
    }
 
+   /// Resolves the physical `NSScreen` hosting this view's window by direct screen reference or largest overlap area.
    private func resolveCurrentScreen(in screens: [NSScreen]) -> NSScreen? {
       if let screen = window?.screen {
          return screen
@@ -305,6 +340,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       return bestScreen
    }
 
+   /// Persists updated settings from the Configure Sheet and reapplies them to the renderer, display span, and telemetry hub.
    private func applyUpdatedSettings(_ updated: VigiliaSettings) {
       settings = updated
       let saverDefaults = ScreenSaverDefaults(forModuleWithName: VigiliaSettings.moduleIdentifier)
@@ -315,6 +351,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       SharedTelemetryHub.shared.updateSettings(updated)
    }
 
+   /// Propagates the active target FPS and settings snapshot to `metalView` and `renderer`.
    private func applySettingsToMetal() {
       metalView?.preferredFramesPerSecond = settings.targetFps
       renderer?.updateSettings(settings)

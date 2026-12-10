@@ -78,6 +78,7 @@ public enum OpsStatus: String, Codable, Sendable, Equatable {
 
 /// Live telemetry payload for a single machine in the Vigilia fleet.
 public struct NodeTelemetry: Codable, Sendable, Equatable {
+   /// Utilization thresholds governing fleet health and bottleneck classification.
    private enum Thresholds {
       static let bottleneckPercent: Double = 85.0
    }
@@ -403,6 +404,10 @@ public struct OpsEvent: Codable, Sendable, Equatable {
 
 /// Root telemetry snapshot conforming to `/protocol/snapshot.v1.schema.json`.
 public struct VigiliaSnapshot: Codable, Sendable, Equatable {
+   /// Current supported telemetry snapshot protocol schema version.
+   public static let currentSchemaVersion = 1
+
+   /// Deterministic placeholder node aliases used when redacting hostnames for public displays.
    private static let redactedAliases: [String] = [
       "NODE-ALPHA",
       "NODE-DELTA",
@@ -430,9 +435,9 @@ public struct VigiliaSnapshot: Codable, Sendable, Equatable {
    /// Rolling operations stream events (newest first or chronological).
    public let opsStream: [OpsEvent]
 
-   /// Creates a `VigiliaSnapshot` payload.
+   /// Creates a `VigiliaSnapshot` payload with the specified schema version, fleet nodes, mission spotlight, and operations stream.
    public init(
-      schemaVersion: Int = 1,
+      schemaVersion: Int = VigiliaSnapshot.currentSchemaVersion,
       generatedAt: String,
       mode: VigiliaMode,
       redacted: Bool,

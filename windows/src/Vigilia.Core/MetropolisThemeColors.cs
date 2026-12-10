@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Holds the linear 3D scene colors and RGBA HUD accents derived from a cyberdeck palette.
+/// </summary>
 [StructLayout(LayoutKind.Auto)]
 public readonly record struct MetropolisThemeColors(
    Vector3 SkyZenith,

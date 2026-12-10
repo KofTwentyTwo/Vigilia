@@ -2,14 +2,74 @@ using System.Numerics;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Computes camera spline trajectories, off-center multi-monitor projection matrices, and screen-space projections for the Metropolis scene.
+/// </summary>
 public static class MetropolisCamera
 {
+   /// <summary>
+   /// Duration in seconds of one full flythrough or grand-aerial camera orbit.
+   /// </summary>
    public const float LoopSeconds = 64.0f;
+
+   /// <summary>
+   /// Duration in seconds of one full canyon-dive spline loop.
+   /// </summary>
    public const float CanyonLoopSeconds = 40.0f;
+
+   /// <summary>
+   /// Time offset in seconds separating secondary monitor aerial orbits from the primary camera.
+   /// </summary>
    public const float SecondaryOrbitPhaseOffsetSeconds = 16.0f;
+
+   /// <summary>
+   /// Default near clipping plane distance in world units.
+   /// </summary>
    public const float DefaultNearPlane = 2.5f;
+
+   /// <summary>
+   /// Default far clipping plane distance in world units.
+   /// </summary>
    public const float DefaultFarPlane = 960.0f;
+
+   /// <summary>
+   /// Maximum horizontal field of view in degrees allowed across a spanned multi-monitor frustum.
+   /// </summary>
    public const float MaxSpanHorizontalFovDegrees = 104.0f;
+
+   private const float OpenSplineMaxU = 0.999999f;
+   private const float CatmullRomHalfFactor = 0.5f;
+   private const float CatmullRomP1LinearCoeff = 2f;
+   private const float CatmullRomP0QuadCoeff = 2f;
+   private const float CatmullRomP1QuadCoeff = 5f;
+   private const float CatmullRomP2QuadCoeff = 4f;
+   private const float CatmullRomP1CubicCoeff = 3f;
+   private const float CatmullRomP2CubicCoeff = 3f;
+   private const int NextControlPointOffset = 2;
+
+   private const float SecondaryAerialOrbitRadius = 168f;
+   private const float SecondaryAerialBaseHeight = 76f;
+   private const float PrimaryAerialOrbitRadius = 158f;
+   private const float PrimaryAerialBaseHeight = 72f;
+   private const float CanyonFieldOfViewDegrees = 46f;
+   private const float FlythroughLowBlendCeilingY = 42f;
+   private const float FlythroughLowBlendRangeY = 18f;
+   private const float FlythroughBaseFieldOfViewDegrees = 43f;
+   private const float FlythroughLowAltitudeFovBoostDegrees = 4f;
+   private const float MinZoomOutThreshold = 1.0001f;
+   private const float MinAspectRatio = 0.1f;
+   private const float DegreesToRadians = MathF.PI / 180f;
+   private const float HalfFactor = 0.5f;
+   private const float FullFrustumSpanMultiplier = 2.0f;
+   private const float MinClipW = 0.1f;
+   private const float NdcToViewportScale = 0.5f;
+   private const float NdcToViewportOffset = 0.5f;
+   private const float FullCircleRadians = MathF.PI * 2f;
+   private const float AerialHeightBobCycles = 2f;
+   private const float AerialHeightBobAmplitude = 8f;
+   private const float AerialFieldOfViewDegrees = 43f;
+
+   private static readonly Vector3 s_aerialTarget = new(-2f, 36f, -18f);
 
    private static readonly Vector3[] s_flythroughEye =
    [
@@ -59,6 +119,13 @@ public static class MetropolisCamera
       new(-12f, 30f, -14f),
    ];
 
+   /// <summary>
+   /// Evaluates a uniform Catmull-Rom spline across the supplied control points.
+   /// </summary>
+   /// <param name="points">Ordered sequence of 3D control points.</param>
+   /// <param name="u">Normalized curve parameter in [0, 1].</param>
+   /// <param name="closed">Whether the spline wraps seamlessly from the last point back to the first.</param>
+   /// <returns>The interpolated 3D point on the spline.</returns>
    public static Vector3 EvaluateCatmullRom(IReadOnlyList<Vector3> points, float u, bool closed)
    {
       int count = points.Count;
@@ -72,7 +139,7 @@ public static class MetropolisCamera
          return points[0];
       }
 
-      float wrappedU = closed ? ((u % 1f) + 1f) % 1f : Math.Clamp(u, 0f, 0.999999f);
+      float wrappedU = closed ? ((u % 1f) + 1f) % 1f : Math.Clamp(u, 0f, OpenSplineMaxU);
       float scaled = closed ? wrappedU * count : wrappedU * (count - 1);
       int idx = (int)MathF.Floor(scaled);
       float f = scaled - idx;
@@ -80,23 +147,33 @@ public static class MetropolisCamera
       Vector3 p0 = SampleControlPoint(points, idx - 1, closed);
       Vector3 p1 = SampleControlPoint(points, idx, closed);
       Vector3 p2 = SampleControlPoint(points, idx + 1, closed);
-      Vector3 p3 = SampleControlPoint(points, idx + 2, closed);
+      Vector3 p3 = SampleControlPoint(points, idx + NextControlPointOffset, closed);
 
       float f2 = f * f;
       float f3 = f2 * f;
 
-      return 0.5f * (
-         (2f * p1)
+      return CatmullRomHalfFactor * (
+         (CatmullRomP1LinearCoeff * p1)
          + ((-p0 + p2) * f)
-         + (((2f * p0) - (5f * p1) + (4f * p2) - p3) * f2)
-         + ((-p0 + (3f * p1) - (3f * p2) + p3) * f3));
+         + (((CatmullRomP0QuadCoeff * p0) - (CatmullRomP1QuadCoeff * p1) + (CatmullRomP2QuadCoeff * p2) - p3) * f2)
+         + ((-p0 + (CatmullRomP1CubicCoeff * p1) - (CatmullRomP2CubicCoeff * p2) + p3) * f3));
    }
 
+   /// <summary>
+   /// Computes the camera pose for the requested elapsed time, trajectory mode, and monitor role.
+   /// </summary>
+   /// <param name="elapsedSeconds">Elapsed animation time in seconds.</param>
+   /// <param name="mode">Camera trajectory preset.</param>
+   /// <param name="role">Monitor role controlling secondary-display orbital offset behavior.</param>
+   /// <returns>The evaluated <see cref="CameraPose"/>.</returns>
    public static CameraPose GetPose(float elapsedSeconds, MetropolisCameraMode mode, MonitorRole role = MonitorRole.Primary)
    {
       if(role == MonitorRole.Secondary && mode == MetropolisCameraMode.Flythrough)
       {
-         return ComputeGrandAerial(elapsedSeconds + SecondaryOrbitPhaseOffsetSeconds, 168f, 76f);
+         return ComputeGrandAerial(
+            elapsedSeconds + SecondaryOrbitPhaseOffsetSeconds,
+            SecondaryAerialOrbitRadius,
+            SecondaryAerialBaseHeight);
       }
 
       if(mode == MetropolisCameraMode.GrandAerial)
@@ -104,7 +181,7 @@ public static class MetropolisCamera
          float phase = role == MonitorRole.Secondary
             ? elapsedSeconds + SecondaryOrbitPhaseOffsetSeconds
             : elapsedSeconds;
-         return ComputeGrandAerial(phase, 158f, 72f);
+         return ComputeGrandAerial(phase, PrimaryAerialOrbitRadius, PrimaryAerialBaseHeight);
       }
 
       if(mode == MetropolisCameraMode.CanyonDive)
@@ -112,20 +189,26 @@ public static class MetropolisCamera
          float u = (((elapsedSeconds % CanyonLoopSeconds) + CanyonLoopSeconds) % CanyonLoopSeconds) / CanyonLoopSeconds;
          Vector3 eye = EvaluateCatmullRom(s_canyonEye, u, closed: true);
          Vector3 target = EvaluateCatmullRom(s_canyonTarget, u, closed: true);
-         return new CameraPose(eye, target, 46f);
+         return new CameraPose(eye, target, CanyonFieldOfViewDegrees);
       }
 
       float flyU = (((elapsedSeconds % LoopSeconds) + LoopSeconds) % LoopSeconds) / LoopSeconds;
       Vector3 flyEye = EvaluateCatmullRom(s_flythroughEye, flyU, closed: true);
       Vector3 flyTarget = EvaluateCatmullRom(s_flythroughTarget, flyU, closed: true);
-      float lowBlend = Math.Clamp((42f - flyEye.Y) / 18f, 0f, 1f);
-      return new CameraPose(flyEye, flyTarget, 43f + (lowBlend * 4f));
+      float lowBlend = Math.Clamp((FlythroughLowBlendCeilingY - flyEye.Y) / FlythroughLowBlendRangeY, 0f, 1f);
+      return new CameraPose(flyEye, flyTarget, FlythroughBaseFieldOfViewDegrees + (lowBlend * FlythroughLowAltitudeFovBoostDegrees));
    }
 
+   /// <summary>
+   /// Pulls the camera eye backward along its look vector to frame ultrawide or multi-monitor canvases.
+   /// </summary>
+   /// <param name="pose">Base camera pose.</param>
+   /// <param name="span">Multi-monitor display span viewport.</param>
+   /// <returns>The adjusted <see cref="CameraPose"/>.</returns>
    public static CameraPose ApplyCanvasZoomOut(CameraPose pose, DisplaySpanViewport span)
    {
       float zoomOut = DisplaySpanViewport.ComputeCanvasZoomOutFactor(span);
-      if(zoomOut <= 1.0001f)
+      if(zoomOut <= MinZoomOutThreshold)
       {
          return pose;
       }
@@ -134,35 +217,51 @@ public static class MetropolisCamera
       return pose with { Eye = zoomedEye };
    }
 
+   /// <summary>
+   /// Builds symmetric perspective view and projection matrices for a single viewport aspect ratio.
+   /// </summary>
+   /// <param name="pose">Camera viewpoint, target, and vertical field of view.</param>
+   /// <param name="aspectRatio">Viewport width divided by height.</param>
+   /// <param name="nearPlane">Near clipping plane distance.</param>
+   /// <param name="farPlane">Far clipping plane distance.</param>
+   /// <returns>View, projection, combined view-projection, and inverse view-projection matrices.</returns>
    public static (Matrix4x4 View, Matrix4x4 Projection, Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection) CreateViewProjection(
       CameraPose pose,
       float aspectRatio,
       float nearPlane = DefaultNearPlane,
       float farPlane = DefaultFarPlane)
    {
-      float safeAspect = MathF.Max(0.1f, aspectRatio);
-      float fovRadians = pose.FieldOfViewDegrees * (MathF.PI / 180f);
+      float safeAspect = MathF.Max(MinAspectRatio, aspectRatio);
+      float fovRadians = pose.FieldOfViewDegrees * DegreesToRadians;
       var view = Matrix4x4.CreateLookAt(pose.Eye, pose.Target, Vector3.UnitY);
       var projection = Matrix4x4.CreatePerspectiveFieldOfView(fovRadians, safeAspect, nearPlane, farPlane);
       return ComposeViewProjection(view, projection);
    }
 
+   /// <summary>
+   /// Builds off-center perspective view and projection matrices for a single monitor slice of a unified virtual canvas.
+   /// </summary>
+   /// <param name="pose">Camera viewpoint, target, and vertical field of view.</param>
+   /// <param name="span">Display span describing this monitor's sub-rectangle within the virtual desktop.</param>
+   /// <param name="nearPlane">Near clipping plane distance.</param>
+   /// <param name="farPlane">Far clipping plane distance.</param>
+   /// <returns>View, projection, combined view-projection, and inverse view-projection matrices.</returns>
    public static (Matrix4x4 View, Matrix4x4 Projection, Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection) CreateViewProjection(
       CameraPose pose,
       DisplaySpanViewport span,
       float nearPlane = DefaultNearPlane,
       float farPlane = DefaultFarPlane)
    {
-      float fovRadians = pose.FieldOfViewDegrees * (MathF.PI / 180f);
-      float halfHeightAtNear = nearPlane * MathF.Tan(fovRadians * 0.5f);
-      float maxHalfWidthAtNear = nearPlane * MathF.Tan((MaxSpanHorizontalFovDegrees * 0.5f) * (MathF.PI / 180f));
+      float fovRadians = pose.FieldOfViewDegrees * DegreesToRadians;
+      float halfHeightAtNear = nearPlane * MathF.Tan(fovRadians * HalfFactor);
+      float maxHalfWidthAtNear = nearPlane * MathF.Tan((MaxSpanHorizontalFovDegrees * HalfFactor) * DegreesToRadians);
 
-      float unitsPerPixelY = (2.0f * halfHeightAtNear) / MathF.Max(1.0f, span.ReferenceHeight);
-      float unitsPerPixelXCap = (2.0f * maxHalfWidthAtNear) / MathF.Max(1.0f, span.VirtualWidth);
+      float unitsPerPixelY = (FullFrustumSpanMultiplier * halfHeightAtNear) / MathF.Max(1.0f, span.ReferenceHeight);
+      float unitsPerPixelXCap = (FullFrustumSpanMultiplier * maxHalfWidthAtNear) / MathF.Max(1.0f, span.VirtualWidth);
       float unitsPerPixel = MathF.Min(unitsPerPixelY, unitsPerPixelXCap);
 
-      float virtualCenterX = span.VirtualWidth * 0.5f;
-      float virtualCenterY = span.VirtualHeight * 0.5f;
+      float virtualCenterX = span.VirtualWidth * HalfFactor;
+      float virtualCenterY = span.VirtualHeight * HalfFactor;
 
       float left = (span.ScreenX - virtualCenterX) * unitsPerPixel;
       float right = (span.ScreenX + span.ScreenWidth - virtualCenterX) * unitsPerPixel;
@@ -174,6 +273,41 @@ public static class MetropolisCamera
       return ComposeViewProjection(view, projection);
    }
 
+   /// <summary>
+   /// Projects a 3D world coordinate into 2D screen-space pixel coordinates.
+   /// </summary>
+   /// <param name="worldPosition">World-space point to project.</param>
+   /// <param name="viewProjection">Combined view-projection matrix.</param>
+   /// <param name="viewportWidth">Target viewport width in pixels.</param>
+   /// <param name="viewportHeight">Target viewport height in pixels.</param>
+   /// <returns>The projected screen point, or <see langword="null"/> if behind the camera near threshold.</returns>
+   public static ProjectedPoint? ProjectToScreen(
+      Vector3 worldPosition,
+      Matrix4x4 viewProjection,
+      float viewportWidth,
+      float viewportHeight)
+   {
+      var clip = Vector4.Transform(new Vector4(worldPosition, 1f), viewProjection);
+      if(clip.W <= MinClipW)
+      {
+         return null;
+      }
+
+      float invW = 1f / clip.W;
+      float ndcX = clip.X * invW;
+      float ndcY = clip.Y * invW;
+      float ndcZ = clip.Z * invW;
+      float x = ((ndcX * NdcToViewportScale) + NdcToViewportOffset) * viewportWidth;
+      float y = (NdcToViewportOffset - (ndcY * NdcToViewportScale)) * viewportHeight;
+      return new ProjectedPoint(x, y, ndcZ, clip.W);
+   }
+
+   /// <summary>
+   /// Multiplies view and projection matrices and computes the inverse view-projection matrix with identity fallback.
+   /// </summary>
+   /// <param name="view">Camera view matrix.</param>
+   /// <param name="projection">Camera projection matrix.</param>
+   /// <returns>The complete set of camera transform matrices.</returns>
    private static (Matrix4x4 View, Matrix4x4 Projection, Matrix4x4 ViewProjection, Matrix4x4 InverseViewProjection) ComposeViewProjection(
       Matrix4x4 view,
       Matrix4x4 projection)
@@ -187,38 +321,30 @@ public static class MetropolisCamera
       return (view, projection, viewProjection, inverseViewProjection);
    }
 
-   public static ProjectedPoint? ProjectToScreen(
-      Vector3 worldPosition,
-      Matrix4x4 viewProjection,
-      float viewportWidth,
-      float viewportHeight)
-   {
-      var clip = Vector4.Transform(new Vector4(worldPosition, 1f), viewProjection);
-      if(clip.W <= 0.1f)
-      {
-         return null;
-      }
-
-      float invW = 1f / clip.W;
-      float ndcX = clip.X * invW;
-      float ndcY = clip.Y * invW;
-      float ndcZ = clip.Z * invW;
-      float x = ((ndcX * 0.5f) + 0.5f) * viewportWidth;
-      float y = (0.5f - (ndcY * 0.5f)) * viewportHeight;
-      return new ProjectedPoint(x, y, ndcZ, clip.W);
-   }
-
+   /// <summary>
+   /// Computes an elevated circular orbital camera pose with subtle sinusoidal altitude oscillation.
+   /// </summary>
+   /// <param name="seconds">Orbit phase time in seconds.</param>
+   /// <param name="radius">Horizontal orbit radius around the Metropolis center.</param>
+   /// <param name="baseHeight">Mean camera altitude in world units.</param>
+   /// <returns>The orbital <see cref="CameraPose"/>.</returns>
    private static CameraPose ComputeGrandAerial(float seconds, float radius, float baseHeight)
    {
-      float angle = (seconds / LoopSeconds) * MathF.PI * 2f;
+      float angle = (seconds / LoopSeconds) * FullCircleRadians;
       var eye = new Vector3(
          MathF.Sin(angle) * radius,
-         baseHeight + (MathF.Sin(angle * 2f) * 8f),
+         baseHeight + (MathF.Sin(angle * AerialHeightBobCycles) * AerialHeightBobAmplitude),
          MathF.Cos(angle) * radius);
-      var target = new Vector3(-2f, 36f, -18f);
-      return new CameraPose(eye, target, 43f);
+      return new CameraPose(eye, s_aerialTarget, AerialFieldOfViewDegrees);
    }
 
+   /// <summary>
+   /// Retrieves a control point from a spline sequence with either periodic wrap or endpoint clamping.
+   /// </summary>
+   /// <param name="points">Control point list.</param>
+   /// <param name="index">Raw control point index.</param>
+   /// <param name="closed">Whether out-of-range indices wrap around modulo count.</param>
+   /// <returns>The resolved control point.</returns>
    private static Vector3 SampleControlPoint(IReadOnlyList<Vector3> points, int index, bool closed)
    {
       int count = points.Count;

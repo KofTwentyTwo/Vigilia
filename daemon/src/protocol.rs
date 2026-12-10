@@ -11,6 +11,27 @@ pub const MAX_SPARKLINE_POINTS: usize = 60;
 /// Maximum number of ops stream events retained in memory.
 pub const MAX_OPS_EVENTS: usize = 120;
 
+/// CPU weight in composite load calculation when GPU telemetry is available.
+const COMPOSITE_GPU_CPU_WEIGHT: f32 = 0.45;
+
+/// GPU weight in composite load calculation when GPU telemetry is available.
+const COMPOSITE_GPU_GPU_WEIGHT: f32 = 0.35;
+
+/// RAM weight in composite load calculation when GPU telemetry is available.
+const COMPOSITE_GPU_RAM_WEIGHT: f32 = 0.20;
+
+/// CPU weight in composite load calculation when GPU telemetry is absent.
+const COMPOSITE_NO_GPU_CPU_WEIGHT: f32 = 0.65;
+
+/// RAM weight in composite load calculation when GPU telemetry is absent.
+const COMPOSITE_NO_GPU_RAM_WEIGHT: f32 = 0.35;
+
+/// Minimum valid percentage bound.
+const MIN_PERCENT: f32 = 0.0;
+
+/// Maximum valid percentage bound.
+const MAX_PERCENT: f32 = 100.0;
+
 /// Operating intensity mode for the Cyberdeck HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -298,7 +319,7 @@ pub struct HealthResponse {
 }
 
 impl VigiliaSnapshot {
-   /// Returns a Public/Redacted Mode copy of this snapshot with all repository,
+   /// Consumes `self` and returns a Public/Redacted Mode [`VigiliaSnapshot`] with all repository,
    /// branch, file path, and thread titles replaced by anonymized placeholders.
    #[must_use]
    pub fn into_redacted(mut self) -> Self {
@@ -341,17 +362,18 @@ impl VigiliaSnapshot {
    }
 }
 
-/// Computes the standard composite load percentage (0..100) from CPU, RAM, and optional GPU.
+/// Computes the weighted composite load percentage (`0.0..=100.0`) from `cpu_percent`,
+/// `ram_percent`, and optional `gpu_percent`.
 #[must_use]
 pub fn composite_load(cpu_percent: f32, ram_percent: f32, gpu_percent: Option<f32>) -> f32 {
    let raw = match gpu_percent {
-      Some(gpu) => (cpu_percent * 0.45) + (gpu * 0.35) + (ram_percent * 0.20),
-      None => (cpu_percent * 0.65) + (ram_percent * 0.35),
+      Some(gpu) => (cpu_percent * COMPOSITE_GPU_CPU_WEIGHT) + (gpu * COMPOSITE_GPU_GPU_WEIGHT) + (ram_percent * COMPOSITE_GPU_RAM_WEIGHT),
+      None => (cpu_percent * COMPOSITE_NO_GPU_CPU_WEIGHT) + (ram_percent * COMPOSITE_NO_GPU_RAM_WEIGHT),
    };
-   raw.clamp(0.0, 100.0)
+   raw.clamp(MIN_PERCENT, MAX_PERCENT)
 }
 
-/// Returns the current host OS variant at compile time.
+/// Returns the compile-time [`HostOs`] variant corresponding to the current build target.
 #[must_use]
 pub const fn current_host_os() -> HostOs {
    if cfg!(target_os = "windows") {
@@ -365,6 +387,7 @@ pub const fn current_host_os() -> HostOs {
    }
 }
 
+/// Formats an anonymized Public/Redacted Mode node headline summarizing `active_agents`.
 fn redacted_node_headline(active_agents: u32) -> String {
    if active_agents > 0 {
       format!("ACTIVE · {active_agents} agent(s) running [REDACTED]")
@@ -373,6 +396,7 @@ fn redacted_node_headline(active_agents: u32) -> String {
    }
 }
 
+/// Maps an [`OpsVerb`] variant to its human-readable redacted summary prefix.
 const fn verb_label(verb: OpsVerb) -> &'static str {
    match verb {
       OpsVerb::Edit => "File edit",
@@ -384,21 +408,75 @@ const fn verb_label(verb: OpsVerb) -> &'static str {
    }
 }
 
+/// Unit tests for protocol composite load weighting and snapshot redaction.
 #[cfg(test)]
 mod tests {
    use super::*;
 
+   /// Floating-point comparison tolerance for composite load assertions.
+   const FLOAT_EPSILON: f32 = 0.01;
+
+   /// Sample CPU utilization percentage for composite load testing.
+   const TEST_CPU_PERCENT: f32 = 80.0;
+
+   /// Sample RAM utilization percentage for composite load testing.
+   const TEST_RAM_PERCENT: f32 = 50.0;
+
+   /// Sample GPU utilization percentage for composite load testing.
+   const TEST_GPU_PERCENT: f32 = 60.0;
+
+   /// Expected composite load when CPU=80%, RAM=50%, GPU=60%.
+   const EXPECTED_LOAD_WITH_GPU: f32 = 67.0;
+
+   /// Expected composite load when CPU=80%, RAM=50%, GPU=None.
+   const EXPECTED_LOAD_WITHOUT_GPU: f32 = 69.5;
+
+   /// Out-of-range utilization fixture used to verify upper clamping at 100%.
+   const OVER_MAX_PERCENT: f32 = 150.0;
+
+   /// Sample node CPU utilization percentage for redaction fixture.
+   const REDACT_CPU_PERCENT: f32 = 40.0;
+
+   /// Sample node RAM utilization percentage for redaction fixture.
+   const REDACT_RAM_PERCENT: f32 = 55.0;
+
+   /// Sample node used RAM in GiB for redaction fixture.
+   const REDACT_RAM_USED_GB: f32 = 35.0;
+
+   /// Sample node total RAM in GiB for redaction fixture.
+   const REDACT_RAM_TOTAL_GB: f32 = 64.0;
+
+   /// Sample node CPU core count for redaction fixture.
+   const REDACT_CPU_CORES: u32 = 16;
+
+   /// Sample node GPU utilization percentage for redaction fixture.
+   const REDACT_GPU_PERCENT: f32 = 25.0;
+
+   /// Sample node GPU VRAM in GiB for redaction fixture.
+   const REDACT_GPU_VRAM_GB: f32 = 16.0;
+
+   /// Sample node active agent count for redaction fixture.
+   const REDACT_ACTIVE_AGENTS: u32 = 2;
+
+   /// Sample sparkline first point for redaction fixture.
+   const REDACT_SPARK_FIRST: f32 = 30.0;
+
+   /// Sample sparkline second point for redaction fixture.
+   const REDACT_SPARK_SECOND: f32 = 40.0;
+
+   /// Verifies [`composite_load`] weighting with GPU, without GPU, and upper clamping.
    #[test]
    fn composite_load_weights_gpu_when_present() {
-      let with_gpu = composite_load(80.0, 50.0, Some(60.0));
-      assert!((with_gpu - 67.0).abs() < 0.01);
+      let with_gpu = composite_load(TEST_CPU_PERCENT, TEST_RAM_PERCENT, Some(TEST_GPU_PERCENT));
+      assert!((with_gpu - EXPECTED_LOAD_WITH_GPU).abs() < FLOAT_EPSILON);
 
-      let without_gpu = composite_load(80.0, 50.0, None);
-      assert!((without_gpu - 69.5).abs() < 0.01);
+      let without_gpu = composite_load(TEST_CPU_PERCENT, TEST_RAM_PERCENT, None);
+      assert!((without_gpu - EXPECTED_LOAD_WITHOUT_GPU).abs() < FLOAT_EPSILON);
 
-      assert!((composite_load(150.0, 150.0, Some(150.0)) - 100.0).abs() < 0.01);
+      assert!((composite_load(OVER_MAX_PERCENT, OVER_MAX_PERCENT, Some(OVER_MAX_PERCENT)) - MAX_PERCENT).abs() < FLOAT_EPSILON);
    }
 
+   /// Verifies [`VigiliaSnapshot::into_redacted`] removes project names, branches, titles, and paths.
    #[test]
    fn redaction_strips_projects_titles_and_summaries() {
       let snap = VigiliaSnapshot {
@@ -415,16 +493,16 @@ mod tests {
             is_local: true,
             source: NodeSource::Local,
             status: NodeStatus::Online,
-            cpu_percent: 40.0,
-            ram_percent: 55.0,
-            ram_used_gb: 35.0,
-            ram_total_gb: 64.0,
-            cpu_cores: Some(16),
-            gpu_percent: Some(25.0),
-            gpu_vram_gb: Some(16.0),
-            active_agents: 2,
+            cpu_percent: REDACT_CPU_PERCENT,
+            ram_percent: REDACT_RAM_PERCENT,
+            ram_used_gb: REDACT_RAM_USED_GB,
+            ram_total_gb: REDACT_RAM_TOTAL_GB,
+            cpu_cores: Some(REDACT_CPU_CORES),
+            gpu_percent: Some(REDACT_GPU_PERCENT),
+            gpu_vram_gb: Some(REDACT_GPU_VRAM_GB),
+            active_agents: REDACT_ACTIVE_AGENTS,
             latency_ms: Some(0),
-            sparkline: vec![30.0, 40.0],
+            sparkline: vec![REDACT_SPARK_FIRST, REDACT_SPARK_SECOND],
             warning: None,
             headline: Some("Secret repo refactor".to_owned()),
             active_project: Some("SecretRepo".to_owned()),

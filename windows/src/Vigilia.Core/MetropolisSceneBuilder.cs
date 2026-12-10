@@ -5,22 +5,294 @@ using System.Text;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Builds procedural 3D Metropolis architecture, optical connection routes, packet instances, and atmospheric transforms from live telemetry.
+/// </summary>
 public static class MetropolisSceneBuilder
 {
+   /// <summary>
+   /// Maximum number of concurrent animated telemetry packets simulated across all routes.
+   /// </summary>
    public const int PacketCount = 260;
+
+   /// <summary>
+   /// CPU or GPU utilization percentage threshold at or above which a host is flagged as bottlenecked.
+   /// </summary>
    public const float BottleneckThresholdPercent = 85.0f;
+
+   private const float PartTypeGlassFacade = 0f;
+   private const float PartTypeStructuralTrim = 1f;
+   private const float PartTypeSpireAntenna = 2f;
+   private const float PartTypeAccentCove = 3f;
+   private const float PartTypeSteelLattice = 4f;
+   private const float PartTypeMechanicalCore = 5f;
+
+   private const float RoofTypeStructural = 1f;
+   private const float RoofTypeSpireTip = 2f;
+   private const float RoofTypeSteelLattice = 4f;
+
+   private const int LaneTypePrimary = 0;
+   private const int LaneTypeSecondary = 1;
+   private const int LaneTypeAlert = 2;
+
+   private const int PacketColorPrimary = 0;
+   private const int PacketColorSecondary = 1;
+   private const int PacketColorAmber = 2;
+   private const int PacketColorBright = 3;
+   private const int PacketColorCrimson = 4;
+
+   private const int SlotIndexWorkstation = 0;
+   private const int SlotIndexComputeMonolith = 1;
+   private const int SlotIndexCrystallineSpire = 2;
+   private const int SlotIndexGatewayFortress = 3;
+
+   private const float RoleSatellite = 0.0f;
+   private const float RolePrimaryHost = 1.0f;
+   private const float RoleComputeHost = 2.0f;
+   private const float RoleSecondaryHost = 3.0f;
+   private const float RoleGatewayHost = 4.0f;
+   private const float RoleStandbyHost = 5.0f;
+
+   private const int InitialBindingCapacity = 12;
+   private const int TopologyKeyCharsPerBinding = 28;
+   private const float TenthsRoundingScale = 10f;
+   private const int MaxOfflineMaskBits = 31;
+
+   private const float UnknownSpecHeightScale = 0.62f;
+   private const float UnknownSpecFootprintScale = 0.78f;
+   private const float MinValidRamGb = 1.0f;
+   private const float MinValidGpuVramGb = 0.5f;
+   private const float DefaultRamGb = 32.0f;
+   private const float MinRamGb = 4.0f;
+   private const float MaxRamGb = 1024.0f;
+   private const float BaselineRamGb = 64.0f;
+   private const float RamLogDivisor = 2.0f;
+   private const int MinCpuCores = 2;
+   private const int MaxCpuCores = 256;
+   private const float BaselineCpuCores = 16.0f;
+   private const float CpuLogDivisor = 2.0f;
+   private const float CpuFallbackRamWeight = 0.6f;
+   private const float MinGpuVramGb = 2.0f;
+   private const float MaxGpuVramGb = 256.0f;
+   private const float BaselineGpuVramGb = 16.0f;
+   private const float GpuLogDivisor = 2.5f;
+   private const float GpuVramPresentBonus = 0.12f;
+   private const float GpuTelemetryOnlyBonus = 0.10f;
+   private const float GpuAbsentPenalty = -0.35f;
+   private const float CapacityRamWeight = 0.44f;
+   private const float CapacityCpuWeight = 0.34f;
+   private const float CapacityGpuWeight = 0.22f;
+   private const float HeightScaleSlope = 0.52f;
+   private const float MinHeightScale = 0.52f;
+   private const float MaxHeightScale = 1.55f;
+   private const float FootprintRamWeight = 0.20f;
+   private const float FootprintCpuWeight = 0.12f;
+   private const float FootprintGpuWeight = 0.08f;
+   private const float MinFootprintScale = 0.68f;
+   private const float MaxFootprintScale = 1.38f;
+
+   private const float ReferenceTowerHeight = 62.0f;
+   private const float ReferenceTowerRadius = 9.5f;
+   private const float MinSpireDelta = 8.0f;
+   private const float ReferenceSpireDelta = 13.5f;
+   private const float MaxPercent = 100f;
+   private const float ForcedBottleneckMinCpuPercent = 86f;
+   private const float ForcedBottleneckDefaultGpuPercent = 88f;
+   private const float ForcedBottleneckMinGpuPercent = 94f;
+
+   private const int MaxSubagentBoostCount = 4;
+   private const float SubagentHeightBoost = 3.2f;
+   private const float SatelliteBaseHeight = 22.0f;
+   private const int SatelliteHeightParity = 2;
+   private const float SatelliteParityHeightStep = 2.5f;
+   private const int WorkloadSlotIdBase = 100;
+   private const float WorkloadSpireDelta = 7.5f;
+   private const float WorkloadSlotRadius = 5.5f;
+   private const float WorkloadDefaultLoadFactor = 0.55f;
+   private const int LlmServiceSlotId = 120;
+   private const float LlmServiceHeight = 26.0f;
+   private const float LlmServiceSpireTop = 33.5f;
+   private const float LlmServiceRadius = 5.8f;
+   private const float LlmServiceLoadFactor = 0.45f;
+
+   private const int SatelliteBuildingIdBase = 40;
+   private const float MinWidthScale = 0.65f;
+   private const float MaxWidthScale = 1.45f;
+
+   private const float WorkloadLowerHeightRatio = 0.56f;
+   private const float WorkloadMechBandHeight = 1.6f;
+   private const float WorkloadMinUpperHeight = 4.0f;
+   private const float WorkloadLowerFootprint = 8.6f;
+   private const float WorkloadMechFootprint = 8.0f;
+   private const float WorkloadUpperFootprint = 7.0f;
+   private const float WorkloadLowerPilasterHalf = 4.3f;
+   private const float WorkloadLowerPilasterSize = 0.56f;
+   private const float WorkloadUpperPilasterHalf = 3.5f;
+   private const float WorkloadUpperPilasterSize = 0.44f;
+   private const float WorkloadRoofCoreFootprint = 3.6f;
+   private const float WorkloadRoofCoreHeight = 2.2f;
+   private const float WorkloadMainSpireWidth = 0.16f;
+   private const float WorkloadMainSpireHeight = 5.2f;
+   private const int WorkloadMaxAntennaPods = 3;
+   private const float WorkloadAntennaRingRadius = 2.2f;
+   private const float WorkloadAntennaWidth = 0.14f;
+   private const float WorkloadAntennaBaseHeight = 3.8f;
+   private const float WorkloadAntennaStepHeight = 0.7f;
+
+   private const float WorkstationReferenceHeight = 82.5f;
+   private const float WorkstationCoveOffset = 2.5f;
+   private const float WorkstationCoveFaceBase = 6.4f;
+   private const float WorkstationCoveFaceOutset = 0.16f;
+   private const float WorkstationCoveBaseY = 15.2f;
+   private const float WorkstationCoveHeight = 30.4f;
+   private const float WorkstationCoveWidth = 0.20f;
+   private const float WorkstationCoveDepth = 0.22f;
+   private const float WorkstationRoofCoreFootprint = 2.2f;
+   private const float WorkstationRoofCoreHeight = 2.6f;
+
+   private const float ComputeMonolithReferenceHeight = 68.0f;
+   private const float CrystallineSpireReferenceHeight = 64.5f;
+   private const float GatewayFortressReferenceHeight = 62.2f;
+   private const float OuterRimReferenceHeight = 64.0f;
+   private const float LatticeReferenceHeight = 64.0f;
+   private const float LatticeBaseFootprint = 12.0f;
+   private const float LatticeBaseHeight = 2.5f;
+   private const float LatticeMinLegRadius = 0.16f;
+   private const float LatticeBaseLegRadius = 0.36f;
+   private const float LatticeLegRadiusTaper = 0.025f;
+   private const float LatticeMinBraceRadius = 0.10f;
+   private const float LatticeBaseBraceRadius = 0.21f;
+   private const float LatticeBraceRadiusTaper = 0.012f;
+   private const float LatticeDiagonalBraceScale = 0.85f;
+   private const int LatticeCornerCount = 4;
+   private const float LatticePlatformLowerY = 53.0f;
+   private const float LatticePlatformLowerWidth = 5.2f;
+   private const float LatticePlatformLowerHeight = 0.65f;
+   private const float LatticeCrossbarFirstY = 59.4f;
+   private const float LatticeCrossbarSecondY = 60.1f;
+   private const float LatticeCrossbarLength = 7.2f;
+   private const float LatticeCrossbarWidth = 1.5f;
+   private const float LatticeCrossbarHeight = 0.55f;
+   private const float LatticeMastWidth = 0.34f;
+   private const float LatticeMastHeight = 3.2f;
+
+   private const float PilasterMinHeight = 0.1f;
+   private const float PilasterWallOutset = 0.04f;
+   private const float HalfFactor = 0.5f;
+   private const float FullCircleRadians = MathF.PI * 2f;
+   private const float QuarterTurnRadians = MathF.PI * 0.5f;
+   private const float GodRayForwardLeanZ = 0.08f;
+
+   private const int RouteListCapacityMultiplier = 2;
+   private const float SatelliteRouteMaxStartHeightRatio = 0.48f;
+   private const float SatelliteRouteBaseStartY = 15.0f;
+   private const int SatelliteRouteAltitudeTiers = 3;
+   private const float SatelliteRouteAltitudeStepY = 3.0f;
+   private const float SatelliteRouteEndHeightRatio = 0.68f;
+   private const float SatelliteRouteArchHeight = 5.5f;
+   private const float SatelliteRouteWidth = 1.05f;
+
+   private const float PeerPrimaryRouteStartRatio = 0.58f;
+   private const float PeerPrimaryRouteEndRatio = 0.62f;
+   private const float PeerPrimaryRouteArchHeight = 11.5f;
+   private const float PeerStandbyRouteWidth = 1.00f;
+   private const float PeerActiveRouteWidth = 1.45f;
+   private const float PeerSecondaryRouteStartRatio = 0.36f;
+   private const float PeerSecondaryRouteEndRatio = 0.38f;
+   private const float PeerSecondaryRouteArchHeight = 6.0f;
+   private const float PeerSecondaryRouteWidth = 1.25f;
+   private const float PeerMeshRouteHeightRatio = 0.50f;
+   private const float PeerMeshRouteArchHeight = 10.0f;
+   private const float PeerMeshRouteWidth = 1.15f;
+
+   private const float RouteDockRadiusRatio = 0.85f;
+   private const float RouteControlSpanRatio = 0.28f;
+   private const int RouteSampleSegments = 64;
+   private const int RibbonVerticesPerRouteHint = 260;
+   private const int RibbonIndicesPerRouteHint = 780;
+   private const float CrossRibbonWidthRatio = 0.82f;
+   private const float RibbonTaperBase = 0.45f;
+   private const float RibbonTaperSpan = 0.55f;
+   private const float RibbonTaperLeadInEnd = 0.14f;
+   private const float RibbonTaperLeadOutStart = 0.86f;
+   private const uint RibbonVerticesPerSegment = 2u;
+   private const uint RibbonQuadTopRightOffset = 3u;
+   private const uint RibbonQuadBottomRightOffset = 2u;
+
+   private const uint PacketFleetSeed = 990042u;
+   private const int PacketsPerRouteBudget = 28;
+   private const float CongestedForwardProbability = 0.82f;
+   private const int ReverseTrafficCadence = 3;
+   private const float PacketLateralSpreadRatio = 0.45f;
+   private const float PacketVerticalDriftRange = 0.35f;
+   private const float PacketBaseSpeed = 0.042f;
+   private const float PacketSpeedJitter = 0.045f;
+   private const float PacketReferenceRouteLength = 95f;
+   private const float PacketMinRouteLength = 35f;
+   private const float PacketBaseLength = 4.2f;
+   private const float PacketLengthJitter = 4.0f;
+   private const float PacketBaseWidth = 0.14f;
+   private const float PacketWidthJitter = 0.08f;
+   private const float PacketBaseBrightness = 0.62f;
+   private const float PacketBrightnessJitter = 0.42f;
+
+   private const float PacketBaseSpeedMul = 0.88f;
+   private const float PacketSpikeSpeedBoost = 0.45f;
+   private const float PacketNightSpeedDampening = 0.25f;
+   private const float CongestionZoneStartU = 0.48f;
+   private const float CongestionZoneSpanU = 0.52f;
+   private const float CongestionBaseExponent = 1.75f;
+   private const float CongestionSpikeExponentWeight = 0.6f;
+   private const float CongestionRampExponent = 0.85f;
+   private const float CongestionSpikeAmpBoost = 0.40f;
+   private const float CongestionMinLengthScale = 0.48f;
+   private const float CongestionLengthCompression = 0.42f;
+   private const float PacketTravelStartU = 0.04f;
+   private const float PacketTravelSpanU = 0.92f;
+   private const float PacketTaperInEndU = 0.16f;
+   private const float PacketTaperOutStartU = 0.96f;
+   private const float PacketTaperOutEndU = 0.84f;
+   private const float CongestionColorThreshold = 0.01f;
+   private const float CongestionCrimsonScaleR = 1.25f;
+   private const float CongestionCrimsonScaleG = 0.85f;
+   private const float CongestionCrimsonScaleB = 0.48f;
+   private const float PacketBaseBoost = 0.85f;
+   private const float PacketSpikeBoostWeight = 0.25f;
+   private const float PacketCongestionBoostWeight = 0.45f;
+   private const float PacketNightBoostDampening = 0.22f;
+   private const float PacketCongestionWidthExpansion = 0.18f;
+   private const float DefaultCongestionSpikeThreshold = 0.25f;
+
+   private const uint MistPlumeSeed = 44112u;
+   private const int TotalMistPlumeCount = 22;
+   private const int PerimeterMistPlumeCount = 18;
+   private const float MistPlumeMinRadius = 48f;
+   private const float MistPlumeRadiusSpan = 96f;
+   private const float MistPlumeMinHeight = 6f;
+   private const float MistPlumeHeightSpan = 5f;
+   private const float MistPlumeCenterOffsetZ = 24f;
+   private const float MistPlumeMinScale = 26f;
+   private const float MistPlumeScaleSpan = 18f;
+   private const float MistPlumeSeedBase = 20f;
+   private const float MistPlumeSeedStep = 2.13f;
+
+   private const float CubicBezierWeight = 3f;
+   private const float CubicBezierTangentMidWeight = 6f;
+   private const float SmoothstepLinearCoeff = 3f;
+   private const float SmoothstepQuadraticCoeff = 2f;
+   private const float MinEpsilon = 1e-5f;
 
    private static readonly MetropolisHeroSlot[] s_fleetSlots =
    [
-      new(0, 1.0f, new Vector3(0f, 0f, 0f), 82f, 98f, 11.5f, "accent", "NODE-ALPHA"),
-      new(1, 2.0f, new Vector3(-66f, 0f, -18f), 68f, 84f, 11.0f, "crimson", "NODE-DELTA"),
-      new(2, 3.0f, new Vector3(64f, 0f, -16f), 64f, 80f, 9.0f, "secondary", "NODE-GAMMA"),
-      new(3, 4.0f, new Vector3(16f, 0f, -72f), 62f, 75f, 10.5f, "amber", "NODE-BETA"),
-      new(4, 5.0f, new Vector3(-48f, 0f, -68f), 58f, 70f, 8.5f, "offline", "NODE-OMEGA"),
-      new(5, 3.0f, new Vector3(90f, 0f, -58f), 54f, 66f, 8.0f, "secondary", "NODE-EPSILON"),
-      new(6, 4.0f, new Vector3(-92f, 0f, -54f), 54f, 66f, 8.0f, "amber", "NODE-ZETA"),
-      new(7, 3.0f, new Vector3(-16f, 0f, -104f), 52f, 64f, 8.0f, "accent", "NODE-ETA"),
-      new(8, 4.0f, new Vector3(54f, 0f, -96f), 52f, 64f, 8.0f, "secondary", "NODE-THETA"),
+      new(SlotIndexWorkstation, RolePrimaryHost, new Vector3(0f, 0f, 0f), 82f, 98f, 11.5f, "accent", "NODE-ALPHA"),
+      new(SlotIndexComputeMonolith, RoleComputeHost, new Vector3(-66f, 0f, -18f), 68f, 84f, 11.0f, "crimson", "NODE-DELTA"),
+      new(SlotIndexCrystallineSpire, RoleSecondaryHost, new Vector3(64f, 0f, -16f), 64f, 80f, 9.0f, "secondary", "NODE-GAMMA"),
+      new(SlotIndexGatewayFortress, RoleGatewayHost, new Vector3(16f, 0f, -72f), 62f, 75f, 10.5f, "amber", "NODE-BETA"),
+      new(4, RoleStandbyHost, new Vector3(-48f, 0f, -68f), 58f, 70f, 8.5f, "offline", "NODE-OMEGA"),
+      new(5, RoleSecondaryHost, new Vector3(90f, 0f, -58f), 54f, 66f, 8.0f, "secondary", "NODE-EPSILON"),
+      new(6, RoleGatewayHost, new Vector3(-92f, 0f, -54f), 54f, 66f, 8.0f, "amber", "NODE-ZETA"),
+      new(7, RoleSecondaryHost, new Vector3(-16f, 0f, -104f), 52f, 64f, 8.0f, "accent", "NODE-ETA"),
+      new(8, RoleGatewayHost, new Vector3(54f, 0f, -96f), 52f, 64f, 8.0f, "secondary", "NODE-THETA"),
    ];
 
    private static readonly Vector3[] s_satelliteAnchors =
@@ -42,8 +314,132 @@ public static class MetropolisSceneBuilder
       new(new Vector3(26f, 12f, -30f), 13f, 180f, 0.46f, 0.58f),
    ];
 
+   private static readonly MistPlumeSpec[] s_heroMistPlumes =
+   [
+      new(new Vector3(-66f, 9f, -18f), 38f, "crimson", 0.0f),
+      new(new Vector3(0f, 8f, -6f), 34f, "bright", 4.11f),
+      new(new Vector3(64f, 8f, -16f), 34f, "secondary", 8.22f),
+      new(new Vector3(16f, 10f, -72f), 38f, "fog", 10.96f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_workstationSections =
+   [
+      new(0f, 0f, 16.0f, 16.0f, 16.0f, 16.0f, 14.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 14.0f, 16.6f, 16.6f, 16.6f, 16.6f, 0.8f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 14.8f, 12.8f, 12.8f, 12.8f, 12.8f, 31.2f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 46.0f, 12.0f, 12.0f, 12.0f, 12.0f, 2.4f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(0f, 48.4f, 12.6f, 12.6f, 12.6f, 12.6f, 0.7f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 49.1f, 10.2f, 10.2f, 10.2f, 10.2f, 17.4f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 66.5f, 9.4f, 9.4f, 9.4f, 9.4f, 2.0f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(0f, 68.5f, 8.0f, 8.0f, 8.0f, 8.0f, 9.5f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 78.0f, 5.8f, 5.8f, 5.8f, 5.8f, 4.5f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly PilasterTierSpec[] s_workstationPilasters =
+   [
+      new(8.0f, 8.0f, 0f, 14.0f, 1.15f),
+      new(6.4f, 6.4f, 14.8f, 31.2f, 0.98f),
+      new(5.1f, 5.1f, 49.1f, 17.4f, 0.78f),
+   ];
+
+   private static readonly SpireMastSpec[] s_workstationSpires =
+   [
+      new(-1.6f, 0.5f, 0.22f, 13.5f),
+      new(1.7f, -0.5f, 0.18f, 10.2f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_computeMonolithSections =
+   [
+      new(0f, 0f, 16.0f, 16.0f, 13.6f, 13.6f, 18.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 18.0f, 14.0f, 14.0f, 14.0f, 14.0f, 1.2f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 19.2f, 13.4f, 13.4f, 11.4f, 11.4f, 33.3f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 52.5f, 11.0f, 11.0f, 11.0f, 11.0f, 2.2f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(0f, 54.7f, 12.0f, 12.0f, 12.0f, 12.0f, 0.8f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 55.5f, 11.2f, 11.2f, 11.2f, 11.2f, 8.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 63.5f, 8.6f, 8.6f, 8.6f, 8.6f, 4.5f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly PilasterTierSpec[] s_computeMonolithPilasters =
+   [
+      new(5.6f, 5.6f, 55.5f, 8.0f, 0.78f),
+   ];
+
+   private static readonly SpireMastSpec[] s_computeMonolithSpires =
+   [
+      new(-1.8f, 0.7f, 0.22f, 13.5f),
+      new(2.0f, -0.9f, 0.18f, 9.6f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_crystallineSpireSections =
+   [
+      new(0f, 0f, 14.8f, 14.8f, 12.0f, 12.0f, 22.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 22.0f, 12.4f, 12.4f, 12.4f, 12.4f, 0.8f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 22.8f, 11.6f, 11.6f, 11.6f, 11.6f, 28.7f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 51.5f, 10.6f, 10.6f, 10.6f, 10.6f, 1.9f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(0f, 53.4f, 9.4f, 9.4f, 9.4f, 9.4f, 8.1f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 61.5f, 6.4f, 6.4f, 6.4f, 6.4f, 3.0f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly PilasterTierSpec[] s_crystallineSpirePilasters =
+   [
+      new(5.8f, 5.8f, 22.8f, 28.7f, 0.88f),
+   ];
+
+   private static readonly SpireMastSpec[] s_crystallineSpireSpires =
+   [
+      new(0f, 0f, 0.22f, 13.5f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_gatewayFortressSections =
+   [
+      new(0f, 0f, 16.4f, 12.2f, 16.4f, 12.2f, 16.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 16.0f, 16.8f, 12.6f, 16.8f, 12.6f, 0.7f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(-5.0f, 16.7f, 5.4f, 9.8f, 5.4f, 9.8f, 41.3f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 16.7f, 4.4f, 8.2f, 4.4f, 8.2f, 41.3f, PartTypeGlassFacade, RoofTypeStructural),
+      new(5.0f, 16.7f, 5.4f, 9.8f, 5.4f, 9.8f, 41.3f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 58.0f, 12.8f, 8.4f, 12.8f, 8.4f, 4.2f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly SpireMastSpec[] s_gatewayFortressSpires =
+   [
+      new(-1.3f, 0f, 0.22f, 12.8f),
+      new(1.7f, 0f, 0.18f, 9.0f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_outerRimSections =
+   [
+      new(0f, 0f, 14.4f, 14.4f, 11.4f, 11.4f, 26.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 26.0f, 11.8f, 11.8f, 11.8f, 11.8f, 0.7f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 26.7f, 10.6f, 10.6f, 10.6f, 10.6f, 28.6f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 55.3f, 7.4f, 7.4f, 7.4f, 7.4f, 8.7f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly SpireMastSpec[] s_outerRimSpires =
+   [
+      new(0f, 0f, 0.20f, 11.0f),
+   ];
+
+   private static readonly (float BaseY, float Radius)[] s_latticeLevels =
+   [
+      (2.5f, 5.5f),
+      (12.5f, 4.3f),
+      (23.0f, 3.2f),
+      (33.5f, 2.4f),
+      (44.0f, 1.75f),
+      (53.0f, 1.3f),
+      (60.0f, 0.95f),
+      (64.0f, 0.65f),
+   ];
+
+   /// <summary>
+   /// Gets the ordered anchor slot templates reserved for fleet host towers.
+   /// </summary>
    public static IReadOnlyList<MetropolisHeroSlot> HeroSlots => s_fleetSlots;
 
+   /// <summary>
+   /// Builds the static baseline Metropolis scene containing hero slot definitions, god rays, and mist plumes.
+   /// </summary>
+   /// <returns>A static <see cref="MetropolisSceneData"/> container.</returns>
    public static MetropolisSceneData BuildScene()
    {
       var emptyMesh = new MetropolisMeshData(ReadOnlyMemory<MetropolisVertex>.Empty, ReadOnlyMemory<uint>.Empty);
@@ -62,16 +458,23 @@ public static class MetropolisSceneBuilder
          BackgroundBuildingCount: 0);
    }
 
+   /// <summary>
+   /// Maps a live telemetry snapshot into concrete Metropolis building bindings for local host, peers, and active workloads.
+   /// </summary>
+   /// <param name="snapshot">Latest telemetry snapshot, or <see langword="null"/> when disconnected.</param>
+   /// <param name="redacted">Whether host and workload display names should be redacted.</param>
+   /// <param name="forceBottleneckSpike">Whether to force a visual bottleneck spike on the first peer for previewing.</param>
+   /// <returns>The ordered list of hero and satellite entity bindings.</returns>
    public static IReadOnlyList<MetropolisHeroBinding> BindHeroNodes(
       VigiliaSnapshot? snapshot,
       bool redacted,
       bool forceBottleneckSpike)
    {
-      var bindings = new List<MetropolisHeroBinding>(12);
+      var bindings = new List<MetropolisHeroBinding>(InitialBindingCapacity);
 
       // 1. Real local host machine (always slot 0)
       NodeTelemetry? localNode = snapshot?.LocalNode;
-      bindings.Add(BindLocalSlot(s_fleetSlots[0], localNode, redacted));
+      bindings.Add(BindLocalSlot(s_fleetSlots[SlotIndexWorkstation], localNode, redacted));
 
       // 2. Strictly real connected peers from snapshot.Peers (zero phantom/placeholder towers)
       IReadOnlyList<NodeTelemetry> peers = snapshot?.Peers ?? [];
@@ -91,9 +494,14 @@ public static class MetropolisSceneBuilder
       return bindings;
    }
 
+   /// <summary>
+   /// Computes a deterministic structural topology fingerprint used to detect when 3D world geometry must be rebuilt.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>A compact topology signature string.</returns>
    public static string ComputeTopologyKey(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
-      var sb = new StringBuilder(bindings.Count * 28);
+      var sb = new StringBuilder(bindings.Count * TopologyKeyCharsPerBinding);
       for(int i = 0; i < bindings.Count; i++)
       {
          MetropolisHeroBinding b = bindings[i];
@@ -103,9 +511,9 @@ public static class MetropolisSceneBuilder
             .Append(':')
             .Append(b.IsOffline ? '0' : (string.Equals(b.Tone, "standby", StringComparison.Ordinal) ? 'S' : '1'))
             .Append(':')
-            .Append((int)MathF.Round(b.Slot.Height * 10f))
+            .Append((int)MathF.Round(b.Slot.Height * TenthsRoundingScale))
             .Append(':')
-            .Append((int)MathF.Round(b.Slot.Radius * 10f))
+            .Append((int)MathF.Round(b.Slot.Radius * TenthsRoundingScale))
             .Append(':')
             .Append(b.ActiveAgents)
             .Append(';');
@@ -114,40 +522,53 @@ public static class MetropolisSceneBuilder
       return sb.ToString();
    }
 
+   /// <summary>
+   /// Computes logarithmic tower height and footprint scale factors from a host's RAM, CPU core count, and GPU VRAM.
+   /// </summary>
+   /// <param name="node">Host telemetry record containing hardware specifications.</param>
+   /// <returns>Clamped <c>(HeightScale, FootprintScale)</c> multipliers.</returns>
    public static (float HeightScale, float FootprintScale) ComputeHardwareScale(NodeTelemetry? node)
    {
       if(node is null)
       {
-         return (0.62f, 0.78f);
+         return (UnknownSpecHeightScale, UnknownSpecFootprintScale);
       }
 
-      bool hasSpecs = node.RamTotalGb > 1.0f || node.CpuCores is > 0 || node.GpuVramGb is > 0.5f;
+      bool hasSpecs = node.RamTotalGb > MinValidRamGb || node.CpuCores is > 0 || node.GpuVramGb is > MinValidGpuVramGb;
       if(!hasSpecs)
       {
-         return (0.62f, 0.78f);
+         return (UnknownSpecHeightScale, UnknownSpecFootprintScale);
       }
 
-      float ramGb = Math.Clamp(node.RamTotalGb > 1.0f ? node.RamTotalGb : 32.0f, 4.0f, 1024.0f);
-      float ramNorm = (MathF.Log2(ramGb) - MathF.Log2(64.0f)) / 2.0f;
+      float ramGb = Math.Clamp(node.RamTotalGb > MinValidRamGb ? node.RamTotalGb : DefaultRamGb, MinRamGb, MaxRamGb);
+      float ramNorm = (MathF.Log2(ramGb) - MathF.Log2(BaselineRamGb)) / RamLogDivisor;
 
       float cpuNorm = node.CpuCores is int cores && cores > 0
-         ? (MathF.Log2(Math.Clamp(cores, 2, 256)) - MathF.Log2(16.0f)) / 2.0f
-         : ramNorm * 0.6f;
+         ? (MathF.Log2(Math.Clamp(cores, MinCpuCores, MaxCpuCores)) - MathF.Log2(BaselineCpuCores)) / CpuLogDivisor
+         : ramNorm * CpuFallbackRamWeight;
 
-      float gpuNorm = node.GpuVramGb is float vram && vram > 0.5f
-         ? ((MathF.Log2(Math.Clamp(vram, 2.0f, 256.0f)) - MathF.Log2(16.0f)) / 2.5f) + 0.12f
-         : (node.GpuPercent.HasValue ? 0.10f : -0.35f);
+      float gpuNorm = node.GpuVramGb is float vram && vram > MinValidGpuVramGb
+         ? ((MathF.Log2(Math.Clamp(vram, MinGpuVramGb, MaxGpuVramGb)) - MathF.Log2(BaselineGpuVramGb)) / GpuLogDivisor) + GpuVramPresentBonus
+         : (node.GpuPercent.HasValue ? GpuTelemetryOnlyBonus : GpuAbsentPenalty);
 
-      float capacityScore = (ramNorm * 0.44f) + (cpuNorm * 0.34f) + (gpuNorm * 0.22f);
-      float heightScale = Math.Clamp(1.0f + (capacityScore * 0.52f), 0.52f, 1.55f);
-      float footprintScale = Math.Clamp(1.0f + (ramNorm * 0.20f) + (cpuNorm * 0.12f) + (gpuNorm * 0.08f), 0.68f, 1.38f);
+      float capacityScore = (ramNorm * CapacityRamWeight) + (cpuNorm * CapacityCpuWeight) + (gpuNorm * CapacityGpuWeight);
+      float heightScale = Math.Clamp(1.0f + (capacityScore * HeightScaleSlope), MinHeightScale, MaxHeightScale);
+      float footprintScale = Math.Clamp(
+         1.0f + (ramNorm * FootprintRamWeight) + (cpuNorm * FootprintCpuWeight) + (gpuNorm * FootprintGpuWeight),
+         MinFootprintScale,
+         MaxFootprintScale);
       return (heightScale, footprintScale);
    }
 
+   /// <summary>
+   /// Encodes the offline state of up to 31 bound entities into a compact integer bitmask.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>Bitmask where bit <c>i</c> is set when binding <c>i</c> is offline.</returns>
    public static int ComputeOfflineMask(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
       int mask = 0;
-      for(int i = 0; i < bindings.Count && i < 31; i++)
+      for(int i = 0; i < bindings.Count && i < MaxOfflineMaskBits; i++)
       {
          if(bindings[i].IsOffline)
          {
@@ -158,6 +579,11 @@ public static class MetropolisSceneBuilder
       return mask;
    }
 
+   /// <summary>
+   /// Generates the combined architectural triangle mesh for all bound host towers and workload pavilions.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>An indexed <see cref="MetropolisMeshData"/> buffer.</returns>
    public static MetropolisMeshData BuildHeroTowersMesh(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
       var mb = new MeshAccumulator();
@@ -169,6 +595,11 @@ public static class MetropolisSceneBuilder
       return mb.ToMeshData();
    }
 
+   /// <summary>
+   /// Builds all dynamic world geometry, optical connection ribbons, and telemetry packet seeds for the current topology.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>A complete <see cref="MetropolisDynamicWorld"/> bundle.</returns>
    public static MetropolisDynamicWorld BuildDynamicWorld(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
       string key = ComputeTopologyKey(bindings);
@@ -179,6 +610,17 @@ public static class MetropolisSceneBuilder
       return new MetropolisDynamicWorld(key, buildingsMesh, connectionsMesh, routes, packets);
    }
 
+   /// <summary>
+   /// Updates per-frame GPU instance data for all active telemetry packets traversing Metropolis connection routes.
+   /// </summary>
+   /// <param name="destination">Output span receiving updated per-packet instance payloads.</param>
+   /// <param name="fleet">Deterministic packet seed list.</param>
+   /// <param name="routes">Pre-sampled connection routes.</param>
+   /// <param name="heroBindings">Current hero and satellite bindings used to evaluate congestion.</param>
+   /// <param name="elapsedSeconds">Elapsed animation time in seconds.</param>
+   /// <param name="colors">Active linear Metropolis theme palette.</param>
+   /// <param name="spikeAmp">Current bottleneck spike intensity in [0, 1].</param>
+   /// <param name="nightFactor">Current night-watch dimming factor in [0, 1].</param>
    public static void UpdatePacketInstances(
       Span<PacketInstanceData> destination,
       IReadOnlyList<PacketSeed> fleet,
@@ -194,7 +636,7 @@ public static class MetropolisSceneBuilder
          return;
       }
 
-      float speedMul = (0.88f + (spikeAmp * 0.45f)) * (1.0f - (nightFactor * 0.25f));
+      float speedMul = (PacketBaseSpeedMul + (spikeAmp * PacketSpikeSpeedBoost)) * (1.0f - (nightFactor * PacketNightSpeedDampening));
       int count = Math.Min(destination.Length, fleet.Count);
 
       for(int i = 0; i < count; i++)
@@ -203,6 +645,16 @@ public static class MetropolisSceneBuilder
       }
    }
 
+   /// <summary>
+   /// Constructs a world transform matrix for a tilted horizontal orbital ring centered at the specified coordinates.
+   /// </summary>
+   /// <param name="cx">Center X coordinate in world units.</param>
+   /// <param name="cy">Center Y coordinate in world units.</param>
+   /// <param name="cz">Center Z coordinate in world units.</param>
+   /// <param name="radius">Ring radius in world units.</param>
+   /// <param name="tiltX">Tilt angle around the X axis in radians.</param>
+   /// <param name="tiltZ">Tilt angle around the Z axis in radians.</param>
+   /// <returns>The ring's world transform matrix.</returns>
    public static Matrix4x4 CreateHorizontalRingMatrix(float cx, float cy, float cz, float radius, float tiltX, float tiltZ)
    {
       float cosX = MathF.Cos(tiltX);
@@ -221,6 +673,14 @@ public static class MetropolisSceneBuilder
          cx, cy, cz, 1f);
    }
 
+   /// <summary>
+   /// Constructs a camera-facing spherical billboard world transform matrix.
+   /// </summary>
+   /// <param name="pos">Billboard center position in world space.</param>
+   /// <param name="camPos">Current camera world position.</param>
+   /// <param name="width">Billboard half-width scale in world units.</param>
+   /// <param name="height">Billboard half-height scale in world units.</param>
+   /// <returns>The billboard's world transform matrix.</returns>
    public static Matrix4x4 CreateBillboardMatrix(Vector3 pos, Vector3 camPos, float width, float height)
    {
       Vector3 toCam = NormalizeSafe(camPos - pos, Vector3.UnitZ);
@@ -237,16 +697,22 @@ public static class MetropolisSceneBuilder
          pos.X, pos.Y, pos.Z, 1f);
    }
 
+   /// <summary>
+   /// Constructs an axially aligned volumetric god-ray billboard matrix rotated around its shaft axis toward the camera.
+   /// </summary>
+   /// <param name="ray">God-ray placement and dimension specification.</param>
+   /// <param name="camPos">Current camera world position.</param>
+   /// <returns>The god-ray quad's world transform matrix.</returns>
    public static Matrix4x4 CreateGodRayMatrix(GodRaySpec ray, Vector3 camPos)
    {
-      Vector3 axis = NormalizeSafe(new Vector3(ray.LeanX, 1.0f, 0.08f), Vector3.UnitY);
+      Vector3 axis = NormalizeSafe(new Vector3(ray.LeanX, 1.0f, GodRayForwardLeanZ), Vector3.UnitY);
       Vector3 toCam = NormalizeSafe(camPos - ray.BasePosition, Vector3.UnitZ);
       Vector3 right = NormalizeSafe(Vector3.Cross(axis, toCam), Vector3.UnitX);
       Vector3 fwd = NormalizeSafe(Vector3.Cross(right, axis), Vector3.UnitZ);
-      Vector3 center = ray.BasePosition + (axis * (ray.Height * 0.5f));
+      Vector3 center = ray.BasePosition + (axis * (ray.Height * HalfFactor));
 
       Vector3 rx = right * ray.Width;
-      Vector3 ay = axis * (ray.Height * 0.5f);
+      Vector3 ay = axis * (ray.Height * HalfFactor);
 
       return new Matrix4x4(
          rx.X, rx.Y, rx.Z, 0f,
@@ -255,12 +721,18 @@ public static class MetropolisSceneBuilder
          center.X, center.Y, center.Z, 1f);
    }
 
+   /// <summary>
+   /// Scales a base hero slot's height, spire height, and footprint radius according to hardware capacity.
+   /// </summary>
+   /// <param name="baseSlot">Base anchor slot template.</param>
+   /// <param name="node">Telemetry record supplying hardware specs.</param>
+   /// <returns>A hardware-scaled <see cref="MetropolisHeroSlot"/>.</returns>
    private static MetropolisHeroSlot ScaleSlotForHardware(MetropolisHeroSlot baseSlot, NodeTelemetry? node)
    {
       (float heightScale, float footprintScale) = ComputeHardwareScale(node);
-      float scaledHeight = MathF.Round(62.0f * heightScale * 10f) / 10f;
-      float scaledRadius = MathF.Round(9.5f * footprintScale * 10f) / 10f;
-      float spireDelta = MathF.Max(8.0f, 13.5f * heightScale);
+      float scaledHeight = MathF.Round(ReferenceTowerHeight * heightScale * TenthsRoundingScale) / TenthsRoundingScale;
+      float scaledRadius = MathF.Round(ReferenceTowerRadius * footprintScale * TenthsRoundingScale) / TenthsRoundingScale;
+      float spireDelta = MathF.Max(MinSpireDelta, ReferenceSpireDelta * heightScale);
       return baseSlot with
       {
          Height = scaledHeight,
@@ -269,6 +741,13 @@ public static class MetropolisSceneBuilder
       };
    }
 
+   /// <summary>
+   /// Binds the local host telemetry record to slot 0, or produces a standby binding when unavailable.
+   /// </summary>
+   /// <param name="baseSlot">Slot 0 anchor template.</param>
+   /// <param name="node">Local host telemetry, or <see langword="null"/> if absent.</param>
+   /// <param name="redacted">Whether to redact the host display name.</param>
+   /// <returns>The local host <see cref="MetropolisHeroBinding"/>.</returns>
    private static MetropolisHeroBinding BindLocalSlot(MetropolisHeroSlot baseSlot, NodeTelemetry? node, bool redacted)
    {
       MetropolisHeroSlot slot = ScaleSlotForHardware(baseSlot, node);
@@ -279,15 +758,23 @@ public static class MetropolisSceneBuilder
 
       string rawName = string.IsNullOrWhiteSpace(node.Label) ? slot.RedactedName : node.Label.ToUpperInvariant();
       string displayName = redacted ? slot.RedactedName : rawName;
-      float cpu = Math.Clamp(node.CpuPercent, 0f, 100f);
-      float? gpu = node.GpuPercent is float g ? Math.Clamp(g, 0f, 100f) : null;
+      float cpu = Math.Clamp(node.CpuPercent, 0f, MaxPercent);
+      float? gpu = node.GpuPercent is float g ? Math.Clamp(g, 0f, MaxPercent) : null;
       bool isBottlenecked = cpu >= BottleneckThresholdPercent || (gpu ?? 0f) >= BottleneckThresholdPercent;
-      float loadFactor = MathF.Max(cpu, gpu ?? cpu) / 100f;
+      float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
       return new MetropolisHeroBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, false, node.ActiveAgents, "local");
    }
 
+   /// <summary>
+   /// Binds a remote peer telemetry record to its assigned Metropolis hero slot.
+   /// </summary>
+   /// <param name="baseSlot">Peer anchor slot template.</param>
+   /// <param name="node">Remote peer telemetry record.</param>
+   /// <param name="redacted">Whether to redact the peer display name.</param>
+   /// <param name="forceBottleneck">Whether to force bottlenecked utilization thresholds on this peer.</param>
+   /// <returns>The remote peer <see cref="MetropolisHeroBinding"/>.</returns>
    private static MetropolisHeroBinding BindPeerSlot(
       MetropolisHeroSlot baseSlot,
       NodeTelemetry node,
@@ -308,21 +795,27 @@ public static class MetropolisSceneBuilder
          return new MetropolisHeroBinding(slot, displayName, "NO TELEMETRY", "standby", 0f, false, false, 0, "peer");
       }
 
-      float cpu = Math.Clamp(node.CpuPercent, 0f, 100f);
-      float? gpu = node.GpuPercent is float g ? Math.Clamp(g, 0f, 100f) : null;
+      float cpu = Math.Clamp(node.CpuPercent, 0f, MaxPercent);
+      float? gpu = node.GpuPercent is float g ? Math.Clamp(g, 0f, MaxPercent) : null;
       if(forceBottleneck)
       {
-         cpu = MathF.Max(cpu, 86f);
-         gpu = MathF.Max(gpu ?? 88f, 94f);
+         cpu = MathF.Max(cpu, ForcedBottleneckMinCpuPercent);
+         gpu = MathF.Max(gpu ?? ForcedBottleneckDefaultGpuPercent, ForcedBottleneckMinGpuPercent);
       }
 
       bool isBottlenecked = cpu >= BottleneckThresholdPercent || (gpu ?? 0f) >= BottleneckThresholdPercent;
-      float loadFactor = MathF.Max(cpu, gpu ?? cpu) / 100f;
+      float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
       return new MetropolisHeroBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, false, node.ActiveAgents, "peer");
    }
 
+   /// <summary>
+   /// Appends satellite pavilion bindings for active agent threads and connected local LLM digest services.
+   /// </summary>
+   /// <param name="bindings">Target binding list to append to.</param>
+   /// <param name="snapshot">Live telemetry snapshot.</param>
+   /// <param name="redacted">Whether satellite project labels should be redacted.</param>
    private static void AppendRealSatelliteEntities(
       List<MetropolisHeroBinding> bindings,
       VigiliaSnapshot snapshot,
@@ -336,10 +829,18 @@ public static class MetropolisSceneBuilder
       {
          ThreadSummary thread = threads[i];
          Vector3 pos = s_satelliteAnchors[satIdx];
-         float subBoost = Math.Clamp(thread.ActiveSubagents, 0, 4) * 3.2f;
-         float height = 22.0f + subBoost + ((i % 2) * 2.5f);
-         int slotId = 100 + satIdx;
-         var slot = new MetropolisHeroSlot(slotId, 0.0f, pos, height, height + 7.5f, 5.5f, "accent", string.Format(CultureInfo.InvariantCulture, "WORK-{0:D2}", satIdx + 1));
+         float subBoost = Math.Clamp(thread.ActiveSubagents, 0, MaxSubagentBoostCount) * SubagentHeightBoost;
+         float height = SatelliteBaseHeight + subBoost + ((i % SatelliteHeightParity) * SatelliteParityHeightStep);
+         int slotId = WorkloadSlotIdBase + satIdx;
+         var slot = new MetropolisHeroSlot(
+            slotId,
+            RoleSatellite,
+            pos,
+            height,
+            height + WorkloadSpireDelta,
+            WorkloadSlotRadius,
+            "accent",
+            string.Format(CultureInfo.InvariantCulture, "WORK-{0:D2}", satIdx + 1));
 
          string proj = string.IsNullOrWhiteSpace(thread.Project) ? "TASK" : thread.Project.ToUpperInvariant();
          string label = redacted
@@ -350,7 +851,7 @@ public static class MetropolisSceneBuilder
             ? string.Format(CultureInfo.InvariantCulture, "{0} SUB · {1}", thread.ActiveSubagents, status)
             : status;
 
-         bindings.Add(new MetropolisHeroBinding(slot, label, metrics, "accent", 0.55f, false, false, thread.ActiveSubagents, "workload"));
+         bindings.Add(new MetropolisHeroBinding(slot, label, metrics, "accent", WorkloadDefaultLoadFactor, false, false, thread.ActiveSubagents, "workload"));
          satIdx++;
       }
 
@@ -358,12 +859,20 @@ public static class MetropolisSceneBuilder
          && satIdx < s_satelliteAnchors.Length)
       {
          Vector3 llmPos = s_satelliteAnchors[satIdx];
-         var llmSlot = new MetropolisHeroSlot(120, 0.0f, llmPos, 26.0f, 33.5f, 5.8f, "amber", "LLM-SVC");
+         var llmSlot = new MetropolisHeroSlot(LlmServiceSlotId, RoleSatellite, llmPos, LlmServiceHeight, LlmServiceSpireTop, LlmServiceRadius, "amber", "LLM-SVC");
          string llmLabel = redacted ? "SVC-LLM" : "LOCAL LLM";
-         bindings.Add(new MetropolisHeroBinding(llmSlot, llmLabel, "DIGEST ENGINE", "amber", 0.45f, false, false, 0, "service"));
+         bindings.Add(new MetropolisHeroBinding(llmSlot, llmLabel, "DIGEST ENGINE", "amber", LlmServiceLoadFactor, false, false, 0, "service"));
       }
    }
 
+   /// <summary>
+   /// Formats a concise HUD callout metrics line summarizing CPU, GPU, bottleneck, and agent counts.
+   /// </summary>
+   /// <param name="cpu">Clamped CPU utilization percentage.</param>
+   /// <param name="gpu">Optional clamped GPU utilization percentage.</param>
+   /// <param name="activeAgents">Count of active agents running on the host.</param>
+   /// <param name="isBottlenecked">Whether the host is currently bottlenecked.</param>
+   /// <returns>The formatted metrics summary string.</returns>
    private static string FormatNodeMetrics(float cpu, float? gpu, int activeAgents, bool isBottlenecked)
    {
       int cpuInt = (int)MathF.Round(cpu);
@@ -384,16 +893,22 @@ public static class MetropolisSceneBuilder
       return core;
    }
 
+   /// <summary>
+   /// Dispatches mesh generation for a single bound host citadel, offline lattice tower, or satellite pavilion.
+   /// </summary>
+   /// <param name="mb">Target mesh accumulator.</param>
+   /// <param name="binding">Entity binding to build.</param>
+   /// <param name="entityOrder">Zero-based order index used to assign unique satellite building IDs.</param>
    private static void AddEntityBuilding(MeshAccumulator mb, MetropolisHeroBinding binding, int entityOrder)
    {
       MetropolisHeroSlot slot = binding.Slot;
       if(binding.IsSatellite)
       {
-         AddWorkloadPavilion(mb, slot, binding.ActiveAgents, entityOrder + 40);
+         AddWorkloadPavilion(mb, slot, binding.ActiveAgents, entityOrder + SatelliteBuildingIdBase);
          return;
       }
 
-      float ws = Math.Clamp(slot.Radius / 9.5f, 0.65f, 1.45f);
+      float ws = Math.Clamp(slot.Radius / ReferenceTowerRadius, MinWidthScale, MaxWidthScale);
       if(binding.IsOffline)
       {
          AddSteelLatticeTower(mb, slot.SlotIndex + 1, slot.RoleId, slot.Position.X, slot.Position.Z, slot.Height, ws);
@@ -403,6 +918,12 @@ public static class MetropolisSceneBuilder
       AddActiveFleetCitadel(mb, slot, ws);
    }
 
+   /// <summary>
+   /// Selects and builds the distinct architectural citadel silhouette assigned to an online fleet slot.
+   /// </summary>
+   /// <param name="mb">Target mesh accumulator.</param>
+   /// <param name="slot">Scaled hero slot placement and dimensions.</param>
+   /// <param name="ws">Footprint width scale factor.</param>
    private static void AddActiveFleetCitadel(MeshAccumulator mb, MetropolisHeroSlot slot, float ws)
    {
       float cx = slot.Position.X;
@@ -411,19 +932,19 @@ public static class MetropolisSceneBuilder
       float role = slot.RoleId;
       float h0 = slot.Height;
 
-      if(slot.SlotIndex == 0)
+      if(slot.SlotIndex == SlotIndexWorkstation)
       {
          AddWorkstationCitadel(mb, id, role, cx, cz, h0, ws);
       }
-      else if(slot.SlotIndex == 1)
+      else if(slot.SlotIndex == SlotIndexComputeMonolith)
       {
          AddComputeMonolith(mb, id, role, cx, cz, h0, ws);
       }
-      else if(slot.SlotIndex == 2)
+      else if(slot.SlotIndex == SlotIndexCrystallineSpire)
       {
          AddCrystallineSpire(mb, id, role, cx, cz, h0, ws);
       }
-      else if(slot.SlotIndex == 3)
+      else if(slot.SlotIndex == SlotIndexGatewayFortress)
       {
          AddGatewayFortress(mb, id, role, cx, cz, h0, ws);
       }
@@ -433,161 +954,268 @@ public static class MetropolisSceneBuilder
       }
    }
 
+   /// <summary>
+   /// Appends a two-tier smoked-glass pavilion with rooftop antennas scaled by active subagent count.
+   /// </summary>
+   /// <param name="mb">Target mesh accumulator.</param>
+   /// <param name="slot">Satellite slot bounds and world placement.</param>
+   /// <param name="subagents">Number of active subagents represented as rooftop antenna pods.</param>
+   /// <param name="bldId">Unique shader building identifier.</param>
    private static void AddWorkloadPavilion(MeshAccumulator mb, MetropolisHeroSlot slot, int subagents, int bldId)
    {
       // Sleek architectural smoked-glass compute pavilion representing a real active T3 thread or connected service
       float cx = slot.Position.X;
       float cz = slot.Position.Z;
       float h = slot.Height;
-      float lowerH = h * 0.56f;
-      float mechH = 1.6f;
-      float upperY = lowerH + mechH;
-      float upperH = MathF.Max(4.0f, h - upperY);
+      float lowerH = h * WorkloadLowerHeightRatio;
+      float upperY = lowerH + WorkloadMechBandHeight;
+      float upperH = MathF.Max(WorkloadMinUpperHeight, h - upperY);
 
-      mb.AddBox(cx, 0f, cz, 8.6f, lowerH, 8.6f, bldId, 0f, h, 0f, 1f);
-      mb.AddBox(cx, lowerH, cz, 8.0f, mechH, 8.0f, bldId, 0f, h, 5f, 1f);
-      mb.AddBox(cx, upperY, cz, 7.0f, upperH, 7.0f, bldId, 0f, h, 0f, 1f);
-      AddProudCornerPilasters(mb, cx, cz, 4.3f, 4.3f, 0f, lowerH, 0.56f, bldId, 0f, h);
-      AddProudCornerPilasters(mb, cx, cz, 3.5f, 3.5f, upperY, upperH, 0.44f, bldId, 0f, h);
+      mb.AddBox(cx, 0f, cz, WorkloadLowerFootprint, lowerH, WorkloadLowerFootprint, bldId, RoleSatellite, h, PartTypeGlassFacade, RoofTypeStructural);
+      mb.AddBox(cx, lowerH, cz, WorkloadMechFootprint, WorkloadMechBandHeight, WorkloadMechFootprint, bldId, RoleSatellite, h, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(cx, upperY, cz, WorkloadUpperFootprint, upperH, WorkloadUpperFootprint, bldId, RoleSatellite, h, PartTypeGlassFacade, RoofTypeStructural);
+      AddProudCornerPilasters(mb, cx, cz, WorkloadLowerPilasterHalf, WorkloadLowerPilasterHalf, 0f, lowerH, WorkloadLowerPilasterSize, bldId, RoleSatellite, h);
+      AddProudCornerPilasters(mb, cx, cz, WorkloadUpperPilasterHalf, WorkloadUpperPilasterHalf, upperY, upperH, WorkloadUpperPilasterSize, bldId, RoleSatellite, h);
 
       // Rooftop mechanical core + spire scaled by real active subagents
-      mb.AddBox(cx, h, cz, 3.6f, 2.2f, 3.6f, bldId, 0f, h, 5f, 1f);
-      mb.AddBox(cx, h + 2.2f, cz, 0.16f, 5.2f, 0.16f, bldId, 0f, h, 2f, 2f);
+      mb.AddBox(cx, h, cz, WorkloadRoofCoreFootprint, WorkloadRoofCoreHeight, WorkloadRoofCoreFootprint, bldId, RoleSatellite, h, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(cx, h + WorkloadRoofCoreHeight, cz, WorkloadMainSpireWidth, WorkloadMainSpireHeight, WorkloadMainSpireWidth, bldId, RoleSatellite, h, PartTypeSpireAntenna, RoofTypeSpireTip);
 
-      int antennaPods = Math.Min(subagents, 3);
+      int antennaPods = Math.Min(subagents, WorkloadMaxAntennaPods);
       for(int a = 0; a < antennaPods; a++)
       {
-         float ang = (a / (float)Math.Max(1, antennaPods)) * MathF.PI * 2f;
-         mb.AddBox(cx + (MathF.Cos(ang) * 2.2f), h, cz + (MathF.Sin(ang) * 2.2f), 0.14f, 3.8f + (a * 0.7f), 0.14f, bldId, 0f, h, 2f, 2f);
+         float ang = (a / (float)Math.Max(1, antennaPods)) * FullCircleRadians;
+         mb.AddBox(
+            cx + (MathF.Cos(ang) * WorkloadAntennaRingRadius),
+            h,
+            cz + (MathF.Sin(ang) * WorkloadAntennaRingRadius),
+            WorkloadAntennaWidth,
+            WorkloadAntennaBaseHeight + (a * WorkloadAntennaStepHeight),
+            WorkloadAntennaWidth,
+            bldId,
+            RoleSatellite,
+            h,
+            PartTypeSpireAntenna,
+            RoofTypeSpireTip);
       }
    }
 
+   /// <summary>
+   /// Builds the tiered central workstation citadel with proud pilasters, vertical accent coves, and dual spires.
+   /// </summary>
    private static void AddWorkstationCitadel(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 82.5f;
-      mb.AddBox(cx, 0f, cz, 16.0f * ws, 14.0f * hs, 16.0f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 14.0f * hs, cz, 16.6f * ws, 0.8f * hs, 16.6f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, 14.8f * hs, cz, 12.8f * ws, 31.2f * hs, 12.8f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 46.0f * hs, cz, 12.0f * ws, 2.4f * hs, 12.0f * ws, id, role, h0, 5f, 1f);
-      mb.AddBox(cx, 48.4f * hs, cz, 12.6f * ws, 0.7f * hs, 12.6f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, 49.1f * hs, cz, 10.2f * ws, 17.4f * hs, 10.2f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 66.5f * hs, cz, 9.4f * ws, 2.0f * hs, 9.4f * ws, id, role, h0, 5f, 1f);
-      mb.AddBox(cx, 68.5f * hs, cz, 8.0f * ws, 9.5f * hs, 8.0f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 78.0f * hs, cz, 5.8f * ws, 4.5f * hs, 5.8f * ws, id, role, h0, 1f, 1f);
+      float hs = h0 / WorkstationReferenceHeight;
+      AddTowerSections(mb, s_workstationSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerPilasters(mb, s_workstationPilasters, id, role, cx, cz, h0, hs, ws);
 
-      AddProudCornerPilasters(mb, cx, cz, 8.0f * ws, 8.0f * ws, 0f, 14.0f * hs, 1.15f * ws, id, role, h0);
-      AddProudCornerPilasters(mb, cx, cz, 6.4f * ws, 6.4f * ws, 14.8f * hs, 31.2f * hs, 0.98f * ws, id, role, h0);
-      AddProudCornerPilasters(mb, cx, cz, 5.1f * ws, 5.1f * ws, 49.1f * hs, 17.4f * hs, 0.78f * ws, id, role, h0);
+      float coveOffset = WorkstationCoveOffset * ws;
+      float coveFace = (WorkstationCoveFaceBase * ws) + WorkstationCoveFaceOutset;
+      AddWorkstationCoveFacePair(mb, cx, cz, -coveOffset, coveFace, hs, id, role, h0);
+      AddWorkstationCoveFacePair(mb, cx, cz, coveOffset, coveFace, hs, id, role, h0);
 
-      float[] coveOffsets = [-2.5f * ws, 2.5f * ws];
-      float coveFace = (6.4f * ws) + 0.16f;
-      foreach(float off in coveOffsets)
-      {
-         mb.AddBox(cx + off, 15.2f * hs, cz + coveFace, 0.20f, 30.4f * hs, 0.22f, id, role, h0, 3f, 1f);
-         mb.AddBox(cx + off, 15.2f * hs, cz - coveFace, 0.20f, 30.4f * hs, 0.22f, id, role, h0, 3f, 1f);
-         mb.AddBox(cx + coveFace, 15.2f * hs, cz + off, 0.22f, 30.4f * hs, 0.20f, id, role, h0, 3f, 1f);
-         mb.AddBox(cx - coveFace, 15.2f * hs, cz + off, 0.22f, 30.4f * hs, 0.20f, id, role, h0, 3f, 1f);
-      }
-
-      mb.AddBox(cx, h0, cz, 2.2f * ws, 2.6f * hs, 2.2f * ws, id, role, h0, 5f, 1f);
-      mb.AddBox(cx - (1.6f * ws), h0, cz + (0.5f * ws), 0.22f, 13.5f * hs, 0.22f, id, role, h0, 2f, 2f);
-      mb.AddBox(cx + (1.7f * ws), h0, cz - (0.5f * ws), 0.18f, 10.2f * hs, 0.18f, id, role, h0, 2f, 2f);
+      mb.AddBox(cx, h0, cz, WorkstationRoofCoreFootprint * ws, WorkstationRoofCoreHeight * hs, WorkstationRoofCoreFootprint * ws, id, role, h0, PartTypeMechanicalCore, RoofTypeStructural);
+      AddTowerSpires(mb, s_workstationSpires, id, role, cx, cz, h0, hs, ws);
    }
 
+   /// <summary>
+   /// Appends vertical illuminated accent cove fins on all four cardinal faces at a given lateral offset.
+   /// </summary>
+   private static void AddWorkstationCoveFacePair(
+      MeshAccumulator mb,
+      float cx,
+      float cz,
+      float lateralOffset,
+      float faceDistance,
+      float hs,
+      float id,
+      float role,
+      float h0)
+   {
+      float baseY = WorkstationCoveBaseY * hs;
+      float height = WorkstationCoveHeight * hs;
+      mb.AddBox(cx + lateralOffset, baseY, cz + faceDistance, WorkstationCoveWidth, height, WorkstationCoveDepth, id, role, h0, PartTypeAccentCove, RoofTypeStructural);
+      mb.AddBox(cx + lateralOffset, baseY, cz - faceDistance, WorkstationCoveWidth, height, WorkstationCoveDepth, id, role, h0, PartTypeAccentCove, RoofTypeStructural);
+      mb.AddBox(cx + faceDistance, baseY, cz + lateralOffset, WorkstationCoveDepth, height, WorkstationCoveWidth, id, role, h0, PartTypeAccentCove, RoofTypeStructural);
+      mb.AddBox(cx - faceDistance, baseY, cz + lateralOffset, WorkstationCoveDepth, height, WorkstationCoveWidth, id, role, h0, PartTypeAccentCove, RoofTypeStructural);
+   }
+
+   /// <summary>
+   /// Builds the tapered heavy compute monolith citadel assigned to slot 1.
+   /// </summary>
    private static void AddComputeMonolith(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 68.0f;
-      mb.AddTaperedBox(cx, 0f, cz, 16.0f * ws, 16.0f * ws, 13.6f * ws, 13.6f * ws, 18.0f * hs, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 18.0f * hs, cz, 14.0f * ws, 1.2f * hs, 14.0f * ws, id, role, h0, 1f, 1f);
-      mb.AddTaperedBox(cx, 19.2f * hs, cz, 13.4f * ws, 13.4f * ws, 11.4f * ws, 11.4f * ws, 33.3f * hs, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 52.5f * hs, cz, 11.0f * ws, 2.2f * hs, 11.0f * ws, id, role, h0, 5f, 1f);
-      mb.AddBox(cx, 54.7f * hs, cz, 12.0f * ws, 0.8f * hs, 12.0f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, 55.5f * hs, cz, 11.2f * ws, 8.0f * hs, 11.2f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 63.5f * hs, cz, 8.6f * ws, 4.5f * hs, 8.6f * ws, id, role, h0, 1f, 1f);
-
-      AddProudCornerPilasters(mb, cx, cz, 5.6f * ws, 5.6f * ws, 55.5f * hs, 8.0f * hs, 0.78f * ws, id, role, h0);
-      mb.AddBox(cx - (1.8f * ws), h0, cz + (0.7f * ws), 0.22f, 13.5f * hs, 0.22f, id, role, h0, 2f, 2f);
-      mb.AddBox(cx + (2.0f * ws), h0, cz - (0.9f * ws), 0.18f, 9.6f * hs, 0.18f, id, role, h0, 2f, 2f);
+      float hs = h0 / ComputeMonolithReferenceHeight;
+      AddTowerSections(mb, s_computeMonolithSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerPilasters(mb, s_computeMonolithPilasters, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_computeMonolithSpires, id, role, cx, cz, h0, hs, ws);
    }
 
+   /// <summary>
+   /// Builds the slender crystalline spire citadel assigned to slot 2.
+   /// </summary>
    private static void AddCrystallineSpire(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 64.5f;
-      mb.AddTaperedBox(cx, 0f, cz, 14.8f * ws, 14.8f * ws, 12.0f * ws, 12.0f * ws, 22.0f * hs, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 22.0f * hs, cz, 12.4f * ws, 0.8f * hs, 12.4f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, 22.8f * hs, cz, 11.6f * ws, 28.7f * hs, 11.6f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 51.5f * hs, cz, 10.6f * ws, 1.9f * hs, 10.6f * ws, id, role, h0, 5f, 1f);
-      mb.AddBox(cx, 53.4f * hs, cz, 9.4f * ws, 8.1f * hs, 9.4f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 61.5f * hs, cz, 6.4f * ws, 3.0f * hs, 6.4f * ws, id, role, h0, 1f, 1f);
-
-      AddProudCornerPilasters(mb, cx, cz, 5.8f * ws, 5.8f * ws, 22.8f * hs, 28.7f * hs, 0.88f * ws, id, role, h0);
-      mb.AddBox(cx, h0, cz, 0.22f, 13.5f * hs, 0.22f, id, role, h0, 2f, 2f);
+      float hs = h0 / CrystallineSpireReferenceHeight;
+      AddTowerSections(mb, s_crystallineSpireSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerPilasters(mb, s_crystallineSpirePilasters, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_crystallineSpireSpires, id, role, cx, cz, h0, hs, ws);
    }
 
+   /// <summary>
+   /// Builds the triple-wing gateway fortress citadel assigned to slot 3.
+   /// </summary>
    private static void AddGatewayFortress(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 62.2f;
-      mb.AddBox(cx, 0f, cz, 16.4f * ws, 16.0f * hs, 12.2f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 16.0f * hs, cz, 16.8f * ws, 0.7f * hs, 12.6f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx - (5.0f * ws), 16.7f * hs, cz, 5.4f * ws, 41.3f * hs, 9.8f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 16.7f * hs, cz, 4.4f * ws, 41.3f * hs, 8.2f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx + (5.0f * ws), 16.7f * hs, cz, 5.4f * ws, 41.3f * hs, 9.8f * ws, id, role, h0, 0f, 1f);
-
-      mb.AddBox(cx, 58.0f * hs, cz, 12.8f * ws, 4.2f * hs, 8.4f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx - (1.3f * ws), h0, cz, 0.22f, 12.8f * hs, 0.22f, id, role, h0, 2f, 2f);
-      mb.AddBox(cx + (1.7f * ws), h0, cz, 0.18f, 9.0f * hs, 0.18f, id, role, h0, 2f, 2f);
+      float hs = h0 / GatewayFortressReferenceHeight;
+      AddTowerSections(mb, s_gatewayFortressSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_gatewayFortressSpires, id, role, cx, cz, h0, hs, ws);
    }
 
+   /// <summary>
+   /// Builds the tapered outer-rim fleet tower silhouette for slots 4 and above.
+   /// </summary>
    private static void AddOuterRimTower(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 64.0f;
-      mb.AddTaperedBox(cx, 0f, cz, 14.4f * ws, 14.4f * ws, 11.4f * ws, 11.4f * ws, 26.0f * hs, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 26.0f * hs, cz, 11.8f * ws, 0.7f * hs, 11.8f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, 26.7f * hs, cz, 10.6f * ws, 28.6f * hs, 10.6f * ws, id, role, h0, 0f, 1f);
-      mb.AddBox(cx, 55.3f * hs, cz, 7.4f * ws, 8.7f * hs, 7.4f * ws, id, role, h0, 1f, 1f);
-      mb.AddBox(cx, h0, cz, 0.20f, 11.0f * hs, 0.20f, id, role, h0, 2f, 2f);
+      float hs = h0 / OuterRimReferenceHeight;
+      AddTowerSections(mb, s_outerRimSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_outerRimSpires, id, role, cx, cz, h0, hs, ws);
    }
 
+   /// <summary>
+   /// Emits all scaled tapered or rectangular body tiers defined in a tower blueprint table.
+   /// </summary>
+   private static void AddTowerSections(
+      MeshAccumulator mb,
+      ReadOnlySpan<TowerSectionSpec> sections,
+      float id,
+      float role,
+      float cx,
+      float cz,
+      float h0,
+      float hs,
+      float ws)
+   {
+      foreach(TowerSectionSpec section in sections)
+      {
+         mb.AddTaperedBox(
+            cx + (section.OffsetX * ws),
+            section.BaseY * hs,
+            cz,
+            section.BottomWidth * ws,
+            section.BottomDepth * ws,
+            section.TopWidth * ws,
+            section.TopDepth * ws,
+            section.Height * hs,
+            id,
+            role,
+            h0,
+            section.PartType,
+            section.RoofType);
+      }
+   }
+
+   /// <summary>
+   /// Emits scaled proud corner pilaster tiers defined in a tower blueprint table.
+   /// </summary>
+   private static void AddTowerPilasters(
+      MeshAccumulator mb,
+      ReadOnlySpan<PilasterTierSpec> tiers,
+      float id,
+      float role,
+      float cx,
+      float cz,
+      float h0,
+      float hs,
+      float ws)
+   {
+      foreach(PilasterTierSpec tier in tiers)
+      {
+         AddProudCornerPilasters(
+            mb,
+            cx,
+            cz,
+            tier.WallHalfWidth * ws,
+            tier.WallHalfDepth * ws,
+            tier.BaseY * hs,
+            tier.Height * hs,
+            tier.Size * ws,
+            id,
+            role,
+            h0);
+      }
+   }
+
+   /// <summary>
+   /// Emits rooftop antenna spires defined in a tower blueprint table.
+   /// </summary>
+   private static void AddTowerSpires(
+      MeshAccumulator mb,
+      ReadOnlySpan<SpireMastSpec> masts,
+      float id,
+      float role,
+      float cx,
+      float cz,
+      float h0,
+      float hs,
+      float ws)
+   {
+      foreach(SpireMastSpec mast in masts)
+      {
+         mb.AddBox(
+            cx + (mast.OffsetX * ws),
+            h0,
+            cz + (mast.OffsetZ * ws),
+            mast.Width,
+            mast.Height * hs,
+            mast.Width,
+            id,
+            role,
+            h0,
+            PartTypeSpireAntenna,
+            RoofTypeSpireTip);
+      }
+   }
+
+   /// <summary>
+   /// Builds an open steel-lattice radio tower silhouette representing an offline peer node.
+   /// </summary>
    private static void AddSteelLatticeTower(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / 64.0f;
-      mb.AddBox(cx, 0f, cz, 12.0f * ws, 2.5f * hs, 12.0f * ws, id, role, h0, 4f, 4f);
+      float hs = h0 / LatticeReferenceHeight;
+      mb.AddBox(cx, 0f, cz, LatticeBaseFootprint * ws, LatticeBaseHeight * hs, LatticeBaseFootprint * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
 
-      (float Y, float R)[] levels =
-      [
-         (2.5f * hs, 5.5f * ws),
-         (12.5f * hs, 4.3f * ws),
-         (23.0f * hs, 3.2f * ws),
-         (33.5f * hs, 2.4f * ws),
-         (44.0f * hs, 1.75f * ws),
-         (53.0f * hs, 1.3f * ws),
-         (60.0f * hs, 0.95f * ws),
-         (64.0f * hs, 0.65f * ws),
-      ];
-
-      for(int i = 0; i < levels.Length - 1; i++)
+      for(int i = 0; i < s_latticeLevels.Length - 1; i++)
       {
-         Vector3[] a = GetLatticeCorners(cx, cz, levels[i].Y, levels[i].R);
-         Vector3[] b = GetLatticeCorners(cx, cz, levels[i + 1].Y, levels[i + 1].R);
-         float legR = MathF.Max(0.16f, (0.36f - (i * 0.025f)) * ws);
-         float braceR = MathF.Max(0.10f, (0.21f - (i * 0.012f)) * ws);
+         Vector3[] a = GetLatticeCorners(cx, cz, s_latticeLevels[i].BaseY * hs, s_latticeLevels[i].Radius * ws);
+         Vector3[] b = GetLatticeCorners(cx, cz, s_latticeLevels[i + 1].BaseY * hs, s_latticeLevels[i + 1].Radius * ws);
+         float legR = MathF.Max(LatticeMinLegRadius, (LatticeBaseLegRadius - (i * LatticeLegRadiusTaper)) * ws);
+         float braceR = MathF.Max(LatticeMinBraceRadius, (LatticeBaseBraceRadius - (i * LatticeBraceRadiusTaper)) * ws);
 
-         for(int c = 0; c < 4; c++)
+         for(int c = 0; c < LatticeCornerCount; c++)
          {
-            int nc = (c + 1) % 4;
-            mb.AddBeam(a[c], b[c], legR, id, role, h0, 4f);
-            mb.AddBeam(b[c], b[nc], braceR, id, role, h0, 4f);
-            mb.AddBeam(a[c], b[nc], braceR * 0.85f, id, role, h0, 4f);
-            mb.AddBeam(a[nc], b[c], braceR * 0.85f, id, role, h0, 4f);
+            int nc = (c + 1) % LatticeCornerCount;
+            mb.AddBeam(a[c], b[c], legR, id, role, h0, PartTypeSteelLattice);
+            mb.AddBeam(b[c], b[nc], braceR, id, role, h0, PartTypeSteelLattice);
+            mb.AddBeam(a[c], b[nc], braceR * LatticeDiagonalBraceScale, id, role, h0, PartTypeSteelLattice);
+            mb.AddBeam(a[nc], b[c], braceR * LatticeDiagonalBraceScale, id, role, h0, PartTypeSteelLattice);
          }
       }
 
-      mb.AddBox(cx, 53.0f * hs, cz, 5.2f * ws, 0.65f * hs, 5.2f * ws, id, role, h0, 4f, 4f);
-      mb.AddBox(cx, 59.4f * hs, cz, 7.2f * ws, 0.55f * hs, 1.5f * ws, id, role, h0, 4f, 4f);
-      mb.AddBox(cx, 60.1f * hs, cz, 1.5f * ws, 0.55f * hs, 7.2f * ws, id, role, h0, 4f, 4f);
-      mb.AddBox(cx, h0, cz, 0.34f, 3.2f * hs, 0.34f, id, role, h0, 4f, 4f);
+      mb.AddBox(cx, LatticePlatformLowerY * hs, cz, LatticePlatformLowerWidth * ws, LatticePlatformLowerHeight * hs, LatticePlatformLowerWidth * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
+      mb.AddBox(cx, LatticeCrossbarFirstY * hs, cz, LatticeCrossbarLength * ws, LatticeCrossbarHeight * hs, LatticeCrossbarWidth * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
+      mb.AddBox(cx, LatticeCrossbarSecondY * hs, cz, LatticeCrossbarWidth * ws, LatticeCrossbarHeight * hs, LatticeCrossbarLength * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
+      mb.AddBox(cx, h0, cz, LatticeMastWidth, LatticeMastHeight * hs, LatticeMastWidth, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
    }
 
+   /// <summary>
+   /// Computes the four horizontal corner points of a square steel-lattice tier.
+   /// </summary>
+   /// <param name="cx">Tower center X coordinate.</param>
+   /// <param name="cz">Tower center Z coordinate.</param>
+   /// <param name="y">Tier elevation in world units.</param>
+   /// <param name="r">Half-width radius of the tier.</param>
+   /// <returns>Four corner positions ordered clockwise around the Y axis.</returns>
    private static Vector3[] GetLatticeCorners(float cx, float cz, float y, float r) =>
    [
       new(cx - r, y, cz - r),
@@ -596,6 +1224,9 @@ public static class MetropolisSceneBuilder
       new(cx - r, y, cz + r),
    ];
 
+   /// <summary>
+   /// Adds four proud structural corner pilasters outside a building tier's facade perimeter.
+   /// </summary>
    private static void AddProudCornerPilasters(
       MeshAccumulator mb,
       float cx,
@@ -609,28 +1240,33 @@ public static class MetropolisSceneBuilder
       float role,
       float towerH)
    {
-      if(height <= 0.1f)
+      if(height <= PilasterMinHeight)
       {
          return;
       }
 
-      float px = wallHalfW + (size * 0.5f) + 0.04f;
-      float pz = wallHalfD + (size * 0.5f) + 0.04f;
-      mb.AddBox(cx - px, y0, cz - pz, size, height, size, bldId, role, towerH, 1f, 1f);
-      mb.AddBox(cx + px, y0, cz - pz, size, height, size, bldId, role, towerH, 1f, 1f);
-      mb.AddBox(cx - px, y0, cz + pz, size, height, size, bldId, role, towerH, 1f, 1f);
-      mb.AddBox(cx + px, y0, cz + pz, size, height, size, bldId, role, towerH, 1f, 1f);
+      float px = wallHalfW + (size * HalfFactor) + PilasterWallOutset;
+      float pz = wallHalfD + (size * HalfFactor) + PilasterWallOutset;
+      mb.AddBox(cx - px, y0, cz - pz, size, height, size, bldId, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(cx + px, y0, cz - pz, size, height, size, bldId, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(cx - px, y0, cz + pz, size, height, size, bldId, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(cx + px, y0, cz + pz, size, height, size, bldId, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
    }
 
+   /// <summary>
+   /// Builds arched optical conduit routes linking the local host to online peers, satellites, and peer mesh neighbors.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>The list of sampled 3D <see cref="MetropolisRoute"/> arcs.</returns>
    private static List<MetropolisRoute> BuildRealConnectionRoutes(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
-      var routes = new List<MetropolisRoute>(bindings.Count * 2);
+      var routes = new List<MetropolisRoute>(bindings.Count * RouteListCapacityMultiplier);
       if(bindings.Count <= 1)
       {
          return routes;
       }
 
-      MetropolisHeroBinding local = bindings[0];
+      MetropolisHeroBinding local = bindings[SlotIndexWorkstation];
       var activePeers = new List<(int Index, MetropolisHeroBinding Binding)>();
 
       for(int i = 1; i < bindings.Count; i++)
@@ -643,14 +1279,17 @@ public static class MetropolisSceneBuilder
 
          if(target.IsSatellite)
          {
+            float startY = MathF.Min(
+               local.Slot.Height * SatelliteRouteMaxStartHeightRatio,
+               SatelliteRouteBaseStartY + ((i % SatelliteRouteAltitudeTiers) * SatelliteRouteAltitudeStepY));
             routes.Add(SampleConnectionArc(
                string.Format(CultureInfo.InvariantCulture, "link-sat-{0}", target.Slot.SlotIndex),
                local.Slot,
                target.Slot,
-               startY: MathF.Min(local.Slot.Height * 0.48f, 15.0f + ((i % 3) * 3.0f)),
-               endY: target.Slot.Height * 0.68f,
-               archHeight: 5.5f,
-               width: 1.05f,
+               startY: startY,
+               endY: target.Slot.Height * SatelliteRouteEndHeightRatio,
+               archHeight: SatelliteRouteArchHeight,
+               width: SatelliteRouteWidth,
                laneType: ResolveConnectionLaneType(target),
                targetSlotIndex: i,
                defaultCongested: false,
@@ -667,6 +1306,9 @@ public static class MetropolisSceneBuilder
       return routes;
    }
 
+   /// <summary>
+   /// Appends primary and secondary optical conduit arcs between the local host and an online remote peer.
+   /// </summary>
    private static void AppendPeerConnectionRoutes(
       List<MetropolisRoute> routes,
       MetropolisHeroBinding local,
@@ -675,16 +1317,16 @@ public static class MetropolisSceneBuilder
    {
       bool isStandby = string.Equals(target.Tone, "standby", StringComparison.Ordinal);
       int laneType = ResolveConnectionLaneType(target);
-      bool congested = target.IsBottlenecked || target.Slot.SlotIndex == 1;
+      bool congested = target.IsBottlenecked || target.Slot.SlotIndex == SlotIndexComputeMonolith;
 
       routes.Add(SampleConnectionArc(
          string.Format(CultureInfo.InvariantCulture, "link-peer-{0}-a", target.Slot.SlotIndex),
          local.Slot,
          target.Slot,
-         startY: local.Slot.Height * 0.58f,
-         endY: target.Slot.Height * 0.62f,
-         archHeight: 11.5f,
-         width: isStandby ? 1.00f : 1.45f,
+         startY: local.Slot.Height * PeerPrimaryRouteStartRatio,
+         endY: target.Slot.Height * PeerPrimaryRouteEndRatio,
+         archHeight: PeerPrimaryRouteArchHeight,
+         width: isStandby ? PeerStandbyRouteWidth : PeerActiveRouteWidth,
          laneType: laneType,
          targetSlotIndex: bindingIndex,
          defaultCongested: congested,
@@ -696,10 +1338,10 @@ public static class MetropolisSceneBuilder
             string.Format(CultureInfo.InvariantCulture, "link-peer-{0}-b", target.Slot.SlotIndex),
             local.Slot,
             target.Slot,
-            startY: local.Slot.Height * 0.36f,
-            endY: target.Slot.Height * 0.38f,
-            archHeight: 6.0f,
-            width: 1.25f,
+            startY: local.Slot.Height * PeerSecondaryRouteStartRatio,
+            endY: target.Slot.Height * PeerSecondaryRouteEndRatio,
+            archHeight: PeerSecondaryRouteArchHeight,
+            width: PeerSecondaryRouteWidth,
             laneType: laneType,
             targetSlotIndex: bindingIndex,
             defaultCongested: congested,
@@ -707,6 +1349,9 @@ public static class MetropolisSceneBuilder
       }
    }
 
+   /// <summary>
+   /// Appends peer-to-peer mesh conduit arcs connecting consecutive active non-standby peer hosts.
+   /// </summary>
    private static void AppendPeerMeshRoutes(
       List<MetropolisRoute> routes,
       List<(int Index, MetropolisHeroBinding Binding)> activePeers)
@@ -724,10 +1369,10 @@ public static class MetropolisSceneBuilder
             string.Format(CultureInfo.InvariantCulture, "link-mesh-{0}-{1}", a.Slot.SlotIndex, b.Slot.SlotIndex),
             a.Slot,
             b.Slot,
-            startY: a.Slot.Height * 0.50f,
-            endY: b.Slot.Height * 0.50f,
-            archHeight: 10.0f,
-            width: 1.15f,
+            startY: a.Slot.Height * PeerMeshRouteHeightRatio,
+            endY: b.Slot.Height * PeerMeshRouteHeightRatio,
+            archHeight: PeerMeshRouteArchHeight,
+            width: PeerMeshRouteWidth,
             laneType: ResolveConnectionLaneType(b),
             targetSlotIndex: bIdx,
             defaultCongested: a.IsBottlenecked || b.IsBottlenecked,
@@ -735,21 +1380,29 @@ public static class MetropolisSceneBuilder
       }
    }
 
+   /// <summary>
+   /// Maps a target binding's status and tone to the numeric shader lane type constant.
+   /// </summary>
+   /// <param name="target">Destination entity binding.</param>
+   /// <returns>The lane type index (<c>0</c>, <c>1</c>, or <c>2</c>).</returns>
    private static int ResolveConnectionLaneType(MetropolisHeroBinding target)
    {
       if(target.IsBottlenecked || string.Equals(target.Tone, "crimson", StringComparison.Ordinal) || string.Equals(target.Tone, "amber", StringComparison.Ordinal))
       {
-         return 2;
+         return LaneTypeAlert;
       }
 
       if(string.Equals(target.Tone, "secondary", StringComparison.Ordinal))
       {
-         return 1;
+         return LaneTypeSecondary;
       }
 
-      return 0;
+      return LaneTypePrimary;
    }
 
+   /// <summary>
+   /// Samples an arched cubic Bezier optical link between two entity docking elevations.
+   /// </summary>
    private static MetropolisRoute SampleConnectionArc(
       string name,
       MetropolisHeroSlot fromSlot,
@@ -765,22 +1418,27 @@ public static class MetropolisSceneBuilder
    {
       Vector3 delta = new(toSlot.Position.X - fromSlot.Position.X, 0f, toSlot.Position.Z - fromSlot.Position.Z);
       Vector3 dir = NormalizeSafe(delta, Vector3.UnitX);
-      Vector3 p0 = new(fromSlot.Position.X + (dir.X * (fromSlot.Radius * 0.85f)), startY, fromSlot.Position.Z + (dir.Z * (fromSlot.Radius * 0.85f)));
-      Vector3 p3 = new(toSlot.Position.X - (dir.X * (toSlot.Radius * 0.85f)), endY, toSlot.Position.Z - (dir.Z * (toSlot.Radius * 0.85f)));
+      Vector3 p0 = new(
+         fromSlot.Position.X + (dir.X * (fromSlot.Radius * RouteDockRadiusRatio)),
+         startY,
+         fromSlot.Position.Z + (dir.Z * (fromSlot.Radius * RouteDockRadiusRatio)));
+      Vector3 p3 = new(
+         toSlot.Position.X - (dir.X * (toSlot.Radius * RouteDockRadiusRatio)),
+         endY,
+         toSlot.Position.Z - (dir.Z * (toSlot.Radius * RouteDockRadiusRatio)));
       float span = Vector3.Distance(p0, p3);
       Vector3 lift = new(0f, archHeight, 0f);
-      Vector3 p1 = p0 + (dir * (span * 0.28f)) + lift;
-      Vector3 p2 = p3 - (dir * (span * 0.28f)) + lift;
+      Vector3 p1 = p0 + (dir * (span * RouteControlSpanRatio)) + lift;
+      Vector3 p2 = p3 - (dir * (span * RouteControlSpanRatio)) + lift;
 
-      const int Segs = 64;
-      var positions = new Vector3[Segs + 1];
-      var tangents = new Vector3[Segs + 1];
-      var rights = new Vector3[Segs + 1];
+      var positions = new Vector3[RouteSampleSegments + 1];
+      var tangents = new Vector3[RouteSampleSegments + 1];
+      var rights = new Vector3[RouteSampleSegments + 1];
       float totalLen = 0f;
 
-      for(int i = 0; i <= Segs; i++)
+      for(int i = 0; i <= RouteSampleSegments; i++)
       {
-         float u = (float)i / Segs;
+         float u = (float)i / RouteSampleSegments;
          Vector3 p = EvaluateCubicBezier(p0, p1, p2, p3, u);
          Vector3 t = NormalizeSafe(EvaluateCubicBezierTangent(p0, p1, p2, p3, u), dir);
          Vector3 r = NormalizeSafe(Vector3.Cross(t, Vector3.UnitY), Vector3.UnitX);
@@ -797,23 +1455,31 @@ public static class MetropolisSceneBuilder
       return new MetropolisRoute(name, isConduit, width, laneType, targetSlotIndex, defaultCongested, positions, tangents, rights, totalLen);
    }
 
+   /// <summary>
+   /// Builds crossed translucent gossamer ribbon meshes for all active connection routes.
+   /// </summary>
+   /// <param name="routes">Pre-sampled connection routes.</param>
+   /// <returns>A <see cref="HighwayMeshData"/> bundle containing only translucent ribbon geometry.</returns>
    private static HighwayMeshData BuildTransparentConnectionMeshes(IReadOnlyList<MetropolisRoute> routes)
    {
       // ZERO solid/opaque highway decks or structural chassis! Pure gossamer crossed translucent ribbons only.
       var emptyStruct = new MetropolisMeshData(ReadOnlyMemory<MetropolisVertex>.Empty, ReadOnlyMemory<uint>.Empty);
-      var ribVerts = new List<HighwayRibbonVertex>(routes.Count * 260);
-      var ribIdx = new List<uint>(routes.Count * 780);
+      var ribVerts = new List<HighwayRibbonVertex>(routes.Count * RibbonVerticesPerRouteHint);
+      var ribIdx = new List<uint>(routes.Count * RibbonIndicesPerRouteHint);
 
       foreach(MetropolisRoute route in routes)
       {
-         float halfW = route.Width * 0.5f;
+         float halfW = route.Width * HalfFactor;
          AddGossamerRibbonPlane(ribVerts, ribIdx, route, halfW, angle: 0f);
-         AddGossamerRibbonPlane(ribVerts, ribIdx, route, halfW * 0.82f, angle: MathF.PI * 0.5f);
+         AddGossamerRibbonPlane(ribVerts, ribIdx, route, halfW * CrossRibbonWidthRatio, angle: QuarterTurnRadians);
       }
 
       return new HighwayMeshData(emptyStruct, ribVerts.ToArray(), ribIdx.ToArray());
    }
 
+   /// <summary>
+   /// Extrudes a single tapered ribbon strip along a route rotated by the specified roll angle.
+   /// </summary>
    private static void AddGossamerRibbonPlane(
       List<HighwayRibbonVertex> ribVerts,
       List<uint> ribIdx,
@@ -842,7 +1508,7 @@ public static class MetropolisSceneBuilder
          Vector3 r = route.Rights[i];
          Vector3 up = NormalizeSafe(Vector3.Cross(r, t), Vector3.UnitY);
 
-         float taper = 0.45f + (0.55f * Smoothstep(0f, 0.14f, u) * Smoothstep(1f, 0.86f, u));
+         float taper = RibbonTaperBase + (RibbonTaperSpan * Smoothstep(0f, RibbonTaperLeadInEnd, u) * Smoothstep(1f, RibbonTaperLeadOutStart, u));
          Vector3 axis = ((r * ca) + (up * sa)) * (halfWidth * taper);
 
          ribVerts.Add(new HighwayRibbonVertex(p - axis, new Vector2(0f, accDist), u, route.LaneType, congestedFlag, isConduitFlag));
@@ -851,16 +1517,21 @@ public static class MetropolisSceneBuilder
 
       for(uint i = 0; i < (uint)segs; i++)
       {
-         uint a = baseV + (i * 2u);
+         uint a = baseV + (i * RibbonVerticesPerSegment);
          ribIdx.Add(a);
          ribIdx.Add(a + 1u);
-         ribIdx.Add(a + 3u);
+         ribIdx.Add(a + RibbonQuadTopRightOffset);
          ribIdx.Add(a);
-         ribIdx.Add(a + 3u);
-         ribIdx.Add(a + 2u);
+         ribIdx.Add(a + RibbonQuadTopRightOffset);
+         ribIdx.Add(a + RibbonQuadBottomRightOffset);
       }
    }
 
+   /// <summary>
+   /// Deterministically seeds the animated telemetry packet fleet distributed across the active routes.
+   /// </summary>
+   /// <param name="routes">Pre-sampled connection routes.</param>
+   /// <returns>The seeded list of <see cref="PacketSeed"/> entries.</returns>
    private static List<PacketSeed> BuildPacketFleet(IReadOnlyList<MetropolisRoute> routes)
    {
       if(routes.Count == 0)
@@ -868,34 +1539,42 @@ public static class MetropolisSceneBuilder
          return [];
       }
 
-      var rand = new Mulberry32(990042u);
-      int desiredCount = Math.Min(PacketCount, routes.Count * 28);
+      var rand = new Mulberry32(PacketFleetSeed);
+      int desiredCount = Math.Min(PacketCount, routes.Count * PacketsPerRouteBudget);
       var fleet = new List<PacketSeed>(desiredCount);
 
       for(int i = 0; i < desiredCount; i++)
       {
          int rIdx = i % routes.Count;
          MetropolisRoute rt = routes[rIdx];
-         int dir = rt.DefaultCongested ? (rand.NextFloat() < 0.82f ? 1 : -1) : ((i % 3) == 0 ? -1 : 1);
-         float lateralSpread = (rand.NextFloat() - 0.5f) * rt.Width * 0.45f;
-         float yDrift = (rand.NextFloat() - 0.5f) * 0.35f;
+         int dir = rt.DefaultCongested
+            ? (rand.NextFloat() < CongestedForwardProbability ? 1 : -1)
+            : ((i % ReverseTrafficCadence) == 0 ? -1 : 1);
+         float lateralSpread = (rand.NextFloat() - HalfFactor) * rt.Width * PacketLateralSpreadRatio;
+         float yDrift = (rand.NextFloat() - HalfFactor) * PacketVerticalDriftRange;
+         int colorType = rt.LaneType == LaneTypeAlert
+            ? (dir > 0 ? PacketColorAmber : PacketColorCrimson)
+            : (rt.LaneType == LaneTypeSecondary ? PacketColorSecondary : PacketColorPrimary);
 
          fleet.Add(new PacketSeed(
             rIdx,
             lateralSpread,
             dir,
             rand.NextFloat(),
-            (0.042f + (rand.NextFloat() * 0.045f)) * (95f / MathF.Max(35f, rt.TotalLength)),
-            4.2f + (rand.NextFloat() * 4.0f),
-            0.14f + (rand.NextFloat() * 0.08f),
-            rt.LaneType == 2 ? (dir > 0 ? 2 : 4) : (rt.LaneType == 1 ? 1 : 0),
+            (PacketBaseSpeed + (rand.NextFloat() * PacketSpeedJitter)) * (PacketReferenceRouteLength / MathF.Max(PacketMinRouteLength, rt.TotalLength)),
+            PacketBaseLength + (rand.NextFloat() * PacketLengthJitter),
+            PacketBaseWidth + (rand.NextFloat() * PacketWidthJitter),
+            colorType,
             yDrift,
-            0.62f + (rand.NextFloat() * 0.42f)));
+            PacketBaseBrightness + (rand.NextFloat() * PacketBrightnessJitter)));
       }
 
       return fleet;
    }
 
+   /// <summary>
+   /// Evaluates a single telemetry packet's world transform, congestion compression, and color boost at the current time.
+   /// </summary>
    private static PacketInstanceData BuildPacketInstance(
       PacketSeed pk,
       IReadOnlyList<MetropolisRoute> routes,
@@ -918,38 +1597,47 @@ public static class MetropolisSceneBuilder
       float u = rawU;
       float congestion = 0.0f;
       float lenScale = 1.0f;
-      if(targetBottlenecked && pk.Direction > 0 && rawU > 0.48f)
+      if(targetBottlenecked && pk.Direction > 0 && rawU > CongestionZoneStartU)
       {
-         float k = (rawU - 0.48f) / 0.52f;
-         float exponent = 1.75f + (spikeAmp * 0.6f);
-         u = 0.48f + (0.52f * (1.0f - MathF.Pow(1.0f - k, exponent)));
-         congestion = MathF.Min(1.0f, MathF.Pow(k, 0.85f) * (1.0f + (spikeAmp * 0.40f)));
-         lenScale = MathF.Max(0.48f, 1.0f - (congestion * 0.42f));
+         float k = (rawU - CongestionZoneStartU) / CongestionZoneSpanU;
+         float exponent = CongestionBaseExponent + (spikeAmp * CongestionSpikeExponentWeight);
+         u = CongestionZoneStartU + (CongestionZoneSpanU * (1.0f - MathF.Pow(1.0f - k, exponent)));
+         congestion = MathF.Min(1.0f, MathF.Pow(k, CongestionRampExponent) * (1.0f + (spikeAmp * CongestionSpikeAmpBoost)));
+         lenScale = MathF.Max(CongestionMinLengthScale, 1.0f - (congestion * CongestionLengthCompression));
       }
 
-      float travelU = 0.04f + (u * 0.92f);
+      float travelU = PacketTravelStartU + (u * PacketTravelSpanU);
       (Vector3 p, Vector3 tan, Vector3 right) = route.Sample(travelU);
-      float taper = Smoothstep(0.04f, 0.16f, travelU) * Smoothstep(0.96f, 0.84f, travelU);
+      float taper = Smoothstep(PacketTravelStartU, PacketTaperInEndU, travelU) * Smoothstep(PacketTaperOutStartU, PacketTaperOutEndU, travelU);
       var worldPos = new Vector3(
          p.X + (right.X * pk.LaneOffset * taper),
          p.Y + (pk.YLift * taper),
          p.Z + (right.Z * pk.LaneOffset * taper));
 
       Vector3 baseColor = ResolvePacketColor(pk.ColorType, colors);
-      if(congestion > 0.01f)
+      if(congestion > CongestionColorThreshold)
       {
-         var crimsonTarget = new Vector3(colors.Crimson.X * 1.25f, colors.Crimson.Y * 0.85f, colors.Crimson.Z * 0.48f);
+         var crimsonTarget = new Vector3(
+            colors.Crimson.X * CongestionCrimsonScaleR,
+            colors.Crimson.Y * CongestionCrimsonScaleG,
+            colors.Crimson.Z * CongestionCrimsonScaleB);
          baseColor = Vector3.Lerp(baseColor, crimsonTarget, congestion);
       }
 
-      float boost = pk.Brightness * taper * (0.85f + (spikeAmp * 0.25f) + (congestion * 0.45f)) * (1.0f - (nightFactor * 0.22f));
+      float boost = pk.Brightness
+         * taper
+         * (PacketBaseBoost + (spikeAmp * PacketSpikeBoostWeight) + (congestion * PacketCongestionBoostWeight))
+         * (1.0f - (nightFactor * PacketNightBoostDampening));
       return new PacketInstanceData(
          worldPos,
          tan * pk.Direction,
-         new Vector2(pk.Length * lenScale, pk.Width * (1.0f + (congestion * 0.18f))),
+         new Vector2(pk.Length * lenScale, pk.Width * (1.0f + (congestion * PacketCongestionWidthExpansion))),
          new Vector4(baseColor, boost));
    }
 
+   /// <summary>
+   /// Determines whether a connection route is currently experiencing congestion or bottleneck backpressure.
+   /// </summary>
    private static bool IsRouteCongested(MetropolisRoute route, IReadOnlyList<MetropolisHeroBinding> bindings, float spikeAmp)
    {
       if(route.TargetSlotIndex >= 0 && route.TargetSlotIndex < bindings.Count && bindings[route.TargetSlotIndex].IsBottlenecked)
@@ -957,96 +1645,185 @@ public static class MetropolisSceneBuilder
          return true;
       }
 
-      return route.DefaultCongested && spikeAmp > 0.25f;
+      return route.DefaultCongested && spikeAmp > DefaultCongestionSpikeThreshold;
    }
 
+   /// <summary>
+   /// Resolves a packet color type index to its linear RGB color from the active theme.
+   /// </summary>
    private static Vector3 ResolvePacketColor(int colorType, MetropolisThemeColors colors) => colorType switch
    {
-      0 => colors.Primary,
-      1 => colors.Secondary,
-      2 => colors.Amber,
-      3 => colors.Bright,
+      PacketColorPrimary => colors.Primary,
+      PacketColorSecondary => colors.Secondary,
+      PacketColorAmber => colors.Amber,
+      PacketColorBright => colors.Bright,
       _ => colors.Crimson,
    };
 
+   /// <summary>
+   /// Generates deterministic hero-base and perimeter atmospheric mist plume billboards.
+   /// </summary>
+   /// <returns>The list of <see cref="MistPlumeSpec"/> billboards.</returns>
    private static List<MistPlumeSpec> BuildMistPlumes()
    {
-      var rand = new Mulberry32(44112u);
-      var list = new List<MistPlumeSpec>(22)
-      {
-         new(new Vector3(-66f, 9f, -18f), 38f, "crimson", 0.0f),
-         new(new Vector3(0f, 8f, -6f), 34f, "bright", 4.11f),
-         new(new Vector3(64f, 8f, -16f), 34f, "secondary", 8.22f),
-         new(new Vector3(16f, 10f, -72f), 38f, "fog", 10.96f),
-      };
+      var rand = new Mulberry32(MistPlumeSeed);
+      var list = new List<MistPlumeSpec>(TotalMistPlumeCount);
+      list.AddRange(s_heroMistPlumes);
 
-      for(int i = 0; i < 18; i++)
+      for(int i = 0; i < PerimeterMistPlumeCount; i++)
       {
-         float angle = rand.NextFloat() * MathF.PI * 2f;
-         float dist = 48f + (rand.NextFloat() * 96f);
+         float angle = rand.NextFloat() * FullCircleRadians;
+         float dist = MistPlumeMinRadius + (rand.NextFloat() * MistPlumeRadiusSpan);
          list.Add(new MistPlumeSpec(
-            new Vector3(MathF.Cos(angle) * dist, 6f + (rand.NextFloat() * 5f), (MathF.Sin(angle) * dist) - 24f),
-            26f + (rand.NextFloat() * 18f),
+            new Vector3(
+               MathF.Cos(angle) * dist,
+               MistPlumeMinHeight + (rand.NextFloat() * MistPlumeHeightSpan),
+               (MathF.Sin(angle) * dist) - MistPlumeCenterOffsetZ),
+            MistPlumeMinScale + (rand.NextFloat() * MistPlumeScaleSpan),
             "fog",
-            20f + (i * 2.13f)));
+            MistPlumeSeedBase + (i * MistPlumeSeedStep)));
       }
 
       return list;
    }
 
+   /// <summary>
+   /// Evaluates a 3D cubic Bezier curve at parameter <paramref name="u"/>.
+   /// </summary>
    private static Vector3 EvaluateCubicBezier(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float u)
    {
       float inv = 1f - u;
       float inv2 = inv * inv;
       float u2 = u * u;
-      return (inv2 * inv * p0) + (3f * inv2 * u * p1) + (3f * inv * u2 * p2) + (u2 * u * p3);
+      return (inv2 * inv * p0) + (CubicBezierWeight * inv2 * u * p1) + (CubicBezierWeight * inv * u2 * p2) + (u2 * u * p3);
    }
 
+   /// <summary>
+   /// Evaluates the unnormalized first derivative tangent of a 3D cubic Bezier curve at parameter <paramref name="u"/>.
+   /// </summary>
    private static Vector3 EvaluateCubicBezierTangent(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float u)
    {
       float inv = 1f - u;
-      return (3f * inv * inv * (p1 - p0)) + (6f * inv * u * (p2 - p1)) + (3f * u * u * (p3 - p2));
+      return (CubicBezierWeight * inv * inv * (p1 - p0))
+         + (CubicBezierTangentMidWeight * inv * u * (p2 - p1))
+         + (CubicBezierWeight * u * u * (p3 - p2));
    }
 
+   /// <summary>
+   /// Performs Hermite smoothstep interpolation between <paramref name="edge0"/> and <paramref name="edge1"/>.
+   /// </summary>
    private static float Smoothstep(float edge0, float edge1, float x)
    {
-      float t = Math.Clamp((x - edge0) / MathF.Max(1e-5f, edge1 - edge0), 0f, 1f);
-      return t * t * (3f - (2f * t));
+      float t = Math.Clamp((x - edge0) / MathF.Max(MinEpsilon, edge1 - edge0), 0f, 1f);
+      return t * t * (SmoothstepLinearCoeff - (SmoothstepQuadraticCoeff * t));
    }
 
+   /// <summary>
+   /// Normalizes a vector safely, returning <paramref name="fallback"/> when its length is below epsilon.
+   /// </summary>
    private static Vector3 NormalizeSafe(Vector3 value, Vector3 fallback)
    {
       float len = value.Length();
-      return len > 1e-5f ? value / len : fallback;
+      return len > MinEpsilon ? value / len : fallback;
    }
 
+   /// <summary>
+   /// Blueprint descriptor for a single rectangular or tapered architectural tower tier.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct TowerSectionSpec(
+      float OffsetX,
+      float BaseY,
+      float BottomWidth,
+      float BottomDepth,
+      float TopWidth,
+      float TopDepth,
+      float Height,
+      float PartType,
+      float RoofType);
+
+   /// <summary>
+   /// Blueprint descriptor for a set of four proud corner pilasters flanking a tower tier.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct PilasterTierSpec(
+      float WallHalfWidth,
+      float WallHalfDepth,
+      float BaseY,
+      float Height,
+      float Size);
+
+   /// <summary>
+   /// Blueprint descriptor for a rooftop spire antenna mast.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct SpireMastSpec(
+      float OffsetX,
+      float OffsetZ,
+      float Width,
+      float Height);
+
+   /// <summary>
+   /// Deterministic 32-bit Mulberry32 pseudo-random number generator used for packet and mist placement.
+   /// </summary>
    [StructLayout(LayoutKind.Auto)]
    private struct Mulberry32
    {
+      private const uint StateIncrement = 0x6D2B79F5u;
+      private const int FirstShift = 15;
+      private const int SecondShift = 7;
+      private const uint SecondMixMask = 61u;
+      private const int FinalShift = 14;
+      private const float Uint32NormalizationDivisor = 4294967296.0f;
+
       private uint _state;
 
+      /// <summary>
+      /// Initializes the generator state with the given 32-bit seed.
+      /// </summary>
+      /// <param name="seed">Initial unsigned 32-bit seed.</param>
       public Mulberry32(uint seed)
       {
          _state = seed;
       }
 
+      /// <summary>
+      /// Advances the PRNG state and returns a uniform float in the [0, 1) interval.
+      /// </summary>
+      /// <returns>A pseudo-random float value in [0, 1).</returns>
       public float NextFloat()
       {
          unchecked
          {
-            _state += 0x6D2B79F5u;
-            uint t = (_state ^ (_state >> 15)) * (1u | _state);
-            t = (t + ((t ^ (t >> 7)) * (61u | t))) ^ t;
-            return (t ^ (t >> 14)) / 4294967296.0f;
+            _state += StateIncrement;
+            uint t = (_state ^ (_state >> FirstShift)) * (1u | _state);
+            t = (t + ((t ^ (t >> SecondShift)) * (SecondMixMask | t))) ^ t;
+            return (t ^ (t >> FinalShift)) / Uint32NormalizationDivisor;
          }
       }
    }
 
+   /// <summary>
+   /// Accumulates indexed architectural vertices and triangles into a <see cref="MetropolisMeshData"/> buffer.
+   /// </summary>
    private sealed class MeshAccumulator
    {
-      private readonly List<MetropolisVertex> _vertices = new(4096);
-      private readonly List<uint> _indices = new(8192);
+      private const int InitialVertexCapacity = 4096;
+      private const int InitialIndexCapacity = 8192;
+      private const uint QuadIndex1 = 1u;
+      private const uint QuadIndex2 = 2u;
+      private const uint QuadIndex3 = 3u;
+      private const float MinBeamLength = 1e-4f;
+      private const float VerticalBeamAlignmentThreshold = 0.92f;
+      private const int BeamFaceCount = 4;
+      private const float BeamDiameterMultiplier = 2f;
 
+      private readonly List<MetropolisVertex> _vertices = new(InitialVertexCapacity);
+      private readonly List<uint> _indices = new(InitialIndexCapacity);
+
+      /// <summary>
+      /// Appends a single planar quad as two triangles with uniform normal and shader metadata.
+      /// </summary>
       public void AddQuad(
          Vector3 p0,
          Vector3 p1,
@@ -1070,13 +1847,16 @@ public static class MetropolisSceneBuilder
          _vertices.Add(new MetropolisVertex(p3, normal, new Vector2(u0, v1), meta));
 
          _indices.Add(baseIndex);
-         _indices.Add(baseIndex + 1u);
-         _indices.Add(baseIndex + 2u);
+         _indices.Add(baseIndex + QuadIndex1);
+         _indices.Add(baseIndex + QuadIndex2);
          _indices.Add(baseIndex);
-         _indices.Add(baseIndex + 2u);
-         _indices.Add(baseIndex + 3u);
+         _indices.Add(baseIndex + QuadIndex2);
+         _indices.Add(baseIndex + QuadIndex3);
       }
 
+      /// <summary>
+      /// Appends an axis-aligned rectangular box with four vertical side faces and a roof cap.
+      /// </summary>
       public void AddBox(
          float cx,
          float y0,
@@ -1093,6 +1873,9 @@ public static class MetropolisSceneBuilder
          AddTaperedBox(cx, y0, cz, w, d, w, d, h, bldId, role, towerH, partType, roofType);
       }
 
+      /// <summary>
+      /// Appends a tapered frustum box with independently sized base and top footprints plus a roof cap.
+      /// </summary>
       public void AddTaperedBox(
          float cx,
          float y0,
@@ -1108,10 +1891,10 @@ public static class MetropolisSceneBuilder
          float partType,
          float roofType)
       {
-         float hw0 = w0 * 0.5f;
-         float hd0 = d0 * 0.5f;
-         float hw1 = w1 * 0.5f;
-         float hd1 = d1 * 0.5f;
+         float hw0 = w0 * HalfFactor;
+         float hd0 = d0 * HalfFactor;
+         float hw1 = w1 * HalfFactor;
+         float hd1 = d1 * HalfFactor;
          float y1 = y0 + h;
 
          Vector3 nF = NormalizeSafe(new Vector3(0f, hd0 - hd1, h), Vector3.UnitZ);
@@ -1126,17 +1909,20 @@ public static class MetropolisSceneBuilder
          AddQuad(new(cx - hw1, y1, cz + hd1), new(cx + hw1, y1, cz + hd1), new(cx + hw1, y1, cz - hd1), new(cx - hw1, y1, cz - hd1), Vector3.UnitY, 0f, 0f, w1, d1, bldId, role, towerH, roofType);
       }
 
+      /// <summary>
+      /// Appends a four-sided rectangular structural beam connecting endpoints <paramref name="a"/> and <paramref name="b"/>.
+      /// </summary>
       public void AddBeam(Vector3 a, Vector3 b, float r, float bldId, float role, float towerH, float partType)
       {
          Vector3 dir = b - a;
          float len = dir.Length();
-         if(len < 1e-4f)
+         if(len < MinBeamLength)
          {
             return;
          }
 
          Vector3 t = dir / len;
-         Vector3 up = MathF.Abs(t.Y) > 0.92f ? Vector3.UnitX : Vector3.UnitY;
+         Vector3 up = MathF.Abs(t.Y) > VerticalBeamAlignmentThreshold ? Vector3.UnitX : Vector3.UnitY;
          Vector3 u = NormalizeSafe(Vector3.Cross(up, t), Vector3.UnitX) * r;
          Vector3 v = NormalizeSafe(Vector3.Cross(t, u), Vector3.UnitZ) * r;
 
@@ -1150,13 +1936,17 @@ public static class MetropolisSceneBuilder
             NormalizeSafe(u, Vector3.UnitX),
          ];
 
-         for(int i = 0; i < 4; i++)
+         for(int i = 0; i < BeamFaceCount; i++)
          {
-            int j = (i + 1) % 4;
-            AddQuad(ca[i], ca[j], cb[j], cb[i], ns[i], 0f, 0f, r * 2f, len, bldId, role, towerH, partType);
+            int j = (i + 1) % BeamFaceCount;
+            AddQuad(ca[i], ca[j], cb[j], cb[i], ns[i], 0f, 0f, r * BeamDiameterMultiplier, len, bldId, role, towerH, partType);
          }
       }
 
+      /// <summary>
+      /// Copies the accumulated vertices and indices into an immutable <see cref="MetropolisMeshData"/> record.
+      /// </summary>
+      /// <returns>The finalized mesh data.</returns>
       public MetropolisMeshData ToMeshData() => new(_vertices.ToArray(), _indices.ToArray());
    }
 }

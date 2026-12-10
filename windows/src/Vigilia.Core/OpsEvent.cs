@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Represents a single operations stream event emitted by an agent or toolchain action.
+/// </summary>
 public sealed record OpsEvent
 {
    [JsonPropertyName("id")]

@@ -87,12 +87,18 @@ public struct SSEFrameParser: Sendable {
 
 /// Resilient async telemetry client connecting via `URLSession.bytes` SSE with automatic atomic snapshot file fallback.
 public actor TelemetryClient {
+   /// Default maximum age in seconds before an on-disk snapshot fallback file is treated as stale.
+   public static let defaultSnapshotMaxAgeSeconds: TimeInterval = 20.0
+
+   /// Transport timeout, polling cadence, and HTTP status bounds for telemetry ingestion.
    private enum Constants {
       static let retryBackoffSeconds: UInt64 = 3
       static let filePollIntervalNanoseconds: UInt64 = 1_000_000_000
       static let sseConnectTimeoutSeconds: TimeInterval = 5.0
       static let sseResourceTimeoutSeconds: TimeInterval = 3600.0
-      static let snapshotStaleThresholdSeconds: TimeInterval = 20.0
+      static let snapshotStaleThresholdSeconds: TimeInterval = TelemetryClient.defaultSnapshotMaxAgeSeconds
+      static let httpSuccessStatusMin = 200
+      static let httpSuccessStatusMaxExclusive = 300
    }
 
    private let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "TelemetryClient")
@@ -176,10 +182,10 @@ public actor TelemetryClient {
       streamTask = nil
    }
 
-   /// Loads and validates a `VigiliaSnapshot` from an atomic JSON file on disk.
+   /// Loads and validates a `VigiliaSnapshot` from an atomic JSON file on disk, returning `nil` if missing, stale, or undecodable.
    public static func loadSnapshotFile(
       at url: URL,
-      maxAgeSeconds: TimeInterval = 20.0,
+      maxAgeSeconds: TimeInterval = TelemetryClient.defaultSnapshotMaxAgeSeconds,
       now: Date = Date()
    ) -> VigiliaSnapshot? {
       guard FileManager.default.fileExists(atPath: url.path) else {
@@ -199,6 +205,7 @@ public actor TelemetryClient {
       return try? VigiliaSnapshot.decodeJSON(data)
    }
 
+   /// Continuously attempts live SSE streaming and falls back to atomic snapshot file polling while the task remains active.
    private func runConnectionLoop() async {
       while !Task.isCancelled {
          if settings.demoMode {
@@ -217,6 +224,8 @@ public actor TelemetryClient {
       }
    }
 
+   /// Opens a Server-Sent Events HTTP stream to the configured daemon and decodes incoming snapshots until closed or cancelled.
+   /// Returns `true` only when terminated cleanly by task cancellation; returns `false` to trigger fallback polling.
    private func attemptSSEStream() async -> Bool {
       guard let url = settings.streamURL() else {
          logger.error("Invalid Vigilia daemon stream URL: \(self.settings.daemonUrl, privacy: .public)")
@@ -229,7 +238,8 @@ public actor TelemetryClient {
 
       do {
          let (bytes, response) = try await session.bytes(for: request)
-         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+         let successRange = Constants.httpSuccessStatusMin..<Constants.httpSuccessStatusMaxExclusive
+         guard let http = response as? HTTPURLResponse, successRange.contains(http.statusCode) else {
             logger.warning("Vigilia SSE stream returned non-2xx response")
             return false
          }
@@ -261,6 +271,7 @@ public actor TelemetryClient {
       }
    }
 
+   /// Polls the daemon's atomic on-disk snapshot file during the SSE reconnect backoff window.
    private func pollSnapshotFallbackWindow() async {
       for _ in 0..<Int(Constants.retryBackoffSeconds) {
          if Task.isCancelled {

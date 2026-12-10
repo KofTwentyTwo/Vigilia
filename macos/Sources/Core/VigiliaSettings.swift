@@ -91,6 +91,7 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
 
 /// Thread-safe persistence adapter backed by `UserDefaults` or `ScreenSaverDefaults`.
 public struct VigiliaSettingsStore: Sendable {
+   /// Storage keys used when serializing `VigiliaSettings` fields into `UserDefaults`.
    private enum Keys {
       static let paletteId = "vigilia.paletteId"
       static let redactedMode = "vigilia.redactedMode"
@@ -141,6 +142,7 @@ public struct VigiliaSettingsStore: Sendable {
       store.synchronize()
    }
 
+   /// Resolves the configured `UserDefaults` suite, falling back to `UserDefaults.standard` when unavailable.
    private func resolvedDefaults() -> UserDefaults {
       if let suiteName, let suite = UserDefaults(suiteName: suiteName) {
          return suite

@@ -77,12 +77,34 @@ public struct HUDFrameInput: Sendable {
 /// glassless lower-left floating telemetry stream spans ~58% width x ~62% height across Retina MacBooks, 5K Studio Displays, and ultrawides.
 @MainActor
 public final class TextRasterizer {
+   /// Layout geometry, font metrics, color alpha, scrim gradient, and callout collision constants for HUD rasterization.
    private enum Constants {
       static let maxTextureWidth = 1_600
       static let maxTextureHeight = 1_600
+      static let bytesPerPixel = 4
+      static let bitsPerComponent = 8
+      static let percentToFractionDivisor: Double = 100.0
+      static let referenceViewportHeight: CGFloat = 1_080.0
+      static let fontScaleBucketPrecision: CGFloat = 100.0
+
       static let fontRegularName = "JetBrainsMono-Regular"
       static let fontMediumName = "JetBrainsMono-Medium"
       static let fontBoldName = "JetBrainsMono-Bold"
+      static let skyCodeFontSize: CGFloat = 10.5
+      static let spireBoldFontSize: CGFloat = 12.0
+      static let spireMediumFontSize: CGFloat = 11.5
+      static let missionHeadlineFontSize: CGFloat = 16.5
+      static let missionTagFontSize: CGFloat = 12.0
+      static let sectionHeaderFontSize: CGFloat = 11.5
+      static let fleetLabelFontSize: CGFloat = 11.5
+      static let fleetMetricFontSize: CGFloat = 10.5
+      static let threadBoldFontSize: CGFloat = 12.5
+      static let threadRegularFontSize: CGFloat = 12.5
+      static let opsBoldFontSize: CGFloat = 12.0
+      static let opsRegularFontSize: CGFloat = 12.0
+      static let hintFontSize: CGFloat = 11.0
+      static let standbyFontSize: CGFloat = 13.5
+
       static let baseScreenMargin: CGFloat = 24.0
       static let minUiScale: CGFloat = 0.72
       static let maxUiScale: CGFloat = 2.40
@@ -90,8 +112,190 @@ public final class TextRasterizer {
       static let maxOpsRowsShown = 20
       static let minOpsRowsShown = 6
       static let maxFleetNodesShown = 5
+      static let standbyReservedWidth: CGFloat = 420.0
+      static let standbyReservedHeight: CGFloat = 56.0
+      static let cornerReservedWidth: CGFloat = 260.0
+      static let cornerReservedHeight: CGFloat = 42.0
+
+      static let nightWatchOverlayFade: Double = 0.72
+      static let minOverlayWidth: CGFloat = 320.0
+      static let overlayWidthFraction: CGFloat = 0.56
+      static let fleetWideThreshold: CGFloat = 640.0
+      static let fleetSingleRowMaxNodes = 3
+      static let fleetCompactColumnDivisor = 2
+      static let missionHeight: CGFloat = 26.0
+      static let fleetHeaderGap: CGFloat = 17.0
+      static let fleetRowHeight: CGFloat = 38.0
+      static let sectionGap: CGFloat = 13.0
+      static let headerGap: CGFloat = 18.0
+      static let threadRowHeight: CGFloat = 19.5
+      static let opsRowHeight: CGFloat = 20.0
+      static let minOverlayTargetHeight: CGFloat = 240.0
+      static let overlayMaxHeightFraction: CGFloat = 0.62
+      static let scrimPadX: CGFloat = 58.0
+      static let scrimPadY: CGFloat = 40.0
+      static let scrimWidthPadMultiplier: CGFloat = 2.2
+      static let scrimHeightPadMultiplier: CGFloat = 2.0
+      static let contentTopInset: CGFloat = 14.0
+      static let missionGapFactor: CGFloat = 0.65
+      static let fleetHeaderAlphaScale: Double = 0.90
+      static let sectionGapTightFactor: CGFloat = 0.85
+      static let opsHeaderAlphaScale: Double = 0.88
+      static let opsBottomOverflowAllowance: CGFloat = 8.0
+      static let opsNewestRowAlpha: Double = 0.96
+      static let opsAgeAlphaDecay: Double = 0.46
+      static let footprintPadLeft: CGFloat = 28.0
+      static let footprintPadTop: CGFloat = 26.0
+      static let footprintPadWidth: CGFloat = 60.0
+      static let footprintPadHeight: CGFloat = 52.0
+
+      static let fleetColGap: CGFloat = 14.0
+      static let fleetMinColWidth: CGFloat = 110.0
+      static let fleetBarHeight: CGFloat = 4.5
+      static let fleetBarCornerRadius: CGFloat = 2.0
+      static let fleetPulseBase: Double = 0.65
+      static let fleetPulseAmplitude: Double = 0.35
+      static let fleetPulseFrequency: Float = 4.2
+      static let fleetAmberLoadThreshold: CGFloat = 0.72
+      static let fleetBottleneckDotAlpha: Double = 0.98
+      static let fleetOfflineDotAlpha: Double = 0.75
+      static let fleetOnlineDotAlpha: Double = 0.94
+      static let fleetOfflineLabelAlpha: Double = 0.58
+      static let fleetOnlineLabelAlpha: Double = 0.95
+      static let fleetBadgeAlpha: Double = 0.85
+      static let fleetBarYOffset: CGFloat = 5.5
+      static let fleetTrackRed: CGFloat = 0.14
+      static let fleetTrackGreen: CGFloat = 0.22
+      static let fleetTrackBlue: CGFloat = 0.30
+      static let fleetTrackAlpha: Double = 0.32
+      static let fleetMinFillFraction: CGFloat = 0.01
+      static let fleetFillAlpha: Double = 0.88
+      static let fleetOfflineMetricAlpha: Double = 0.45
+      static let fleetOnlineMetricAlpha: Double = 0.76
+      static let fleetMetricYOffset: CGFloat = 22.0
+
+      static let scrimNightBaseAlpha: CGFloat = 0.56
+      static let scrimDayBaseAlpha: CGFloat = 0.72
+      static let scrimNightMidAlpha: CGFloat = 0.40
+      static let scrimDayMidAlpha: CGFloat = 0.52
+      static let scrimGradientLocations: [CGFloat] = [0.0, 0.52, 0.82, 1.0]
+      static let scrimColorRed: CGFloat = 0.004
+      static let scrimColorGreen: CGFloat = 0.009
+      static let scrimColorBlue: CGFloat = 0.019
+      static let scrimOuterAlphaFactor: CGFloat = 0.32
+      static let scrimMinDimension: CGFloat = 8.0
+      static let scrimEllipseScaleX: CGFloat = 0.54
+      static let scrimEllipseScaleY: CGFloat = 0.56
+
+      static let accentDotAlpha: Double = 0.94
+      static let accentTextAlpha: Double = 0.90
+
+      static let threadPulseBase: Double = 0.62
+      static let threadPulseAmplitude: Double = 0.38
+      static let threadPulseFrequency: Float = 3.8
+      static let threadCompletedMarkerAlpha: Double = 0.88
+      static let threadActiveMarkerAlpha: Double = 0.94
+      static let threadBadgeAlpha: Double = 0.90
+      static let threadTitleAlpha: Double = 0.93
+      static let threadProviderAlpha: Double = 0.72
+
+      static let opsPulseBase: Double = 0.55
+      static let opsPulseAmplitude: Double = 0.45
+      static let opsPulseFrequency: Float = 5.2
+      static let opsHighlightAlphaBoost: Double = 1.15
+      static let opsOkStatusAlphaScale: Double = 0.68
+      static let opsProjectPrefixLength = 14
+      static let opsClockAlphaScale: Double = 0.58
+      static let opsVerbAlphaBoost: Double = 1.05
+      static let opsProjectAlphaScale: Double = 0.76
+      static let opsSummaryAlphaScale: Double = 0.94
+
+      static let missionPrefixAlpha: Double = 0.96
+      static let missionHeadlineAlpha: Double = 0.96
+      static let missionSuffixAlpha: Double = 0.80
+
+      static let hintFallbackWidth: CGFloat = 220.0
+      static let hintReservedHeight: CGFloat = 44.0
+      static let hintNightAlpha: Double = 0.38
+      static let hintDayAlpha: Double = 0.54
+      static let hintYOffset: CGFloat = 2.0
+      static let hintPadX: CGFloat = 18.0
+      static let hintPadTop: CGFloat = 26.0
+
+      static let skyColumnAnchors: [SIMD3<Float>] = [
+         SIMD3<Float>(-138.0, 96.0, -16.0),
+         SIMD3<Float>(34.0, 118.0, -46.0),
+         SIMD3<Float>(148.0, 90.0, -42.0)
+      ]
+      static let skyNightFade: Double = 0.65
+      static let skyLineStep: CGFloat = 14.0
+      static let skyDriftSpeed: Float = 0.22
+      static let skyDriftPhaseStep: Float = 1.9
+      static let skyDriftAmplitude: Float = 1.8
+      static let skyMinScreenX: Float = -140.0
+      static let skyMaxScreenXPad: Float = 20.0
+      static let skyMinScreenY: Float = 32.0
+      static let skyMaxScreenYFraction: Float = 0.34
+      static let skyMinDistFade: Float = 0.24
+      static let skyDistFadeNumerator: Float = 210.0
+      static let skyDistFadeMinDepth: Float = 80.0
+      static let skyEdgeLineFade: Double = 0.50
+      static let skyCodeAlphaBoost: Double = 1.50
+      static let skyCodeMaxAlpha: Double = 0.34
+      static let skyMaxOpsEvents = 12
+      static let skySummaryMaxChars = 38
+      static let skyColumnCount = 3
+
+      static let calloutHeight: CGFloat = 21.0
+      static let calloutGap: CGFloat = 7.0
+      static let calloutMinYOffset: CGFloat = 14.0
+      static let calloutMaxYOffset: CGFloat = 34.0
+      static let overlayReservedIndex = 2
+      static let spireTipOffsetY: Float = 1.5
+      static let spireLabelOffsetY: Float = 9.0
+      static let spireTipMinScreenY: Float = -20.0
+      static let spireLabelBottomPad: Float = 24.0
+      static let spikeBottleneckNameColor = PaletteRGBA(red: 1.0, green: 0.49, blue: 0.32, alpha: 1.0)
+      static let calloutEdgeInset: CGFloat = 6.0
+      static let calloutBoundsPadX: CGFloat = 6.0
+      static let calloutBoundsPadWidth: CGFloat = 12.0
+      static let calloutBoundsPadHeight: CGFloat = 10.0
+      static let calloutOverlayHoistPad: CGFloat = 8.0
+      static let calloutOverlayRightPad: CGFloat = 12.0
+      static let calloutMaxResolveAttempts = 12
+      static let leaderMinYOffset: CGFloat = 6.0
+      static let leaderCrimsonColor = PaletteRGBA(red: 1.0, green: 0.30, blue: 0.21, alpha: 0.60)
+      static let leaderOfflineColor = PaletteRGBA(red: 1.0, green: 0.32, blue: 0.27, alpha: 0.44)
+      static let leaderMaxLengthY: CGFloat = 48.0
+      static let diamondMarkerRadius: CGFloat = 3.5
+      static let leaderLineWidthScale: CGFloat = 1.1
+      static let leaderAnchorYOffset: CGFloat = 5.0
+      static let calloutTextYOffset: CGFloat = 4.0
+
+      static let standbyPulseBase: Double = 0.65
+      static let standbyPulseAmplitude: Double = 0.35
+      static let standbyPulseFrequency: Float = 3.0
+      static let standbyAlpha: Double = 0.90
+      static let standbyYOffset: CGFloat = 8.0
+
+      static let fallbackRamLoadRatio: Double = 0.85
+      static let redactedFallbackOpsCount = 18
+      static let clockTimeLength = 8
+
+      static let minTruncatableWidth: CGFloat = 24.0
+      static let halfFactor: CGFloat = 0.5
+      static let ellipsisColorRed: CGFloat = 0.75
+      static let ellipsisColorGreen: CGFloat = 0.85
+      static let ellipsisColorBlue: CGFloat = 0.95
+      static let ellipsisColorAlpha: CGFloat = 0.72
+      static let shadowBlurRadius: CGFloat = 5.0
+      static let shadowColorRed: CGFloat = 0.004
+      static let shadowColorGreen: CGFloat = 0.010
+      static let shadowColorBlue: CGFloat = 0.022
+      static let shadowColorAlpha: CGFloat = 0.95
    }
 
+   /// Cached resolution-scaled `CTFont` set for a single quantized UI scale bucket.
    private struct ScaledFonts {
       let skyCode: CTFont
       let spireBold: CTFont
@@ -109,6 +313,7 @@ public final class TextRasterizer {
       let standby: CTFont
    }
 
+   /// Flattened display model for one active agent thread or Night Watch completed recap row.
    private struct DisplayThreadRow {
       let badge: String
       let title: String
@@ -116,6 +321,7 @@ public final class TextRasterizer {
       let isCompleted: Bool
    }
 
+   /// Flattened display model for one node tile inside the floating Fleet Load Strip.
    private struct DisplayFleetNode {
       let label: String
       let status: NodeStatus
@@ -125,10 +331,11 @@ public final class TextRasterizer {
       let activeAgents: Int
       let isBottlenecked: Bool
 
+      /// Highest normalized utilization across CPU, GPU, and RAM in `[0, 1]`, or `0` when not online.
       var peakLoadFraction: CGFloat {
          guard status == .online else { return 0.0 }
          let peak = max(cpuPercent, max(gpuPercent ?? 0.0, ramPercent))
-         return CGFloat(min(1.0, max(0.0, peak / 100.0)))
+         return CGFloat(min(1.0, max(0.0, peak / Constants.percentToFractionDivisor)))
       }
    }
 
@@ -151,7 +358,7 @@ public final class TextRasterizer {
 
    /// Computes the canonical resolution-independent UI scale factor for `viewportHeight`.
    public static func computeUiScale(viewportHeight: CGFloat) -> CGFloat {
-      min(Constants.maxUiScale, max(Constants.minUiScale, viewportHeight / 1_080.0))
+      min(Constants.maxUiScale, max(Constants.minUiScale, viewportHeight / Constants.referenceViewportHeight))
    }
 
    /// Releases the CPU `CGContext` and GPU `MTLTexture` backing store when the screen saver stops.
@@ -216,15 +423,25 @@ public final class TextRasterizer {
       let topLeftReserved: CGRect
       if input.connectionState == .disconnected && !input.isDemoMode {
          drawStandbyNotice(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
-         topLeftReserved = CGRect(x: 0.0, y: 0.0, width: min(widthPoints, 420.0 * uiScale), height: 56.0 * uiScale)
+         topLeftReserved = CGRect(
+            x: 0.0,
+            y: 0.0,
+            width: min(widthPoints, Constants.standbyReservedWidth * uiScale),
+            height: Constants.standbyReservedHeight * uiScale
+         )
       } else {
-         topLeftReserved = CGRect(x: 0.0, y: 0.0, width: min(widthPoints, 260.0 * uiScale), height: 42.0 * uiScale)
+         topLeftReserved = CGRect(
+            x: 0.0,
+            y: 0.0,
+            width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
+            height: Constants.cornerReservedHeight * uiScale
+         )
       }
       let topRightReserved = CGRect(
-         x: max(0.0, widthPoints - 260.0 * uiScale),
+         x: max(0.0, widthPoints - Constants.cornerReservedWidth * uiScale),
          y: 0.0,
-         width: min(widthPoints, 260.0 * uiScale),
-         height: 42.0 * uiScale
+         width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
+         height: Constants.cornerReservedHeight * uiScale
       )
 
       // 5. 3D-projected hero spire callouts strictly clamped away from overlay footprint & 24pt*uiScale edges
@@ -244,7 +461,7 @@ public final class TextRasterizer {
          region: MTLRegionMake2D(0, 0, pixelWidth, pixelHeight),
          mipmapLevel: 0,
          withBytes: data,
-         bytesPerRow: pixelWidth * 4
+         bytesPerRow: pixelWidth * Constants.bytesPerPixel
       )
       return texture
    }
@@ -272,34 +489,37 @@ public final class TextRasterizer {
       let refHeight = CGFloat(span.referenceHeight)
       let roamWidth = CGFloat(span.roamWidth)
       let roamHeight = CGFloat(span.roamHeight)
-      let nightFade: Double = input.isNightWatch ? 0.72 : 1.0
+      let nightFade: Double = input.isNightWatch ? Constants.nightWatchOverlayFade : 1.0
 
       // Size ONE unified roaming overlay consistently from the primary display, constrained within the safe roaming band
-      let maxOverlayW = max(320.0 * uiScale, roamWidth - margin * 2.0)
-      let overlayWidth = max(320.0 * uiScale, min(refWidth * 0.56, maxOverlayW))
+      let maxOverlayW = max(Constants.minOverlayWidth * uiScale, roamWidth - margin * Constants.scrimHeightPadMultiplier)
+      let overlayWidth = max(Constants.minOverlayWidth * uiScale, min(refWidth * Constants.overlayWidthFraction, maxOverlayW))
       let fleetNodes = resolveFleetNodes(input: input)
       let threadRows = resolveAgentThreadRows(input: input)
       let activeAgentCount = resolveActiveAgentCount(input: input)
       let opsRows = resolveOpsStreamRows(input: input)
 
       // Vertical rhythm scaled cleanly by uiScale
-      let missionHeight: CGFloat = 26.0 * uiScale
-      let fleetHeaderGap: CGFloat = 17.0 * uiScale
-      let fleetColumnsPerRow = (overlayWidth >= 640.0 * uiScale || fleetNodes.count <= 3)
+      let missionHeight: CGFloat = Constants.missionHeight * uiScale
+      let fleetHeaderGap: CGFloat = Constants.fleetHeaderGap * uiScale
+      let fleetColumnsPerRow = (overlayWidth >= Constants.fleetWideThreshold * uiScale || fleetNodes.count <= Constants.fleetSingleRowMaxNodes)
          ? max(1, min(fleetNodes.count, Constants.maxFleetNodesShown))
-         : max(1, (fleetNodes.count + 1) / 2)
+         : max(1, (fleetNodes.count + 1) / Constants.fleetCompactColumnDivisor)
       let fleetRowCount = max(1, (fleetNodes.count + fleetColumnsPerRow - 1) / fleetColumnsPerRow)
-      let fleetRowHeight: CGFloat = 38.0 * uiScale
+      let fleetRowHeight: CGFloat = Constants.fleetRowHeight * uiScale
       let fleetBlockHeight = fleetHeaderGap + CGFloat(fleetRowCount) * fleetRowHeight
 
-      let sectionGap: CGFloat = 13.0 * uiScale
-      let headerGap: CGFloat = 18.0 * uiScale
-      let threadRowHeight: CGFloat = 19.5 * uiScale
+      let sectionGap: CGFloat = Constants.sectionGap * uiScale
+      let headerGap: CGFloat = Constants.headerGap * uiScale
+      let threadRowHeight: CGFloat = Constants.threadRowHeight * uiScale
       let threadsBlockHeight = headerGap + CGFloat(max(1, threadRows.count)) * threadRowHeight
-      let opsRowHeight: CGFloat = 20.0 * uiScale
+      let opsRowHeight: CGFloat = Constants.opsRowHeight * uiScale
 
       // Reserve up to ~62% of primary reference height so the upper skyline and 3D citadels remain sweeping & prominent
-      let targetMaxHeight = max(240.0 * uiScale, min(refHeight * 0.62 - margin, roamHeight - margin * 2.0))
+      let targetMaxHeight = max(
+         Constants.minOverlayTargetHeight * uiScale,
+         min(refHeight * Constants.overlayMaxHeightFraction - margin, roamHeight - margin * Constants.scrimHeightPadMultiplier)
+      )
       let fixedAboveOps = missionHeight + sectionGap + fleetBlockHeight + sectionGap + threadsBlockHeight + sectionGap + headerGap
       let remainingForOps = max(opsRowHeight * CGFloat(Constants.minOpsRowsShown), targetMaxHeight - fixedAboveOps)
       let fittingOpsCount = Int((remainingForOps / opsRowHeight).rounded(.down))
@@ -318,13 +538,13 @@ public final class TextRasterizer {
       let topY = CGFloat(virtualOrigin.y - span.screenY)
 
       // Soft 4-sided feathered dark floating veil centered behind the roaming overlay (zero hard edges anywhere)
-      let padX: CGFloat = 58.0 * uiScale
-      let padY: CGFloat = 40.0 * uiScale
+      let padX: CGFloat = Constants.scrimPadX * uiScale
+      let padY: CGFloat = Constants.scrimPadY * uiScale
       let rawScrimRect = CGRect(
          x: originX - padX,
          y: topY - padY,
-         width: overlayWidth + padX * 2.2,
-         height: totalContentHeight + padY * 2.0
+         width: overlayWidth + padX * Constants.scrimWidthPadMultiplier,
+         height: totalContentHeight + padY * Constants.scrimHeightPadMultiplier
       )
       let localBounds = CGRect(x: 0.0, y: 0.0, width: width, height: height)
       guard rawScrimRect.intersects(localBounds) else {
@@ -332,7 +552,7 @@ public final class TextRasterizer {
       }
       drawGlasslessScrim(in: ctx, rect: rawScrimRect, nightWatch: input.isNightWatch)
 
-      var cursorY = topY + 14.0 * uiScale
+      var cursorY = topY + Constants.contentTopInset * uiScale
 
       // 1. Prominent Mission Digest Headline
       drawMissionHeadline(
@@ -342,7 +562,7 @@ public final class TextRasterizer {
          maxWidth: overlayWidth,
          fonts: fonts
       )
-      cursorY += missionHeight + sectionGap * 0.65
+      cursorY += missionHeight + sectionGap * Constants.missionGapFactor
 
       // 2. Fleet Load Strip (CPU / RAM / GPU / Agent readouts & thin bars for all fleet nodes)
       let onlineCount = fleetNodes.filter { $0.status == .online }.count
@@ -351,7 +571,7 @@ public final class TextRasterizer {
          accent: input.palette.hudAccent,
          at: CGPoint(x: originX, y: cursorY),
          maxWidth: overlayWidth,
-         nightFade: nightFade * 0.90,
+         nightFade: nightFade * Constants.fleetHeaderAlphaScale,
          fonts: fonts,
          in: ctx
       )
@@ -370,7 +590,7 @@ public final class TextRasterizer {
          fonts: fonts,
          in: ctx
       )
-      cursorY += CGFloat(fleetRowCount) * fleetRowHeight + sectionGap * 0.85
+      cursorY += CGFloat(fleetRowCount) * fleetRowHeight + sectionGap * Constants.sectionGapTightFactor
 
       // 3. Active T3 Agents / Threads (up to 4 rows) OR Night Watch Last Completed Recap
       let showingRecap = input.isNightWatch && (input.snapshot?.mission.activeThreads.isEmpty ?? true)
@@ -402,7 +622,7 @@ public final class TextRasterizer {
             in: ctx
          )
       }
-      cursorY += CGFloat(max(1, threadRows.count)) * threadRowHeight + sectionGap * 0.85
+      cursorY += CGFloat(max(1, threadRows.count)) * threadRowHeight + sectionGap * Constants.sectionGapTightFactor
 
       // 4. Deep Live Scrolling Code, Log & Ops Stream (16-20 crisp timestamped rows)
       drawAccentHeader(
@@ -410,7 +630,7 @@ public final class TextRasterizer {
          accent: input.palette.hudPrimary,
          at: CGPoint(x: originX, y: cursorY),
          maxWidth: overlayWidth,
-         nightFade: nightFade * 0.88,
+         nightFade: nightFade * Constants.opsHeaderAlphaScale,
          fonts: fonts,
          in: ctx
       )
@@ -419,12 +639,12 @@ public final class TextRasterizer {
       let displayedOps = Array(opsRows.prefix(visibleOpsCount))
       for (idx, event) in displayedOps.enumerated() {
          let y = cursorY + CGFloat(idx) * opsRowHeight
-         guard y <= topY + totalContentHeight + 8.0 * uiScale else {
+         guard y <= topY + totalContentHeight + Constants.opsBottomOverflowAllowance * uiScale else {
             break
          }
-         // Newest rows stay razor-bright (0.96), older rows gently fade toward 0.48
+         // Newest rows stay razor-bright (0.96), older rows gently fade toward 0.50
          let ageT = displayedOps.count > 1 ? Double(idx) / Double(displayedOps.count - 1) : 0.0
-         let rowAlpha = (0.96 - ageT * 0.46) * nightFade
+         let rowAlpha = (Constants.opsNewestRowAlpha - ageT * Constants.opsAgeAlphaDecay) * nightFade
          drawOpsStreamRow(
             event,
             at: CGPoint(x: originX, y: y),
@@ -439,14 +659,15 @@ public final class TextRasterizer {
 
       // Return exact roaming footprint clipped to local screen so 3D spire callouts dynamically dodge it
       let rawFootprint = CGRect(
-         x: originX - 28.0 * uiScale,
-         y: topY - 26.0 * uiScale,
-         width: overlayWidth + 60.0 * uiScale,
-         height: totalContentHeight + 52.0 * uiScale
+         x: originX - Constants.footprintPadLeft * uiScale,
+         y: topY - Constants.footprintPadTop * uiScale,
+         width: overlayWidth + Constants.footprintPadWidth * uiScale,
+         height: totalContentHeight + Constants.footprintPadHeight * uiScale
       )
       return rawFootprint.intersection(localBounds)
    }
 
+   /// Draws the multi-column Fleet Load Strip with pulsing status dots, thin utilization bars, and CPU/GPU/RAM readouts.
    private func drawFleetLoadStrip(
       nodes: [DisplayFleetNode],
       columnsPerRow: Int,
@@ -460,11 +681,14 @@ public final class TextRasterizer {
       fonts: ScaledFonts,
       in ctx: CGContext
    ) {
-      let colGap: CGFloat = 14.0 * uiScale
-      let colWidth = max(110.0 * uiScale, (totalWidth - colGap * CGFloat(max(0, columnsPerRow - 1))) / CGFloat(max(1, columnsPerRow)))
-      let barHeight: CGFloat = 4.5 * uiScale
-      let barCorner: CGFloat = 2.0 * uiScale
-      let pulse = 0.65 + 0.35 * Double(sin(elapsedTime * 4.2))
+      let colGap: CGFloat = Constants.fleetColGap * uiScale
+      let colWidth = max(
+         Constants.fleetMinColWidth * uiScale,
+         (totalWidth - colGap * CGFloat(max(0, columnsPerRow - 1))) / CGFloat(max(1, columnsPerRow))
+      )
+      let barHeight: CGFloat = Constants.fleetBarHeight * uiScale
+      let barCorner: CGFloat = Constants.fleetBarCornerRadius * uiScale
+      let pulse = Constants.fleetPulseBase + Constants.fleetPulseAmplitude * Double(sin(elapsedTime * Constants.fleetPulseFrequency))
 
       for (idx, node) in nodes.enumerated() {
          let row = idx / columnsPerRow
@@ -481,14 +705,18 @@ public final class TextRasterizer {
          case .online:
             if node.isBottlenecked {
                accentRGBA = palette.hudCrimson
-            } else if node.peakLoadFraction >= 0.72 {
+            } else if node.peakLoadFraction >= Constants.fleetAmberLoadThreshold {
                accentRGBA = palette.hudAmber
             } else {
                accentRGBA = idx == 0 ? palette.hudAccent : palette.hudSecondary
             }
          }
 
-         let dotAlpha = (node.isBottlenecked ? 0.98 * pulse : (node.status == .offline ? 0.75 * pulse : 0.94)) * nightFade
+         let dotAlpha = (
+            node.isBottlenecked
+               ? Constants.fleetBottleneckDotAlpha * pulse
+               : (node.status == .offline ? Constants.fleetOfflineDotAlpha * pulse : Constants.fleetOnlineDotAlpha)
+         ) * nightFade
          let statusBadge: String
          if node.status == .offline {
             statusBadge = "OFFLINE"
@@ -516,7 +744,10 @@ public final class TextRasterizer {
                string: node.label,
                attributes: [
                   NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.fleetLabel,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudPrimary, alphaOverride: (node.status == .offline ? 0.58 : 0.95) * nightFade)
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                     palette.hudPrimary,
+                     alphaOverride: (node.status == .offline ? Constants.fleetOfflineLabelAlpha : Constants.fleetOnlineLabelAlpha) * nightFade
+                  )
                ]
             )
          )
@@ -525,28 +756,38 @@ public final class TextRasterizer {
                string: "  " + statusBadge,
                attributes: [
                   NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.fleetMetric,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(accentRGBA, alphaOverride: 0.85 * nightFade)
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                     accentRGBA,
+                     alphaOverride: Constants.fleetBadgeAlpha * nightFade
+                  )
                ]
             )
          )
          drawTruncatedAttributedLine(headerAttr, maxWidth: colWidth, at: CGPoint(x: x, y: y), fallbackFont: fonts.fleetMetric, in: ctx, shadow: true)
 
          // Thin utilization bar
-         let barY = y + 5.5 * uiScale
+         let barY = y + Constants.fleetBarYOffset * uiScale
          let barRect = CGRect(x: x, y: barY, width: colWidth, height: barHeight)
          ctx.saveGState()
          let trackPath = CGPath(roundedRect: barRect, cornerWidth: barCorner, cornerHeight: barCorner, transform: nil)
          ctx.addPath(trackPath)
-         ctx.setFillColor(CGColor(red: 0.14, green: 0.22, blue: 0.30, alpha: CGFloat(0.32 * nightFade)))
+         ctx.setFillColor(
+            CGColor(
+               red: Constants.fleetTrackRed,
+               green: Constants.fleetTrackGreen,
+               blue: Constants.fleetTrackBlue,
+               alpha: CGFloat(Constants.fleetTrackAlpha * nightFade)
+            )
+         )
          ctx.fillPath()
 
          let fillFraction = node.peakLoadFraction
-         if fillFraction > 0.01 {
+         if fillFraction > Constants.fleetMinFillFraction {
             let fillWidth = max(barHeight, colWidth * fillFraction)
             let fillRect = CGRect(x: x, y: barY, width: fillWidth, height: barHeight)
             let fillPath = CGPath(roundedRect: fillRect, cornerWidth: barCorner, cornerHeight: barCorner, transform: nil)
             ctx.addPath(fillPath)
-            ctx.setFillColor(cgColor(accentRGBA, alphaOverride: 0.88 * nightFade))
+            ctx.setFillColor(cgColor(accentRGBA, alphaOverride: Constants.fleetFillAlpha * nightFade))
             ctx.fillPath()
          }
          ctx.restoreGState()
@@ -570,36 +811,51 @@ public final class TextRasterizer {
             string: metricsText,
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.fleetMetric,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudPrimary, alphaOverride: (node.status == .offline ? 0.45 : 0.76) * nightFade)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudPrimary,
+                  alphaOverride: (node.status == .offline ? Constants.fleetOfflineMetricAlpha : Constants.fleetOnlineMetricAlpha) * nightFade
+               )
             ]
          )
-         drawTruncatedAttributedLine(metricsAttr, maxWidth: colWidth, at: CGPoint(x: x, y: y + 22.0 * uiScale), fallbackFont: fonts.fleetMetric, in: ctx, shadow: true)
+         drawTruncatedAttributedLine(
+            metricsAttr,
+            maxWidth: colWidth,
+            at: CGPoint(x: x, y: y + Constants.fleetMetricYOffset * uiScale),
+            fallbackFont: fonts.fleetMetric,
+            in: ctx,
+            shadow: true
+         )
       }
    }
 
+   /// Paints a soft elliptical radial gradient veil behind the floating telemetry overlay with zero hard borders.
    private func drawGlasslessScrim(in ctx: CGContext, rect: CGRect, nightWatch: Bool) {
-      let baseAlpha: CGFloat = nightWatch ? 0.56 : 0.72
-      let midAlpha: CGFloat = nightWatch ? 0.40 : 0.52
-      let locations: [CGFloat] = [0.0, 0.52, 0.82, 1.0]
+      let baseAlpha: CGFloat = nightWatch ? Constants.scrimNightBaseAlpha : Constants.scrimDayBaseAlpha
+      let midAlpha: CGFloat = nightWatch ? Constants.scrimNightMidAlpha : Constants.scrimDayMidAlpha
 
       // Smooth elliptical 4-sided feathered veil so the roaming status block glides anywhere with zero hard edges
       let radialColors = [
-         CGColor(red: 0.004, green: 0.009, blue: 0.019, alpha: baseAlpha),
-         CGColor(red: 0.004, green: 0.009, blue: 0.019, alpha: midAlpha),
-         CGColor(red: 0.004, green: 0.009, blue: 0.019, alpha: midAlpha * 0.32),
-         CGColor(red: 0.004, green: 0.009, blue: 0.019, alpha: 0.0)
+         CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: baseAlpha),
+         CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: midAlpha),
+         CGColor(
+            red: Constants.scrimColorRed,
+            green: Constants.scrimColorGreen,
+            blue: Constants.scrimColorBlue,
+            alpha: midAlpha * Constants.scrimOuterAlphaFactor
+         ),
+         CGColor(red: Constants.scrimColorRed, green: Constants.scrimColorGreen, blue: Constants.scrimColorBlue, alpha: 0.0)
       ] as CFArray
 
-      guard let radialGrad = CGGradient(colorsSpace: colorSpace, colors: radialColors, locations: locations),
-         rect.width > 8.0,
-         rect.height > 8.0
+      guard let radialGrad = CGGradient(colorsSpace: colorSpace, colors: radialColors, locations: Constants.scrimGradientLocations),
+         rect.width > Constants.scrimMinDimension,
+         rect.height > Constants.scrimMinDimension
       else {
          return
       }
 
       ctx.saveGState()
       ctx.translateBy(x: rect.midX, y: rect.midY)
-      ctx.scaleBy(x: rect.width * 0.54, y: rect.height * 0.56)
+      ctx.scaleBy(x: rect.width * Constants.scrimEllipseScaleX, y: rect.height * Constants.scrimEllipseScaleY)
       ctx.drawRadialGradient(
          radialGrad,
          startCenter: .zero,
@@ -611,6 +867,7 @@ public final class TextRasterizer {
       ctx.restoreGState()
    }
 
+   /// Draws a section header prefixed with a chevron glyph in the specified HUD accent color.
    private func drawAccentHeader(
       _ text: String,
       accent: PaletteRGBA,
@@ -620,8 +877,8 @@ public final class TextRasterizer {
       fonts: ScaledFonts,
       in ctx: CGContext
    ) {
-      let dotColor = cgColor(accent, alphaOverride: 0.94 * nightFade)
-      let textColor = cgColor(accent, alphaOverride: 0.90 * nightFade)
+      let dotColor = cgColor(accent, alphaOverride: Constants.accentDotAlpha * nightFade)
+      let textColor = cgColor(accent, alphaOverride: Constants.accentTextAlpha * nightFade)
       let attributed = NSMutableAttributedString()
       attributed.append(
          NSAttributedString(
@@ -644,6 +901,7 @@ public final class TextRasterizer {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.sectionHeader, in: ctx, shadow: true)
    }
 
+   /// Draws one active agent thread row or Night Watch completed milestone row with status indicator and provider tag.
    private func drawThreadRow(
       _ row: DisplayThreadRow,
       at point: CGPoint,
@@ -654,10 +912,10 @@ public final class TextRasterizer {
       fonts: ScaledFonts,
       in ctx: CGContext
    ) {
-      let pulse = 0.62 + 0.38 * Double(sin(elapsedTime * 3.8))
+      let pulse = Constants.threadPulseBase + Constants.threadPulseAmplitude * Double(sin(elapsedTime * Constants.threadPulseFrequency))
       let marker = row.isCompleted ? "✓ " : "● "
       let markerRGBA = row.isCompleted ? palette.hudSecondary : palette.hudAccent
-      let markerAlpha = (row.isCompleted ? 0.88 : 0.94 * pulse) * nightFade
+      let markerAlpha = (row.isCompleted ? Constants.threadCompletedMarkerAlpha : Constants.threadActiveMarkerAlpha * pulse) * nightFade
 
       let attributed = NSMutableAttributedString()
       attributed.append(
@@ -674,7 +932,10 @@ public final class TextRasterizer {
             string: row.badge + "  ",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.threadBold,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudSecondary, alphaOverride: 0.90 * nightFade)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudSecondary,
+                  alphaOverride: Constants.threadBadgeAlpha * nightFade
+               )
             ]
          )
       )
@@ -683,7 +944,10 @@ public final class TextRasterizer {
             string: row.title,
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.threadRegular,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudPrimary, alphaOverride: 0.93 * nightFade)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudPrimary,
+                  alphaOverride: Constants.threadTitleAlpha * nightFade
+               )
             ]
          )
       )
@@ -693,7 +957,10 @@ public final class TextRasterizer {
                string: " · " + row.provider,
                attributes: [
                   NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.threadRegular,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudAccent, alphaOverride: 0.72 * nightFade)
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                     palette.hudAccent,
+                     alphaOverride: Constants.threadProviderAlpha * nightFade
+                  )
                ]
             )
          )
@@ -702,6 +969,7 @@ public final class TextRasterizer {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.threadRegular, in: ctx, shadow: true)
    }
 
+   /// Draws one color-coded, timestamped live operations stream row truncated cleanly to `maxWidth`.
    private func drawOpsStreamRow(
       _ event: OpsEvent,
       at point: CGPoint,
@@ -712,7 +980,7 @@ public final class TextRasterizer {
       fonts: ScaledFonts,
       in ctx: CGContext
    ) {
-      let pulse = 0.55 + 0.45 * Double(sin(elapsedTime * 5.2))
+      let pulse = Constants.opsPulseBase + Constants.opsPulseAmplitude * Double(sin(elapsedTime * Constants.opsPulseFrequency))
       let statusGlyph: String
       let statusRGBA: PaletteRGBA
       let statusAlpha: Double
@@ -720,15 +988,15 @@ public final class TextRasterizer {
       case .running:
          statusGlyph = "● "
          statusRGBA = palette.hudSecondary
-         statusAlpha = min(1.0, rowAlpha * 1.15 * pulse)
+         statusAlpha = min(1.0, rowAlpha * Constants.opsHighlightAlphaBoost * pulse)
       case .failed:
          statusGlyph = "! "
          statusRGBA = palette.hudCrimson
-         statusAlpha = min(1.0, rowAlpha * 1.15)
+         statusAlpha = min(1.0, rowAlpha * Constants.opsHighlightAlphaBoost)
       case .ok:
          statusGlyph = "· "
          statusRGBA = palette.hudPrimary
-         statusAlpha = rowAlpha * 0.68
+         statusAlpha = rowAlpha * Constants.opsOkStatusAlphaScale
       }
 
       let verbLabel: String
@@ -755,7 +1023,7 @@ public final class TextRasterizer {
       }
 
       let clock = extractClockTime(from: event.timestamp)
-      let projectTag = "[\(event.project.prefix(14).uppercased())]"
+      let projectTag = "[\(event.project.prefix(Constants.opsProjectPrefixLength).uppercased())]"
 
       let attributed = NSMutableAttributedString()
       attributed.append(
@@ -772,7 +1040,10 @@ public final class TextRasterizer {
             string: clock + " ",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.opsRegular,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudPrimary, alphaOverride: rowAlpha * 0.58)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudPrimary,
+                  alphaOverride: rowAlpha * Constants.opsClockAlphaScale
+               )
             ]
          )
       )
@@ -781,7 +1052,10 @@ public final class TextRasterizer {
             string: verbLabel + " ",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.opsBold,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(verbRGBA, alphaOverride: min(1.0, rowAlpha * 1.05))
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  verbRGBA,
+                  alphaOverride: min(1.0, rowAlpha * Constants.opsVerbAlphaBoost)
+               )
             ]
          )
       )
@@ -790,7 +1064,10 @@ public final class TextRasterizer {
             string: projectTag + " ",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.opsRegular,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudAccent, alphaOverride: rowAlpha * 0.76)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudAccent,
+                  alphaOverride: rowAlpha * Constants.opsProjectAlphaScale
+               )
             ]
          )
       )
@@ -799,7 +1076,10 @@ public final class TextRasterizer {
             string: event.summary,
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.opsRegular,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(palette.hudPrimary, alphaOverride: rowAlpha * 0.94)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  palette.hudPrimary,
+                  alphaOverride: rowAlpha * Constants.opsSummaryAlphaScale
+               )
             ]
          )
       )
@@ -807,6 +1087,7 @@ public final class TextRasterizer {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.opsRegular, in: ctx, shadow: true)
    }
 
+   /// Draws the prominent mission headline with `// MISSION:` prefix and optional Demo, Snapshot, or Night Watch suffix tags.
    private func drawMissionHeadline(
       in ctx: CGContext,
       input: HUDFrameInput,
@@ -833,14 +1114,17 @@ public final class TextRasterizer {
          modeSuffix += " · NIGHT WATCH"
       }
 
-      let nightFade: Double = input.isNightWatch ? 0.72 : 1.0
+      let nightFade: Double = input.isNightWatch ? Constants.nightWatchOverlayFade : 1.0
       let attributed = NSMutableAttributedString()
       attributed.append(
          NSAttributedString(
             string: "// MISSION: ",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.missionHeadline,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudAccent, alphaOverride: 0.96 * nightFade)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  input.palette.hudAccent,
+                  alphaOverride: Constants.missionPrefixAlpha * nightFade
+               )
             ]
          )
       )
@@ -849,7 +1133,10 @@ public final class TextRasterizer {
             string: rawHeadline,
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.missionHeadline,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudPrimary, alphaOverride: 0.96 * nightFade)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                  input.palette.hudPrimary,
+                  alphaOverride: Constants.missionHeadlineAlpha * nightFade
+               )
             ]
          )
       )
@@ -859,7 +1146,10 @@ public final class TextRasterizer {
                string: modeSuffix,
                attributes: [
                   NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.missionTag,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudSecondary, alphaOverride: 0.80 * nightFade)
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(
+                     input.palette.hudSecondary,
+                     alphaOverride: Constants.missionSuffixAlpha * nightFade
+                  )
                ]
             )
          )
@@ -868,6 +1158,7 @@ public final class TextRasterizer {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.missionTag, in: ctx, shadow: true)
    }
 
+   /// Draws the bottom-right keyboard shortcut bar when running in `VigiliaPreview` and returns its reserved screen rectangle.
    private func drawPreviewHotkeyHint(
       in ctx: CGContext,
       input: HUDFrameInput,
@@ -877,14 +1168,14 @@ public final class TextRasterizer {
    ) -> CGRect {
       guard input.isPreviewApp else {
          return CGRect(
-            x: max(0.0, input.viewportPoints.width - 220.0 * uiScale),
-            y: max(0.0, input.viewportPoints.height - 44.0 * uiScale),
-            width: 220.0 * uiScale,
-            height: 44.0 * uiScale
+            x: max(0.0, input.viewportPoints.width - Constants.hintFallbackWidth * uiScale),
+            y: max(0.0, input.viewportPoints.height - Constants.hintReservedHeight * uiScale),
+            width: Constants.hintFallbackWidth * uiScale,
+            height: Constants.hintReservedHeight * uiScale
          )
       }
       let hint = "1/2/3 CAM · T THEME · S SPIKE · N NIGHT · R REDACT · D DEMO"
-      let alpha = input.isNightWatch ? 0.38 : 0.54
+      let alpha = input.isNightWatch ? Constants.hintNightAlpha : Constants.hintDayAlpha
       let color = cgColor(input.palette.hudPrimary, alphaOverride: alpha)
       let attributes: [NSAttributedString.Key: Any] = [
          NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
@@ -893,19 +1184,20 @@ public final class TextRasterizer {
       let line = CTLineCreateWithAttributedString(NSAttributedString(string: hint, attributes: attributes))
       let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let x = max(margin, input.viewportPoints.width - margin - lineWidth)
-      let y = input.viewportPoints.height - margin + 2.0 * uiScale
+      let y = input.viewportPoints.height - margin + Constants.hintYOffset * uiScale
       drawCTLine(line, at: CGPoint(x: x, y: y), in: ctx, shadow: true)
 
       return CGRect(
-         x: max(0.0, x - 18.0 * uiScale),
-         y: max(0.0, y - 26.0 * uiScale),
-         width: lineWidth + margin + 18.0 * uiScale,
-         height: 44.0 * uiScale
+         x: max(0.0, x - Constants.hintPadX * uiScale),
+         y: max(0.0, y - Constants.hintPadTop * uiScale),
+         width: lineWidth + margin + Constants.hintPadX * uiScale,
+         height: Constants.hintReservedHeight * uiScale
       )
    }
 
    // MARK: - Upper-Sky Ethereal Code Columns & Collision-Free Spire Callouts
 
+   /// Projects and draws three subtle, distance-faded floating code columns in the upper night sky.
    private func drawSkyOpsColumns(
       in ctx: CGContext,
       input: HUDFrameInput,
@@ -913,19 +1205,13 @@ public final class TextRasterizer {
       uiScale: CGFloat,
       fonts: ScaledFonts
    ) {
-      let anchors: [SIMD3<Float>] = [
-         SIMD3<Float>(-138.0, 96.0, -16.0),
-         SIMD3<Float>(34.0, 118.0, -46.0),
-         SIMD3<Float>(148.0, 90.0, -42.0)
-      ]
-
       let columns = buildSkyCodeLines(snapshot: input.snapshot, isRedacted: input.isRedacted)
-      let nightFade: Double = input.isNightWatch ? 0.65 : 1.0
-      let lineStep: CGFloat = 14.0 * uiScale
+      let nightFade: Double = input.isNightWatch ? Constants.skyNightFade : 1.0
+      let lineStep: CGFloat = Constants.skyLineStep * uiScale
 
-      for idx in 0..<min(anchors.count, columns.count) {
-         let anchor = anchors[idx]
-         let driftY = sin(input.elapsedTime * 0.22 + Float(idx) * 1.9) * 1.8
+      for idx in 0..<min(Constants.skyColumnAnchors.count, columns.count) {
+         let anchor = Constants.skyColumnAnchors[idx]
+         let driftY = sin(input.elapsedTime * Constants.skyDriftSpeed + Float(idx) * Constants.skyDriftPhaseStep) * Constants.skyDriftAmplitude
          let worldPos = SIMD3<Float>(anchor.x, anchor.y + driftY, anchor.z)
          guard let projected = MetropolisSceneMath.projectWorldToScreen(
             viewProjection: input.viewProjection,
@@ -934,20 +1220,20 @@ public final class TextRasterizer {
          ) else {
             continue
          }
-         guard projected.x > -140.0 * Float(uiScale),
-            projected.x < viewport.x + 20.0 * Float(uiScale),
-            projected.y > 32.0 * Float(uiScale),
-            projected.y < viewport.y * 0.34
+         guard projected.x > Constants.skyMinScreenX * Float(uiScale),
+            projected.x < viewport.x + Constants.skyMaxScreenXPad * Float(uiScale),
+            projected.y > Constants.skyMinScreenY * Float(uiScale),
+            projected.y < viewport.y * Constants.skyMaxScreenYFraction
          else {
             continue
          }
 
          let lines = columns[idx]
-         let distFade = Double(min(1.0, max(0.24, 210.0 / max(80.0, projected.depth))))
+         let distFade = Double(min(1.0, max(Constants.skyMinDistFade, Constants.skyDistFadeNumerator / max(Constants.skyDistFadeMinDepth, projected.depth))))
          for (lineIdx, lineText) in lines.enumerated() {
-            let edgeFade: Double = (lineIdx == 0 || lineIdx == lines.count - 1) ? 0.50 : 1.0
-            let alpha = input.palette.hudCode.alpha * 1.50 * distFade * edgeFade * nightFade
-            let color = cgColor(input.palette.hudCode, alphaOverride: min(0.34, alpha))
+            let edgeFade: Double = (lineIdx == 0 || lineIdx == lines.count - 1) ? Constants.skyEdgeLineFade : 1.0
+            let alpha = input.palette.hudCode.alpha * Constants.skyCodeAlphaBoost * distFade * edgeFade * nightFade
+            let color = cgColor(input.palette.hudCode, alphaOverride: min(Constants.skyCodeMaxAlpha, alpha))
             drawTextLine(
                lineText,
                font: fonts.skyCode,
@@ -960,6 +1246,7 @@ public final class TextRasterizer {
       }
    }
 
+   /// Projects every hero citadel spire tip into screen space and renders collision-free callout labels, leaders, and diamond markers.
    private func drawHeroSpireCallouts(
       in ctx: CGContext,
       input: HUDFrameInput,
@@ -969,16 +1256,16 @@ public final class TextRasterizer {
       fonts: ScaledFonts,
       reservedRects: [CGRect]
    ) {
-      let calloutHeight: CGFloat = 21.0 * uiScale
-      let calloutGap: CGFloat = 7.0 * uiScale
-      let minY = margin + 14.0 * uiScale
-      let maxY = max(minY, input.viewportPoints.height - margin - 34.0 * uiScale)
+      let calloutHeight: CGFloat = Constants.calloutHeight * uiScale
+      let calloutGap: CGFloat = Constants.calloutGap * uiScale
+      let minY = margin + Constants.calloutMinYOffset * uiScale
+      let maxY = max(minY, input.viewportPoints.height - margin - Constants.calloutMaxYOffset * uiScale)
       var placedRects: [CGRect] = reservedRects
-      let overlayRect = reservedRects.count > 2 ? reservedRects[2] : .zero
+      let overlayRect = reservedRects.count > Constants.overlayReservedIndex ? reservedRects[Constants.overlayReservedIndex] : .zero
 
       for node in input.heroBindings {
-         let tipWorld = SIMD3<Float>(node.position.x, node.spireTop + 1.5, node.position.z)
-         let labelWorld = SIMD3<Float>(node.position.x, node.spireTop + 9.0, node.position.z)
+         let tipWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireTipOffsetY, node.position.z)
+         let labelWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireLabelOffsetY, node.position.z)
          guard let pTip = MetropolisSceneMath.projectWorldToScreen(
             viewProjection: input.viewProjection,
             worldPoint: tipWorld,
@@ -995,8 +1282,8 @@ public final class TextRasterizer {
 
          guard pLbl.x > Float(margin),
             pLbl.x < viewport.x - Float(margin),
-            pTip.y > -20.0 * Float(uiScale),
-            pLbl.y < viewport.y - Float(margin) - 24.0 * Float(uiScale)
+            pTip.y > Constants.spireTipMinScreenY * Float(uiScale),
+            pLbl.y < viewport.y - Float(margin) - Constants.spireLabelBottomPad * Float(uiScale)
          else {
             continue
          }
@@ -1018,7 +1305,7 @@ public final class TextRasterizer {
          let nameText = node.displayName
          let metricSuffix = " · " + node.metricsSummary
          let nameColor = (node.isBottlenecked && input.isSpikeActive)
-            ? cgColor(PaletteRGBA(red: 1.0, green: 0.49, blue: 0.32, alpha: 1.0))
+            ? cgColor(Constants.spikeBottleneckNameColor)
             : cgColor(input.palette.hudPrimary)
          let metricColor = cgColor(toneRGBA)
 
@@ -1046,16 +1333,20 @@ public final class TextRasterizer {
          let lineWidth = CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil))
 
          // Clamp strictly inside 24pt*uiScale screen margins on all sides
-         let lx = max(margin + 6.0 * uiScale, min(input.viewportPoints.width - margin - 6.0 * uiScale, CGFloat(pLbl.x.rounded())))
-         var startX = max(margin, min(max(margin, input.viewportPoints.width - lineWidth - margin), lx - lineWidth * 0.5))
+         let lx = max(
+            margin + Constants.calloutEdgeInset * uiScale,
+            min(input.viewportPoints.width - margin - Constants.calloutEdgeInset * uiScale, CGFloat(pLbl.x.rounded()))
+         )
+         var startX = max(margin, min(max(margin, input.viewportPoints.width - lineWidth - margin), lx - lineWidth * Constants.halfFactor))
          var ly = max(minY, min(maxY, CGFloat(pLbl.y.rounded())))
 
+         /// Computes the padded collision bounding box for a spire callout anchored at `(x, yPos)`.
          func calloutBounds(x: CGFloat, yPos: CGFloat) -> CGRect {
             CGRect(
-               x: x - 6.0 * uiScale,
+               x: x - Constants.calloutBoundsPadX * uiScale,
                y: yPos - calloutHeight,
-               width: lineWidth + 12.0 * uiScale,
-               height: calloutHeight + 10.0 * uiScale
+               width: lineWidth + Constants.calloutBoundsPadWidth * uiScale,
+               height: calloutHeight + Constants.calloutBoundsPadHeight * uiScale
             )
          }
 
@@ -1063,12 +1354,12 @@ public final class TextRasterizer {
 
          // Immediately hoist callouts above the ~62% lower-left overlay footprint if they land inside it
          if !overlayRect.isEmpty && resolvedRect.intersects(overlayRect) {
-            let aboveOverlayY = overlayRect.minY - calloutGap - 8.0 * uiScale
+            let aboveOverlayY = overlayRect.minY - calloutGap - Constants.calloutOverlayHoistPad * uiScale
             if aboveOverlayY >= minY {
                ly = aboveOverlayY
                resolvedRect = calloutBounds(x: startX, yPos: ly)
             } else {
-               let rightOfOverlayX = overlayRect.maxX + 12.0 * uiScale
+               let rightOfOverlayX = overlayRect.maxX + Constants.calloutOverlayRightPad * uiScale
                if rightOfOverlayX + lineWidth <= input.viewportPoints.width - margin {
                   startX = rightOfOverlayX
                   resolvedRect = calloutBounds(x: startX, yPos: ly)
@@ -1078,7 +1369,7 @@ public final class TextRasterizer {
 
          // Resolve any remaining collisions against corner notices, overlay footprint, and sibling spire callouts
          var attempts = 0
-         while attempts < 12 && placedRects.contains(where: { $0.intersects(resolvedRect) }) {
+         while attempts < Constants.calloutMaxResolveAttempts && placedRects.contains(where: { $0.intersects(resolvedRect) }) {
             let upwardCandidate = ly - (calloutHeight + calloutGap)
             let downwardCandidate = ly + (calloutHeight + calloutGap)
             if upwardCandidate >= minY && !placedRects.contains(where: { $0.intersects(calloutBounds(x: startX, yPos: upwardCandidate)) }) {
@@ -1108,42 +1399,44 @@ public final class TextRasterizer {
 
          let anchorX = max(startX, min(startX + lineWidth, lx))
          let tx = max(margin, min(input.viewportPoints.width - margin, CGFloat(pTip.x.rounded())))
-         let ty = max(ly + 6.0 * uiScale, min(input.viewportPoints.height - margin, CGFloat(pTip.y.rounded())))
+         let ty = max(ly + Constants.leaderMinYOffset * uiScale, min(input.viewportPoints.height - margin, CGFloat(pTip.y.rounded())))
 
          let leaderRGBA: PaletteRGBA
          if node.isBottlenecked || node.tone == .crimson {
-            leaderRGBA = PaletteRGBA(red: 1.0, green: 0.30, blue: 0.21, alpha: 0.60)
+            leaderRGBA = Constants.leaderCrimsonColor
          } else if node.isOffline {
-            leaderRGBA = PaletteRGBA(red: 1.0, green: 0.32, blue: 0.27, alpha: 0.44)
+            leaderRGBA = Constants.leaderOfflineColor
          } else {
             leaderRGBA = input.palette.hudLine
          }
 
-         let leaderEndY = min(ty, ly + 48.0 * uiScale)
-         let diamondR: CGFloat = 3.5 * uiScale
+         let leaderEndY = min(ty, ly + Constants.leaderMaxLengthY * uiScale)
+         let diamondR: CGFloat = Constants.diamondMarkerRadius * uiScale
+         let anchorY = ly + Constants.leaderAnchorYOffset * uiScale
 
          ctx.saveGState()
          ctx.setStrokeColor(cgColor(leaderRGBA))
-         ctx.setLineWidth(max(1.0, 1.1 * uiScale))
+         ctx.setLineWidth(max(1.0, Constants.leaderLineWidthScale * uiScale))
          ctx.move(to: CGPoint(x: tx, y: leaderEndY))
-         ctx.addLine(to: CGPoint(x: anchorX, y: ly + 5.0 * uiScale))
+         ctx.addLine(to: CGPoint(x: anchorX, y: anchorY))
          ctx.strokePath()
 
          // Crisp scaled diamond node marker
          ctx.setFillColor(cgColor(toneRGBA))
          ctx.beginPath()
-         ctx.move(to: CGPoint(x: anchorX, y: ly + 5.0 * uiScale - diamondR))
-         ctx.addLine(to: CGPoint(x: anchorX + diamondR, y: ly + 5.0 * uiScale))
-         ctx.addLine(to: CGPoint(x: anchorX, y: ly + 5.0 * uiScale + diamondR))
-         ctx.addLine(to: CGPoint(x: anchorX - diamondR, y: ly + 5.0 * uiScale))
+         ctx.move(to: CGPoint(x: anchorX, y: anchorY - diamondR))
+         ctx.addLine(to: CGPoint(x: anchorX + diamondR, y: anchorY))
+         ctx.addLine(to: CGPoint(x: anchorX, y: anchorY + diamondR))
+         ctx.addLine(to: CGPoint(x: anchorX - diamondR, y: anchorY))
          ctx.closePath()
          ctx.fillPath()
          ctx.restoreGState()
 
-         drawCTLine(ctLine, at: CGPoint(x: startX, y: ly - 4.0 * uiScale), in: ctx, shadow: true)
+         drawCTLine(ctLine, at: CGPoint(x: startX, y: ly - Constants.calloutTextYOffset * uiScale), in: ctx, shadow: true)
       }
    }
 
+   /// Draws a pulsing crimson top-left standby alert when the local Vigilia daemon is disconnected outside Demo Mode.
    private func drawStandbyNotice(
       in ctx: CGContext,
       input: HUDFrameInput,
@@ -1151,14 +1444,14 @@ public final class TextRasterizer {
       margin: CGFloat,
       fonts: ScaledFonts
    ) {
-      let pulse = 0.65 + 0.35 * Double(sin(input.elapsedTime * 3.0))
-      let color = cgColor(input.palette.hudCrimson, alphaOverride: 0.90 * pulse)
+      let pulse = Constants.standbyPulseBase + Constants.standbyPulseAmplitude * Double(sin(input.elapsedTime * Constants.standbyPulseFrequency))
+      let color = cgColor(input.palette.hudCrimson, alphaOverride: Constants.standbyAlpha * pulse)
       let label = "● DAEMON LINK LOST — RECONNECTING"
       drawTextLine(
          label,
          font: fonts.standby,
          color: color,
-         at: CGPoint(x: margin, y: margin + 8.0 * uiScale),
+         at: CGPoint(x: margin, y: margin + Constants.standbyYOffset * uiScale),
          in: ctx,
          shadow: true
       )
@@ -1166,6 +1459,7 @@ public final class TextRasterizer {
 
    // MARK: - Telemetry Stream Data Builders
 
+   /// Builds up to `Constants.maxFleetNodesShown` flattened fleet tiles from live telemetry or fallback hero bindings.
    private func resolveFleetNodes(input: HUDFrameInput) -> [DisplayFleetNode] {
       if let snap = input.snapshot {
          var all: [NodeTelemetry] = [snap.localNode]
@@ -1185,12 +1479,12 @@ public final class TextRasterizer {
 
       return input.heroBindings.prefix(Constants.maxFleetNodesShown).map { binding in
          let status: NodeStatus = binding.isOffline ? .offline : (binding.isStandby ? .t3LinkedNoTelemetry : .online)
-         let load = Double(binding.normalizedLoad) * 100.0
+         let load = Double(binding.normalizedLoad) * Constants.percentToFractionDivisor
          return DisplayFleetNode(
             label: binding.displayName,
             status: status,
             cpuPercent: load,
-            ramPercent: load * 0.85,
+            ramPercent: load * Constants.fallbackRamLoadRatio,
             gpuPercent: nil,
             activeAgents: status == .online ? 1 : 0,
             isBottlenecked: binding.isBottlenecked
@@ -1198,6 +1492,7 @@ public final class TextRasterizer {
       }
    }
 
+   /// Computes total active T3 Code agents across local and remote fleet nodes, falling back to active thread count.
    private func resolveActiveAgentCount(input: HUDFrameInput) -> Int {
       guard let snap = input.snapshot else {
          return 0
@@ -1210,6 +1505,7 @@ public final class TextRasterizer {
       return snap.mission.activeThreads.count
    }
 
+   /// Resolves up to `Constants.maxActiveThreadsShown` display rows for active threads or Night Watch completed tasks.
    private func resolveAgentThreadRows(input: HUDFrameInput) -> [DisplayThreadRow] {
       if let snap = input.snapshot {
          if input.isNightWatch && snap.mission.activeThreads.isEmpty && !snap.mission.recentCompleted.isEmpty {
@@ -1265,6 +1561,7 @@ public final class TextRasterizer {
       ]
    }
 
+   /// Resolves up to `Constants.maxOpsRowsShown` operations stream events, synthesizing redacted or standby fallback rows when offline.
    private func resolveOpsStreamRows(input: HUDFrameInput) -> [OpsEvent] {
       if let ops = input.snapshot?.opsStream, !ops.isEmpty {
          return ops.prefix(Constants.maxOpsRowsShown).enumerated().map { idx, event in
@@ -1274,7 +1571,7 @@ public final class TextRasterizer {
 
       let fallbackStamp = "00:00:00"
       if input.isRedacted {
-         return (1...18).map { idx in
+         return (1...Constants.redactedFallbackOpsCount).map { idx in
             let verbs: [OpsVerb] = [.agent, .edit, .exec, .tool, .checkpoint, .edit]
             let verb = verbs[(idx - 1) % verbs.count]
             let status: OpsStatus = idx == 1 ? .running : .ok
@@ -1309,15 +1606,16 @@ public final class TextRasterizer {
       ]
    }
 
+   /// Extracts an `HH:MM:SS` wall-clock substring from an ISO-8601 timestamp, returning `"--:--:--"` if malformed.
    private func extractClockTime(from timestamp: String) -> String {
       if let tIndex = timestamp.firstIndex(of: "T") {
          let afterT = timestamp.index(after: tIndex)
          let slice = timestamp[afterT...]
-         if slice.count >= 8 {
-            return String(slice.prefix(8))
+         if slice.count >= Constants.clockTimeLength {
+            return String(slice.prefix(Constants.clockTimeLength))
          }
       }
-      if timestamp.count == 8, timestamp.contains(":") {
+      if timestamp.count == Constants.clockTimeLength, timestamp.contains(":") {
          return timestamp
       }
       return "--:--:--"
@@ -1325,27 +1623,28 @@ public final class TextRasterizer {
 
    // MARK: - Dynamic Resolution-Scaled Font Cache
 
+   /// Returns a cached set of `CTFont` instances quantized to `uiScale`, rebuilding only when the scale bucket changes.
    private func resolveScaledFonts(for uiScale: CGFloat) -> ScaledFonts {
-      let bucket = Int((uiScale * 100.0).rounded())
+      let bucket = Int((uiScale * Constants.fontScaleBucketPrecision).rounded())
       if let cachedFonts, cachedFontScaleBucket == bucket {
          return cachedFonts
       }
 
       let fonts = ScaledFonts(
-         skyCode: Self.resolveFont(preferredName: Constants.fontRegularName, size: 10.5 * uiScale, weight: .regular),
-         spireBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: 12.0 * uiScale, weight: .bold),
-         spireMedium: Self.resolveFont(preferredName: Constants.fontMediumName, size: 11.5 * uiScale, weight: .medium),
-         missionHeadline: Self.resolveFont(preferredName: Constants.fontBoldName, size: 16.5 * uiScale, weight: .bold),
-         missionTag: Self.resolveFont(preferredName: Constants.fontMediumName, size: 12.0 * uiScale, weight: .medium),
-         sectionHeader: Self.resolveFont(preferredName: Constants.fontBoldName, size: 11.5 * uiScale, weight: .bold),
-         fleetLabel: Self.resolveFont(preferredName: Constants.fontBoldName, size: 11.5 * uiScale, weight: .bold),
-         fleetMetric: Self.resolveFont(preferredName: Constants.fontRegularName, size: 10.5 * uiScale, weight: .regular),
-         threadBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: 12.5 * uiScale, weight: .semibold),
-         threadRegular: Self.resolveFont(preferredName: Constants.fontRegularName, size: 12.5 * uiScale, weight: .regular),
-         opsBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: 12.0 * uiScale, weight: .semibold),
-         opsRegular: Self.resolveFont(preferredName: Constants.fontRegularName, size: 12.0 * uiScale, weight: .regular),
-         hint: Self.resolveFont(preferredName: Constants.fontMediumName, size: 11.0 * uiScale, weight: .medium),
-         standby: Self.resolveFont(preferredName: Constants.fontBoldName, size: 13.5 * uiScale, weight: .bold)
+         skyCode: Self.resolveFont(preferredName: Constants.fontRegularName, size: Constants.skyCodeFontSize * uiScale, weight: .regular),
+         spireBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.spireBoldFontSize * uiScale, weight: .bold),
+         spireMedium: Self.resolveFont(preferredName: Constants.fontMediumName, size: Constants.spireMediumFontSize * uiScale, weight: .medium),
+         missionHeadline: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.missionHeadlineFontSize * uiScale, weight: .bold),
+         missionTag: Self.resolveFont(preferredName: Constants.fontMediumName, size: Constants.missionTagFontSize * uiScale, weight: .medium),
+         sectionHeader: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.sectionHeaderFontSize * uiScale, weight: .bold),
+         fleetLabel: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.fleetLabelFontSize * uiScale, weight: .bold),
+         fleetMetric: Self.resolveFont(preferredName: Constants.fontRegularName, size: Constants.fleetMetricFontSize * uiScale, weight: .regular),
+         threadBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.threadBoldFontSize * uiScale, weight: .semibold),
+         threadRegular: Self.resolveFont(preferredName: Constants.fontRegularName, size: Constants.threadRegularFontSize * uiScale, weight: .regular),
+         opsBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.opsBoldFontSize * uiScale, weight: .semibold),
+         opsRegular: Self.resolveFont(preferredName: Constants.fontRegularName, size: Constants.opsRegularFontSize * uiScale, weight: .regular),
+         hint: Self.resolveFont(preferredName: Constants.fontMediumName, size: Constants.hintFontSize * uiScale, weight: .medium),
+         standby: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.standbyFontSize * uiScale, weight: .bold)
       )
       cachedFonts = fonts
       cachedFontScaleBucket = bucket
@@ -1354,6 +1653,7 @@ public final class TextRasterizer {
 
    // MARK: - CoreText Drawing Utilities
 
+   /// Draws a single plain string with the given `CTFont` and color at top-down `point`.
    private func drawTextLine(
       _ text: String,
       font: CTFont,
@@ -1371,6 +1671,7 @@ public final class TextRasterizer {
       drawCTLine(line, at: point, in: ctx, shadow: shadow)
    }
 
+   /// Draws an attributed string truncated with a trailing ellipsis when its typographic width exceeds `maxWidth`.
    private func drawTruncatedAttributedLine(
       _ attributed: NSAttributedString,
       maxWidth: CGFloat,
@@ -1382,10 +1683,15 @@ public final class TextRasterizer {
       let rawLine = CTLineCreateWithAttributedString(attributed)
       let rawWidth = CGFloat(CTLineGetTypographicBounds(rawLine, nil, nil, nil))
       let finalLine: CTLine
-      if rawWidth > maxWidth, maxWidth > 24.0 {
+      if rawWidth > maxWidth, maxWidth > Constants.minTruncatableWidth {
          let ellipsisAttrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fallbackFont,
-            NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): CGColor(red: 0.75, green: 0.85, blue: 0.95, alpha: 0.72)
+            NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): CGColor(
+               red: Constants.ellipsisColorRed,
+               green: Constants.ellipsisColorGreen,
+               blue: Constants.ellipsisColorBlue,
+               alpha: Constants.ellipsisColorAlpha
+            )
          ]
          let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: ellipsisAttrs))
          finalLine = CTLineCreateTruncatedLine(rawLine, Double(maxWidth), .end, token) ?? rawLine
@@ -1395,6 +1701,7 @@ public final class TextRasterizer {
       drawCTLine(finalLine, at: point, in: ctx, shadow: shadow)
    }
 
+   /// Renders a `CTLine` upright inside the Y-flipped `CGContext`, applying an optional soft obsidian drop shadow.
    private func drawCTLine(_ line: CTLine, at topDownPoint: CGPoint, in ctx: CGContext, shadow: Bool) {
       ctx.saveGState()
       // CoreText renders glyphs right-side up in a Y-up text matrix; invert text matrix inside our Y-down context.
@@ -1402,8 +1709,13 @@ public final class TextRasterizer {
       if shadow {
          ctx.setShadow(
             offset: CGSize(width: 0.0, height: 1.0),
-            blur: 5.0,
-            color: CGColor(red: 0.004, green: 0.010, blue: 0.022, alpha: 0.95)
+            blur: Constants.shadowBlurRadius,
+            color: CGColor(
+               red: Constants.shadowColorRed,
+               green: Constants.shadowColorGreen,
+               blue: Constants.shadowColorBlue,
+               alpha: Constants.shadowColorAlpha
+            )
          )
       }
       ctx.textPosition = topDownPoint
@@ -1411,22 +1723,23 @@ public final class TextRasterizer {
       ctx.restoreGState()
    }
 
+   /// Partitions recent operations stream summaries (or standby placeholders) into three upper-sky floating text columns.
    private func buildSkyCodeLines(snapshot: VigiliaSnapshot?, isRedacted: Bool) -> [[String]] {
       if let ops = snapshot?.opsStream, !ops.isEmpty {
-         let formatted = ops.prefix(12).map { event -> String in
+         let formatted = ops.prefix(Constants.skyMaxOpsEvents).map { event -> String in
             let safeEvent = isRedacted ? event.redacted(index: 0) : event
-            let clipped = String(safeEvent.summary.prefix(38))
+            let clipped = String(safeEvent.summary.prefix(Constants.skySummaryMaxChars))
             return "\(safeEvent.verb.rawValue) \(clipped)"
          }
-         let chunkSize = max(1, (formatted.count + 2) / 3)
+         let chunkSize = max(1, (formatted.count + Constants.skyColumnCount - 1) / Constants.skyColumnCount)
          var cols: [[String]] = []
          var cursor = 0
-         while cursor < formatted.count && cols.count < 3 {
+         while cursor < formatted.count && cols.count < Constants.skyColumnCount {
             let end = min(formatted.count, cursor + chunkSize)
             cols.append(Array(formatted[cursor..<end]))
             cursor = end
          }
-         while cols.count < 3 {
+         while cols.count < Constants.skyColumnCount {
             cols.append([])
          }
          return cols
@@ -1469,6 +1782,7 @@ public final class TextRasterizer {
       ]
    }
 
+   /// Lazily allocates or resizes the premultiplied BGRA8 `CGContext` and matching `.shared` `MTLTexture`.
    private func ensureBackingStore(pixelWidth: Int, pixelHeight: Int) {
       if texture != nil && bitmapContext != nil
          && texturePixelSize.width == pixelWidth
@@ -1477,13 +1791,13 @@ public final class TextRasterizer {
          return
       }
 
-      let bytesPerRow = pixelWidth * 4
+      let bytesPerRow = pixelWidth * Constants.bytesPerPixel
       let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
       guard let context = CGContext(
          data: nil,
          width: pixelWidth,
          height: pixelHeight,
-         bitsPerComponent: 8,
+         bitsPerComponent: Constants.bitsPerComponent,
          bytesPerRow: bytesPerRow,
          space: colorSpace,
          bitmapInfo: bitmapInfo
@@ -1511,6 +1825,7 @@ public final class TextRasterizer {
       self.texturePixelSize = (pixelWidth, pixelHeight)
    }
 
+   /// Converts a `PaletteRGBA` color to a `CGColor` in `colorSpace`, optionally overriding its alpha channel.
    private func cgColor(_ rgba: PaletteRGBA, alphaOverride: Double? = nil) -> CGColor {
       CGColor(
          colorSpace: colorSpace,
@@ -1525,12 +1840,13 @@ public final class TextRasterizer {
 
    // MARK: - Bundled Font Registration
 
+   /// Registers bundled JetBrains Mono TTF fonts from the module bundle for process-wide CoreText discovery.
    private static func registerBundledFonts(logger: Logger) {
       let bundle = Bundle(for: TextRasterizer.self)
       let fontFiles = [
-         "JetBrainsMono-Regular",
-         "JetBrainsMono-Medium",
-         "JetBrainsMono-Bold"
+         Constants.fontRegularName,
+         Constants.fontMediumName,
+         Constants.fontBoldName
       ]
       for name in fontFiles {
          let url = bundle.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts")
@@ -1543,6 +1859,7 @@ public final class TextRasterizer {
       }
    }
 
+   /// Resolves the named JetBrains Mono font at `size`, falling back to the system monospaced font at `weight`.
    private static func resolveFont(preferredName: String, size: CGFloat, weight: NSFont.Weight) -> CTFont {
       if let nsFont = NSFont(name: preferredName, size: size) {
          return nsFont as CTFont

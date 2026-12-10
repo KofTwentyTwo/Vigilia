@@ -3,81 +3,143 @@
 
 #include <simd/simd.h>
 
-// Shared vertex layout matching `CityVertex` in MetropolisSceneMath.swift (48 bytes).
+/**
+ * Shared architectural city mesh vertex layout matching `CityVertex` in MetropolisSceneMath.swift (48 bytes).
+ * - positionAndBldId: xyz = world-space position, w = building identifier (>= 499.0 for suspended viaducts).
+ * - normalAndRole:    xyz = surface normal, w = architectural role index (0 = city tower, 1 = primary host,
+ *                     2 = bottleneck peer, 3 = secondary peer, 4 = tertiary peer).
+ * - uvAndTowerMeta:   xy = facade UV coordinates, z = total tower height, w = structural part type
+ *                     (0 = curtain wall, 1 = pilaster/roof, 2 = antenna/spire, 3 = light cove/dock, 4 = lattice).
+ */
 typedef struct {
    simd_float4 positionAndBldId;
    simd_float4 normalAndRole;
    simd_float4 uvAndTowerMeta;
 } CityVertexData;
 
-// Shared ribbon vertex layout matching `HighwayRibbonVertex` (48 bytes).
+/**
+ * Shared optical highway ribbon vertex layout matching `HighwayRibbonVertex` (48 bytes).
+ * - positionAndRouteU: xyz = world-space ribbon position, w = normalized route progress u in [0, 1].
+ * - uvAndLaneMeta:     xy = ribbon UV (x = across width, y = arc length), z = lane type, w = congestion flag.
+ * - conduitFlags:      x = conduit indicator (> 0.5 for tubular conduit), yzw = tube surface normal.
+ */
 typedef struct {
    simd_float4 positionAndRouteU;
    simd_float4 uvAndLaneMeta;
    simd_float4 conduitFlags;
 } HighwayRibbonVertexData;
 
-// Shared per-instance packet layout matching `PacketInstance` (48 bytes).
+/**
+ * Shared per-instance optical data packet layout matching `PacketInstance` (48 bytes).
+ * - positionAndLength: xyz = world-space packet center, w = longitudinal packet length.
+ * - tangentAndWidth:   xyz = unit travel tangent vector, w = billboard half-width.
+ * - colorAndBoost:     rgb = linear emission tint, a = intensity multiplier boost.
+ */
 typedef struct {
    simd_float4 positionAndLength;
    simd_float4 tangentAndWidth;
    simd_float4 colorAndBoost;
 } PacketInstanceData;
 
-// Shared FX unit quad vertex (16 bytes).
+/**
+ * Shared unit quad vertex for holographic FX billboards and planar effects (16 bytes).
+ * - posAndUv: xy = local quad vertex position in [-1, 1], zw = normalized UV coordinates in [0, 1].
+ */
 typedef struct {
    simd_float4 posAndUv;
 } FXQuadVertexData;
 
-// Per-frame world uniforms shared across sky, buildings, floor, highways, and packets.
+/**
+ * Per-frame world uniforms shared across sky dome, buildings, plaza floor, optical highways, and packets.
+ * - viewProjection:       combined camera view-projection matrix.
+ * - invViewProjection:    inverse view-projection matrix used for sky ray reconstruction.
+ * - cameraPosAndTime:     xyz = world-space camera position, w = elapsed animation time in seconds.
+ * - flags:                x = mirror pass sign (+1 main, -1 reflection), y = telemetry spike amplitude,
+ *                         z = night dimming factor, w = bottleneck peer load factor.
+ * - skyZenithAndPadding:  xyz = sky zenith color, w = global luminance scale.
+ * - skyHorizonAndPadding: xyz = sky horizon color, w = unused padding.
+ * - fogColorAndPadding:   xyz = base aerial perspective fog color, w = unused padding.
+ * - metalBaseAndPadding:  xyz = base anodized titanium metal tint, w = unused padding.
+ * - floorBaseAndPadding:  xyz = base wet obsidian plaza albedo, w = unused padding.
+ * - primaryAndPadding:    xyz = primary host accent color, w = unused padding.
+ * - brightAndPadding:     xyz = bright cyan-white highlight color, w = unused padding.
+ * - secondaryAndPadding:  xyz = secondary peer accent color, w = unused padding.
+ * - amberAndPadding:      xyz = tertiary peer warm amber accent color, w = unused padding.
+ * - crimsonAndPadding:    xyz = bottleneck peer thermal crimson accent color, w = unused padding.
+ * - viewportAndDrift:     xy = viewport dimensions in pixels, zw = OLED anti-burn-in pixel drift offset.
+ */
 typedef struct {
    simd_float4x4 viewProjection;
    simd_float4x4 invViewProjection;
-   simd_float4 cameraPosAndTime;        // xyz = camPos, w = time
-   simd_float4 flags;                   // x = mirrorY (+1/-1), y = spikeAmp, z = nightFactor, w = bottleneckLoad
-   simd_float4 skyZenithAndPadding;     // xyz = skyZenith, w = luminanceScale
-   simd_float4 skyHorizonAndPadding;    // xyz = skyHorizon
-   simd_float4 fogColorAndPadding;      // xyz = fogColor
-   simd_float4 metalBaseAndPadding;     // xyz = metalBase
-   simd_float4 floorBaseAndPadding;     // xyz = floorBase
-   simd_float4 primaryAndPadding;       // xyz = primary
-   simd_float4 brightAndPadding;        // xyz = bright
-   simd_float4 secondaryAndPadding;     // xyz = secondary
-   simd_float4 amberAndPadding;         // xyz = amber
-   simd_float4 crimsonAndPadding;       // xyz = crimson
-   simd_float4 viewportAndDrift;        // xy = viewportPx, zw = oledDriftPx
+   simd_float4 cameraPosAndTime;
+   simd_float4 flags;
+   simd_float4 skyZenithAndPadding;
+   simd_float4 skyHorizonAndPadding;
+   simd_float4 fogColorAndPadding;
+   simd_float4 metalBaseAndPadding;
+   simd_float4 floorBaseAndPadding;
+   simd_float4 primaryAndPadding;
+   simd_float4 brightAndPadding;
+   simd_float4 secondaryAndPadding;
+   simd_float4 amberAndPadding;
+   simd_float4 crimsonAndPadding;
+   simd_float4 viewportAndDrift;
 } MetropolisFrameUniforms;
 
-// Per-draw holographic FX uniform payload (shockwaves, orbital rings, god-rays, mist, beacon).
+/**
+ * Per-draw holographic FX uniform payload (shockwaves, orbital halos, god-rays, mist plumes, aviation beacon).
+ * - modelMatrix:    object-to-world transform matrix for the FX quad.
+ * - colorAAndParam: xyz = primary effect tint, w = per-effect phase/intensity parameter.
+ * - colorBAndType:  xyz = secondary highlight tint, w = integer effect type discriminator (0..4).
+ */
 typedef struct {
    simd_float4x4 modelMatrix;
-   simd_float4 colorAAndParam;          // xyz = colorA, w = fxParam
-   simd_float4 colorBAndType;           // xyz = colorB, w = fxType (0..4)
+   simd_float4 colorAAndParam;
+   simd_float4 colorBAndType;
 } MetropolisFXUniforms;
 
-// Separable Gaussian blur pass uniform payload.
+/**
+ * Separable Gaussian blur pass uniform payload for dual-stage HDR bloom.
+ * - texelDirection: UV-space step vector per blur tap (horizontal or vertical texel stride).
+ * - padding:        16-byte alignment padding.
+ */
 typedef struct {
    simd_float2 texelDirection;
    simd_float2 padding;
 } MetropolisBlurUniforms;
 
-// Final ACES Filmic / EDR HDR composite uniform payload.
+/**
+ * Final ACES Filmic / EDR HDR composite uniform payload.
+ * - resolution:       output render target resolution in pixels.
+ * - time:             elapsed animation time in seconds.
+ * - nightFactor:      ambient night dimming factor in [0, 1].
+ * - luminanceScale:   global scene exposure multiplier.
+ * - edrHeadroom:      display EDR headroom (<= 1.05 = SDR, > 1.05 = Extended Dynamic Range peak multiplier).
+ * - isExtendedLinear: 1.0 when outputting linear extended-range Display P3 / sRGB FP16, 0.0 for SDR gamma.
+ * - padding2:         alignment padding.
+ * - virtualUvRect:    xy = virtual UV offset, zw = virtual UV scale for seamless multi-monitor vignette/CA.
+ */
 typedef struct {
    simd_float2 resolution;
    float time;
    float nightFactor;
    float luminanceScale;
-   float edrHeadroom;       // <= 1.05 = SDR, > 1.05 = Extended Dynamic Range peak multiplier
-   float isExtendedLinear;  // 1.0 when outputting linear extended-range Display P3 / sRGB FP16
+   float edrHeadroom;
+   float isExtendedLinear;
    float padding2;
-   simd_float4 virtualUvRect; // xy = virtual UV offset, zw = virtual UV scale (seamless multi-monitor vignette/CA)
+   simd_float4 virtualUvRect;
 } MetropolisCompositeUniforms;
 
-// Overlay HUD compositing uniform payload (applies OLED pixel drift & linear EDR conversion cleanly).
+/**
+ * CoreText HUD overlay compositing uniform payload (applies OLED pixel drift and linear EDR conversion).
+ * - uvShift:    normalized UV shift implementing subtle OLED pixel-drift protection.
+ * - opacity:    master HUD alpha multiplier in [0, 1].
+ * - edrUiScale: <= 0.0 for sRGB passthrough; > 0.0 for linear HDR UI luminance scale.
+ */
 typedef struct {
    simd_float2 uvShift;
    float opacity;
-   float edrUiScale;        // <= 0.0 = sRGB passthrough; > 0.0 = linear HDR UI luminance scale
+   float edrUiScale;
 } MetropolisOverlayUniforms;
 
 #endif /* VIGILIA_SHADER_TYPES_H */

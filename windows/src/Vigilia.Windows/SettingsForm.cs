@@ -2,8 +2,56 @@ using Vigilia.Core;
 
 namespace Vigilia.Windows;
 
+/// <summary>
+/// Modal configuration dialog allowing the user to customize theme, multi-monitor layout, daemon endpoint, and frame rate.
+/// </summary>
 internal sealed class SettingsForm : Form
 {
+   private const int FormWidth = 460;
+   private const int FormHeight = 344;
+   private const float BaseFontSize = 9.5f;
+   private const float HeaderFontSize = 10.5f;
+   private const int LeftMargin = 22;
+   private const int HeaderTop = 16;
+   private const int HeaderWidth = 416;
+   private const int HeaderHeight = 24;
+   private const int ThemeRowY = 54;
+   private const int MultiMonitorRowY = 94;
+   private const int DaemonUrlRowY = 134;
+   private const int FpsRowY = 174;
+   private const int RedactedRowY = 216;
+   private const int DemoModeRowY = 248;
+   private const int InputColumnX = 176;
+   private const int InputVerticalOffset = -3;
+   private const int InputWidth = 260;
+   private const int InputHeight = 25;
+   private const int LabelWidth = 144;
+   private const int LabelHeight = 22;
+   private const int CheckBoxWidth = 416;
+   private const int CheckBoxHeight = 24;
+   private const int SaveButtonX = 256;
+   private const int CancelButtonX = 350;
+   private const int ActionButtonY = 294;
+   private const int ActionButtonWidth = 86;
+   private const int ActionButtonHeight = 30;
+   private const int DefaultOptionIndex = 0;
+   private const int SecondaryOptionIndex = 1;
+   private const int EcoTargetFps = 30;
+   private const int StandardTargetFps = 60;
+   private const int EcoFpsThreshold = 35;
+   private const string DefaultDaemonUrl = "http://127.0.0.1:19773";
+
+   private static readonly Color s_formBackColor = Color.FromArgb(10, 16, 26);
+   private static readonly Color s_formForeColor = Color.FromArgb(223, 245, 255);
+   private static readonly Color s_accentColor = Color.FromArgb(56, 216, 255);
+   private static readonly Color s_inputBackColor = Color.FromArgb(16, 26, 40);
+   private static readonly Color s_checkForeColor = Color.FromArgb(200, 232, 248);
+   private static readonly Color s_labelForeColor = Color.FromArgb(164, 204, 228);
+   private static readonly Color s_saveButtonBackColor = Color.FromArgb(22, 68, 96);
+   private static readonly Color s_cancelButtonBackColor = Color.FromArgb(20, 28, 40);
+   private static readonly Color s_cancelButtonForeColor = Color.FromArgb(170, 198, 216);
+   private static readonly Color s_cancelButtonBorderColor = Color.FromArgb(62, 86, 112);
+
    private readonly ComboBox _themeCombo;
    private readonly CheckBox _redactedCheck;
    private readonly ComboBox _multiMonitorCombo;
@@ -11,20 +59,26 @@ internal sealed class SettingsForm : Form
    private readonly ComboBox _fpsCombo;
    private readonly CheckBox _demoModeCheck;
 
+   /// <summary>
+   /// Initializes the settings dialog pre-populated with the user's current <see cref="VigiliaSettings"/>.
+   /// </summary>
    public SettingsForm(VigiliaSettings currentSettings)
    {
       ConfigureFormChrome();
 
       AddHeaderTitle();
-      _themeCombo = AddThemeControl(currentSettings, 54);
-      _multiMonitorCombo = AddMultiMonitorControl(currentSettings, 94);
-      _daemonUrlText = AddDaemonUrlControl(currentSettings, 134);
-      _fpsCombo = AddFpsControl(currentSettings, 174);
-      _redactedCheck = AddCheckControl("Public / Redacted Mode (mask hostnames, branches & ops)", 216, currentSettings.RedactedMode);
-      _demoModeCheck = AddCheckControl("Demo Mode Preview (built-in synthetic fleet telemetry)", 248, currentSettings.DemoMode);
+      _themeCombo = AddThemeControl(currentSettings, ThemeRowY);
+      _multiMonitorCombo = AddMultiMonitorControl(currentSettings, MultiMonitorRowY);
+      _daemonUrlText = AddDaemonUrlControl(currentSettings, DaemonUrlRowY);
+      _fpsCombo = AddFpsControl(currentSettings, FpsRowY);
+      _redactedCheck = AddCheckControl("Public / Redacted Mode (mask hostnames, branches & ops)", RedactedRowY, currentSettings.RedactedMode);
+      _demoModeCheck = AddCheckControl("Demo Mode Preview (built-in synthetic fleet telemetry)", DemoModeRowY, currentSettings.DemoMode);
       AddActionButtons();
    }
 
+   /// <summary>
+   /// Constructs a new <see cref="VigiliaSettings"/> instance from the dialog's current control values.
+   /// </summary>
    public VigiliaSettings BuildUpdatedSettings()
    {
       string paletteId = _themeCombo.SelectedItem is PaletteItem item
@@ -32,20 +86,23 @@ internal sealed class SettingsForm : Form
          : CyberdeckPalette.GibsonCobalt.Id;
 
       string daemonUrl = string.IsNullOrWhiteSpace(_daemonUrlText.Text)
-         ? "http://127.0.0.1:19773"
+         ? DefaultDaemonUrl
          : _daemonUrlText.Text.Trim();
 
       return new VigiliaSettings
       {
          PaletteId = paletteId,
          RedactedMode = _redactedCheck.Checked,
-         MultiMonitorMode = _multiMonitorCombo.SelectedIndex == 1 ? "mirror" : "role_aware",
+         MultiMonitorMode = _multiMonitorCombo.SelectedIndex == SecondaryOptionIndex ? "mirror" : "role_aware",
          DaemonUrl = daemonUrl,
-         TargetFps = _fpsCombo.SelectedIndex == 1 ? 30 : 60,
+         TargetFps = _fpsCombo.SelectedIndex == SecondaryOptionIndex ? EcoTargetFps : StandardTargetFps,
          DemoMode = _demoModeCheck.Checked,
       };
    }
 
+   /// <summary>
+   /// Configures the dialog window style, dimensions, dark theme colors, and base font.
+   /// </summary>
    private void ConfigureFormChrome()
    {
       Text = "Vigilia // Mainframe Metropolis Settings";
@@ -53,29 +110,35 @@ internal sealed class SettingsForm : Form
       MaximizeBox = false;
       MinimizeBox = false;
       StartPosition = FormStartPosition.CenterScreen;
-      ClientSize = new Size(460, 344);
-      BackColor = Color.FromArgb(10, 16, 26);
-      ForeColor = Color.FromArgb(223, 245, 255);
-      Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+      ClientSize = new Size(FormWidth, FormHeight);
+      BackColor = s_formBackColor;
+      ForeColor = s_formForeColor;
+      Font = new Font("Segoe UI", BaseFontSize, FontStyle.Regular);
    }
 
+   /// <summary>
+   /// Adds the stylized monospace title header label at the top of the settings dialog.
+   /// </summary>
    private void AddHeaderTitle()
    {
       var titleLabel = new Label
       {
          Text = "VIGILIA // GRAND MAINFRAME METROPOLIS",
-         Location = new Point(22, 16),
-         Size = new Size(416, 24),
-         ForeColor = Color.FromArgb(56, 216, 255),
-         Font = new Font("Consolas", 10.5f, FontStyle.Bold),
+         Location = new Point(LeftMargin, HeaderTop),
+         Size = new Size(HeaderWidth, HeaderHeight),
+         ForeColor = s_accentColor,
+         Font = new Font("Consolas", HeaderFontSize, FontStyle.Bold),
       };
       Controls.Add(titleLabel);
    }
 
+   /// <summary>
+   /// Adds the color-palette selector combo box and selects the currently configured palette.
+   /// </summary>
    private ComboBox AddThemeControl(VigiliaSettings currentSettings, int y)
    {
-      AddFieldLabel("Theme", 22, y);
-      ComboBox combo = CreateDarkComboBox(176, y - 3, 260);
+      AddFieldLabel("Theme", LeftMargin, y);
+      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
       foreach(CyberdeckPalette p in CyberdeckPalette.All)
       {
          combo.Items.Add(new PaletteItem(p.Id, p.Name));
@@ -91,35 +154,41 @@ internal sealed class SettingsForm : Form
          }
       }
 
-      if(combo.SelectedIndex < 0)
+      if(combo.SelectedIndex < DefaultOptionIndex)
       {
-         combo.SelectedIndex = 0;
+         combo.SelectedIndex = DefaultOptionIndex;
       }
 
       Controls.Add(combo);
       return combo;
    }
 
+   /// <summary>
+   /// Adds the multi-monitor layout selector combo box.
+   /// </summary>
    private ComboBox AddMultiMonitorControl(VigiliaSettings currentSettings, int y)
    {
-      AddFieldLabel("Multi-Monitor", 22, y);
-      ComboBox combo = CreateDarkComboBox(176, y - 3, 260);
+      AddFieldLabel("Multi-Monitor", LeftMargin, y);
+      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
       combo.Items.Add("Unified Panoramic Span (Single Scene Across Displays)");
       combo.Items.Add("Mirror (Repeat Scene Per Monitor)");
-      combo.SelectedIndex = currentSettings.IsMirrorMode ? 1 : 0;
+      combo.SelectedIndex = currentSettings.IsMirrorMode ? SecondaryOptionIndex : DefaultOptionIndex;
       Controls.Add(combo);
       return combo;
    }
 
+   /// <summary>
+   /// Adds the daemon SSE endpoint URL text input field.
+   /// </summary>
    private TextBox AddDaemonUrlControl(VigiliaSettings currentSettings, int y)
    {
-      AddFieldLabel("Daemon URL", 22, y);
+      AddFieldLabel("Daemon URL", LeftMargin, y);
       var box = new TextBox
       {
-         Location = new Point(176, y - 3),
-         Size = new Size(260, 25),
-         BackColor = Color.FromArgb(16, 26, 40),
-         ForeColor = Color.FromArgb(223, 245, 255),
+         Location = new Point(InputColumnX, y + InputVerticalOffset),
+         Size = new Size(InputWidth, InputHeight),
+         BackColor = s_inputBackColor,
+         ForeColor = s_formForeColor,
          BorderStyle = BorderStyle.FixedSingle,
          Text = currentSettings.DaemonUrl,
       };
@@ -127,90 +196,111 @@ internal sealed class SettingsForm : Form
       return box;
    }
 
+   /// <summary>
+   /// Adds the target frame-rate selector combo box.
+   /// </summary>
    private ComboBox AddFpsControl(VigiliaSettings currentSettings, int y)
    {
-      AddFieldLabel("Frame Rate", 22, y);
-      ComboBox combo = CreateDarkComboBox(176, y - 3, 260);
+      AddFieldLabel("Frame Rate", LeftMargin, y);
+      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
       combo.Items.Add("60 FPS");
       combo.Items.Add("30 FPS Eco");
-      combo.SelectedIndex = currentSettings.NormalizedFps <= 35 ? 1 : 0;
+      combo.SelectedIndex = currentSettings.NormalizedFps <= EcoFpsThreshold ? SecondaryOptionIndex : DefaultOptionIndex;
       Controls.Add(combo);
       return combo;
    }
 
+   /// <summary>
+   /// Adds a dark-styled checkbox control at the specified vertical offset.
+   /// </summary>
    private CheckBox AddCheckControl(string text, int y, bool isChecked)
    {
       var box = new CheckBox
       {
          Text = text,
-         Location = new Point(22, y),
-         Size = new Size(416, 24),
+         Location = new Point(LeftMargin, y),
+         Size = new Size(CheckBoxWidth, CheckBoxHeight),
          Checked = isChecked,
-         ForeColor = Color.FromArgb(200, 232, 248),
+         ForeColor = s_checkForeColor,
       };
       Controls.Add(box);
       return box;
    }
 
+   /// <summary>
+   /// Adds the flat-styled Save and Cancel buttons and wires dialog accept/cancel defaults.
+   /// </summary>
    private void AddActionButtons()
    {
       var saveButton = new Button
       {
          Text = "Save",
          DialogResult = DialogResult.OK,
-         Location = new Point(256, 294),
-         Size = new Size(86, 30),
+         Location = new Point(SaveButtonX, ActionButtonY),
+         Size = new Size(ActionButtonWidth, ActionButtonHeight),
          FlatStyle = FlatStyle.Flat,
-         BackColor = Color.FromArgb(22, 68, 96),
-         ForeColor = Color.FromArgb(223, 245, 255),
+         BackColor = s_saveButtonBackColor,
+         ForeColor = s_formForeColor,
       };
-      saveButton.FlatAppearance.BorderColor = Color.FromArgb(56, 216, 255);
+      saveButton.FlatAppearance.BorderColor = s_accentColor;
       Controls.Add(saveButton);
 
       var cancelButton = new Button
       {
          Text = "Cancel",
          DialogResult = DialogResult.Cancel,
-         Location = new Point(350, 294),
-         Size = new Size(86, 30),
+         Location = new Point(CancelButtonX, ActionButtonY),
+         Size = new Size(ActionButtonWidth, ActionButtonHeight),
          FlatStyle = FlatStyle.Flat,
-         BackColor = Color.FromArgb(20, 28, 40),
-         ForeColor = Color.FromArgb(170, 198, 216),
+         BackColor = s_cancelButtonBackColor,
+         ForeColor = s_cancelButtonForeColor,
       };
-      cancelButton.FlatAppearance.BorderColor = Color.FromArgb(62, 86, 112);
+      cancelButton.FlatAppearance.BorderColor = s_cancelButtonBorderColor;
       Controls.Add(cancelButton);
 
       AcceptButton = saveButton;
       CancelButton = cancelButton;
    }
 
+   /// <summary>
+   /// Adds a left-aligned field caption label for a settings row.
+   /// </summary>
    private void AddFieldLabel(string text, int x, int y)
    {
       var label = new Label
       {
          Text = text,
          Location = new Point(x, y),
-         Size = new Size(144, 22),
-         ForeColor = Color.FromArgb(164, 204, 228),
+         Size = new Size(LabelWidth, LabelHeight),
+         ForeColor = s_labelForeColor,
       };
       Controls.Add(label);
    }
 
+   /// <summary>
+   /// Creates a flat dark-themed drop-down list combo box positioned at the given coordinates.
+   /// </summary>
    private static ComboBox CreateDarkComboBox(int x, int y, int width)
    {
       return new ComboBox
       {
          Location = new Point(x, y),
-         Size = new Size(width, 25),
+         Size = new Size(width, InputHeight),
          DropDownStyle = ComboBoxStyle.DropDownList,
          FlatStyle = FlatStyle.Flat,
-         BackColor = Color.FromArgb(16, 26, 40),
-         ForeColor = Color.FromArgb(223, 245, 255),
+         BackColor = s_inputBackColor,
+         ForeColor = s_formForeColor,
       };
    }
 
+   /// <summary>
+   /// Represents a selectable color palette entry in the theme drop-down list.
+   /// </summary>
    private sealed record PaletteItem(string Id, string DisplayName)
    {
+      /// <summary>
+      /// Returns the human-readable palette name for combo box display.
+      /// </summary>
       public override string ToString() => DisplayName;
    }
 }

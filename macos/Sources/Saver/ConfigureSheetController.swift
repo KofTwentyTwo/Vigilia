@@ -5,10 +5,39 @@ import VigiliaCore
 /// Native dark-mode AppKit Configure Sheet exposing all 6 Vigilia screen saver controls.
 @MainActor
 public final class ConfigureSheetController: NSObject {
+   /// Window geometry, typography, spacing, control indices, and palette constants for the Configure Sheet UI.
    private enum Layout {
       static let sheetWidth: CGFloat = 480.0
       static let sheetHeight: CGFloat = 396.0
       static let padding: CGFloat = 22.0
+      static let mainStackSpacing: CGFloat = 14.0
+      static let swatchRowSpacing: CGFloat = 10.0
+      static let fpsRowSpacing: CGFloat = 12.0
+      static let buttonRowSpacing: CGFloat = 10.0
+      static let headerFontSize: CGFloat = 12.5
+      static let swatchFontSize: CGFloat = 11.5
+      static let urlFieldFontSize: CGFloat = 12.0
+      static let checkboxFontSize: CGFloat = 12.0
+      static let sectionLabelFontSize: CGFloat = 11.5
+      static let selectedSwatchBorderWidth: CGFloat = 1.5
+      static let roleAwarePopupIndex = 0
+      static let mirrorPopupIndex = 1
+      static let standardFpsSegmentIndex = 0
+      static let ecoFpsSegmentIndex = 1
+
+      static let panelBackgroundRed: CGFloat = 0.035
+      static let panelBackgroundGreen: CGFloat = 0.055
+      static let panelBackgroundBlue: CGFloat = 0.085
+      static let headerTextRed: CGFloat = 0.52
+      static let headerTextGreen: CGFloat = 0.88
+      static let headerTextBlue: CGFloat = 1.0
+      static let saveBezelRed: CGFloat = 0.12
+      static let saveBezelGreen: CGFloat = 0.56
+      static let saveBezelBlue: CGFloat = 1.0
+      static let sectionLabelRed: CGFloat = 0.72
+      static let sectionLabelGreen: CGFloat = 0.84
+      static let sectionLabelBlue: CGFloat = 0.94
+      static let sectionLabelAlpha: CGFloat = 0.92
    }
 
    /// Backing sheet window presented by System Settings.
@@ -40,7 +69,12 @@ public final class ConfigureSheetController: NSObject {
       )
       panel.title = "Vigilia — Grand Mainframe Metropolis"
       panel.appearance = NSAppearance(named: .darkAqua)
-      panel.backgroundColor = NSColor(red: 0.035, green: 0.055, blue: 0.085, alpha: 1.0)
+      panel.backgroundColor = NSColor(
+         red: Layout.panelBackgroundRed,
+         green: Layout.panelBackgroundGreen,
+         blue: Layout.panelBackgroundBlue,
+         alpha: 1.0
+      )
       self.window = panel
 
       self.redactedCheckbox = NSButton(checkboxWithTitle: "Public / Redacted Mode (hide hostnames, projects & code)", target: nil, action: nil)
@@ -60,13 +94,18 @@ public final class ConfigureSheetController: NSObject {
       updatePaletteSelection(settings.paletteId)
       redactedCheckbox.state = settings.redactedMode ? .on : .off
       demoCheckbox.state = settings.demoMode ? .on : .off
-      monitorPopup.selectItem(at: settings.multiMonitorMode == .roleAware ? 0 : 1)
-      fpsControl.selectedSegment = settings.targetFps <= VigiliaSettings.ecoFps ? 1 : 0
+      monitorPopup.selectItem(
+         at: settings.multiMonitorMode == .roleAware ? Layout.roleAwarePopupIndex : Layout.mirrorPopupIndex
+      )
+      fpsControl.selectedSegment = settings.targetFps <= VigiliaSettings.ecoFps
+         ? Layout.ecoFpsSegmentIndex
+         : Layout.standardFpsSegmentIndex
       daemonURLField.stringValue = settings.daemonUrl
    }
 
    // MARK: - Interface Construction
 
+   /// Constructs and lays out all dark-mode AppKit controls inside the backing `NSPanel`.
    private func buildInterface() {
       guard let content = window.contentView else {
          return
@@ -75,7 +114,7 @@ public final class ConfigureSheetController: NSObject {
       let stack = NSStackView()
       stack.orientation = .vertical
       stack.alignment = .leading
-      stack.spacing = 14.0
+      stack.spacing = Layout.mainStackSpacing
       stack.translatesAutoresizingMaskIntoConstraints = false
       content.addSubview(stack)
 
@@ -88,8 +127,13 @@ public final class ConfigureSheetController: NSObject {
 
       // Header
       let header = NSTextField(labelWithString: "VIGILIA // HARDWARE THEME & TELEMETRY")
-      header.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
-      header.textColor = NSColor(red: 0.52, green: 0.88, blue: 1.0, alpha: 1.0)
+      header.font = NSFont.monospacedSystemFont(ofSize: Layout.headerFontSize, weight: .bold)
+      header.textColor = NSColor(
+         red: Layout.headerTextRed,
+         green: Layout.headerTextGreen,
+         blue: Layout.headerTextBlue,
+         alpha: 1.0
+      )
       stack.addArrangedSubview(header)
 
       // 1. Hardware Theme Swatches
@@ -99,14 +143,14 @@ public final class ConfigureSheetController: NSObject {
       let swatchRow = NSStackView()
       swatchRow.orientation = .horizontal
       swatchRow.distribution = .fillEqually
-      swatchRow.spacing = 10.0
+      swatchRow.spacing = Layout.swatchRowSpacing
       swatchRow.translatesAutoresizingMaskIntoConstraints = false
 
       for paletteID in MetropolisPaletteID.allCases {
          let palette = MetropolisPalette.palette(for: paletteID)
          let button = NSButton(title: "● \(palette.name)", target: self, action: #selector(handlePaletteTap(_:)))
          button.bezelStyle = .rounded
-         button.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+         button.font = NSFont.monospacedSystemFont(ofSize: Layout.swatchFontSize, weight: .semibold)
          button.contentTintColor = nsColor(palette.swatchAccent)
          button.identifier = NSUserInterfaceItemIdentifier(paletteID.rawValue)
          swatchButtons[paletteID] = button
@@ -132,7 +176,7 @@ public final class ConfigureSheetController: NSObject {
       let urlLabel = makeSectionLabel("Local Daemon URL (SSE stream + automatic snapshot fallback)")
       stack.addArrangedSubview(urlLabel)
 
-      daemonURLField.font = NSFont.monospacedSystemFont(ofSize: 12.0, weight: .regular)
+      daemonURLField.font = NSFont.monospacedSystemFont(ofSize: Layout.urlFieldFontSize, weight: .regular)
       daemonURLField.placeholderString = VigiliaSettings.defaultDaemonURL
       daemonURLField.translatesAutoresizingMaskIntoConstraints = false
       stack.addArrangedSubview(daemonURLField)
@@ -142,15 +186,15 @@ public final class ConfigureSheetController: NSObject {
       let fpsRow = NSStackView()
       fpsRow.orientation = .horizontal
       fpsRow.alignment = .centerY
-      fpsRow.spacing = 12.0
+      fpsRow.spacing = Layout.fpsRowSpacing
       let fpsLabel = makeSectionLabel("Target Refresh Rate")
       fpsRow.addArrangedSubview(fpsLabel)
       fpsRow.addArrangedSubview(fpsControl)
       stack.addArrangedSubview(fpsRow)
 
       // 5 & 6. Public/Redacted & Demo Mode Checkboxes
-      redactedCheckbox.font = NSFont.systemFont(ofSize: 12.0, weight: .regular)
-      demoCheckbox.font = NSFont.systemFont(ofSize: 12.0, weight: .regular)
+      redactedCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
+      demoCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       stack.addArrangedSubview(redactedCheckbox)
       stack.addArrangedSubview(demoCheckbox)
 
@@ -162,7 +206,7 @@ public final class ConfigureSheetController: NSObject {
       let buttonRow = NSStackView()
       buttonRow.orientation = .horizontal
       buttonRow.alignment = .centerY
-      buttonRow.spacing = 10.0
+      buttonRow.spacing = Layout.buttonRowSpacing
 
       let flex = NSView()
       flex.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -172,7 +216,12 @@ public final class ConfigureSheetController: NSObject {
       cancelButton.keyEquivalent = "\u{1b}"
       let saveButton = NSButton(title: "Save", target: self, action: #selector(handleSave))
       saveButton.keyEquivalent = "\r"
-      saveButton.bezelColor = NSColor(red: 0.12, green: 0.56, blue: 1.0, alpha: 1.0)
+      saveButton.bezelColor = NSColor(
+         red: Layout.saveBezelRed,
+         green: Layout.saveBezelGreen,
+         blue: Layout.saveBezelBlue,
+         alpha: 1.0
+      )
 
       buttonRow.addArrangedSubview(cancelButton)
       buttonRow.addArrangedSubview(saveButton)
@@ -180,29 +229,38 @@ public final class ConfigureSheetController: NSObject {
       buttonRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
    }
 
+   /// Creates a styled dark-mode section caption label with the specified title string.
    private func makeSectionLabel(_ title: String) -> NSTextField {
       let label = NSTextField(labelWithString: title)
-      label.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-      label.textColor = NSColor(red: 0.72, green: 0.84, blue: 0.94, alpha: 0.92)
+      label.font = NSFont.systemFont(ofSize: Layout.sectionLabelFontSize, weight: .medium)
+      label.textColor = NSColor(
+         red: Layout.sectionLabelRed,
+         green: Layout.sectionLabelGreen,
+         blue: Layout.sectionLabelBlue,
+         alpha: Layout.sectionLabelAlpha
+      )
       return label
    }
 
+   /// Converts a platform-neutral `PaletteRGBA` color value into an `NSColor`.
    private func nsColor(_ rgba: PaletteRGBA) -> NSColor {
       NSColor(red: rgba.red, green: rgba.green, blue: rgba.blue, alpha: rgba.alpha)
    }
 
+   /// Highlights the selected hardware palette swatch button and updates `workingSettings.paletteId`.
    private func updatePaletteSelection(_ selected: MetropolisPaletteID) {
       workingSettings.paletteId = selected
       for (paletteID, button) in swatchButtons {
          let isSelected = paletteID == selected
          let palette = MetropolisPalette.palette(for: paletteID)
          button.title = isSelected ? "◉ \(palette.name)" : "○ \(palette.name)"
-         button.layer?.borderWidth = isSelected ? 1.5 : 0.0
+         button.layer?.borderWidth = isSelected ? Layout.selectedSwatchBorderWidth : 0.0
       }
    }
 
    // MARK: - Actions
 
+   /// Handles clicks on a hardware palette swatch button and updates the active selection.
    @objc private func handlePaletteTap(_ sender: NSButton) {
       guard let raw = sender.identifier?.rawValue,
          let paletteID = MetropolisPaletteID(rawValue: raw)
@@ -212,17 +270,19 @@ public final class ConfigureSheetController: NSObject {
       updatePaletteSelection(paletteID)
    }
 
+   /// Cancels editing and dismisses the sheet without persisting changes.
    @objc private func handleCancel() {
       dismissSheet()
    }
 
+   /// Collects values from all controls, invokes `onSave` with validated `VigiliaSettings`, and closes the sheet.
    @objc private func handleSave() {
       let updated = VigiliaSettings(
          paletteId: workingSettings.paletteId,
          redactedMode: redactedCheckbox.state == .on,
-         multiMonitorMode: monitorPopup.indexOfSelectedItem == 0 ? .roleAware : .mirror,
+         multiMonitorMode: monitorPopup.indexOfSelectedItem == Layout.roleAwarePopupIndex ? .roleAware : .mirror,
          daemonUrl: daemonURLField.stringValue,
-         targetFps: fpsControl.selectedSegment == 1 ? VigiliaSettings.ecoFps : VigiliaSettings.standardFps,
+         targetFps: fpsControl.selectedSegment == Layout.ecoFpsSegmentIndex ? VigiliaSettings.ecoFps : VigiliaSettings.standardFps,
          demoMode: demoCheckbox.state == .on
       )
       workingSettings = updated
@@ -230,6 +290,7 @@ public final class ConfigureSheetController: NSObject {
       dismissSheet()
    }
 
+   /// Ends the modal sheet session on its parent window, or orders the panel out if presented standalone.
    private func dismissSheet() {
       if let parent = window.sheetParent {
          parent.endSheet(window)

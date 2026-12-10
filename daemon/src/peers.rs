@@ -5,12 +5,30 @@ use std::time::{Duration, Instant};
 use reqwest::redirect::Policy;
 use tracing::debug;
 
-use crate::protocol::{NodeSource, NodeStatus, NodeTelemetry, PeerTelemetry};
+use crate::protocol::{MAX_SPARKLINE_POINTS, NodeSource, NodeStatus, NodeTelemetry, PeerTelemetry};
 use crate::scrubber::scrub_text;
 use crate::tailscale::ResolvedPeerTarget;
 
+/// Number of bytes per kibibyte.
+const BYTES_PER_KIB: usize = 1_024;
+
+/// Maximum accepted peer payload size in kibibytes.
+const MAX_PEER_RESPONSE_KIB: usize = 64;
+
 /// Maximum accepted response body size from any remote peer (64 KiB).
-pub const MAX_PEER_RESPONSE_BYTES: usize = 64 * 1024;
+pub const MAX_PEER_RESPONSE_BYTES: usize = MAX_PEER_RESPONSE_KIB * BYTES_PER_KIB;
+
+/// Total HTTP request timeout in seconds for polling a remote peer.
+const PEER_REQUEST_TIMEOUT_SECS: u64 = 3;
+
+/// TCP/TLS connect timeout in seconds for polling a remote peer.
+const PEER_CONNECT_TIMEOUT_SECS: u64 = 2;
+
+/// Minimum valid utilization percentage bound.
+const MIN_PERCENT: f32 = 0.0;
+
+/// Maximum valid utilization percentage bound.
+const MAX_PERCENT: f32 = 100.0;
 
 /// HTTP client configured strictly for read-only Tailscale peer polling.
 pub struct PeerPoller {
@@ -18,25 +36,27 @@ pub struct PeerPoller {
 }
 
 impl Default for PeerPoller {
+   /// Returns a hardened [`PeerPoller`] configured via [`PeerPoller::new`].
    fn default() -> Self {
       Self::new()
    }
 }
 
 impl PeerPoller {
-   /// Builds a hardened HTTP client (3s timeout, no redirects).
+   /// Builds a hardened [`PeerPoller`] HTTP client with bounded request/connect timeouts and redirects disabled.
    #[must_use]
    pub fn new() -> Self {
       let client = reqwest::Client::builder()
-         .timeout(Duration::from_secs(3))
-         .connect_timeout(Duration::from_secs(2))
+         .timeout(Duration::from_secs(PEER_REQUEST_TIMEOUT_SECS))
+         .connect_timeout(Duration::from_secs(PEER_CONNECT_TIMEOUT_SECS))
          .redirect(Policy::none())
          .build()
          .unwrap_or_else(|_| reqwest::Client::new());
       Self { client }
    }
 
-   /// Polls all resolved fleet peers concurrently and returns normalized `NodeTelemetry` cards.
+   /// Polls all resolved fleet `targets` concurrently using per-peer tokens or `default_token`,
+   /// returning normalized [`NodeTelemetry`] cards (or offline/T3-linked fallbacks on failure).
    pub async fn poll_all(&self, targets: &[ResolvedPeerTarget], default_token: Option<&str>) -> Vec<NodeTelemetry> {
       let mut handles = Vec::with_capacity(targets.len());
       for target in targets {
@@ -56,10 +76,12 @@ impl PeerPoller {
    }
 }
 
-/// Parses and validates a raw `/v1/peer` JSON response body (enforcing size cap).
+/// Parses and validates a raw `/v1/peer` JSON response body `bytes`, enforcing [`MAX_PEER_RESPONSE_BYTES`].
+///
+/// Returns the decoded [`PeerTelemetry`] on success.
 ///
 /// # Errors
-/// Returns an error if the payload exceeds `MAX_PEER_RESPONSE_BYTES` or fails JSON parsing.
+/// Returns an error if `bytes` exceeds [`MAX_PEER_RESPONSE_BYTES`] or fails JSON deserialization.
 pub fn parse_peer_response(bytes: &[u8]) -> Result<PeerTelemetry, String> {
    if bytes.len() > MAX_PEER_RESPONSE_BYTES {
       return Err("peer payload exceeded 64 KiB limit".to_owned());
@@ -67,6 +89,8 @@ pub fn parse_peer_response(bytes: &[u8]) -> Result<PeerTelemetry, String> {
    serde_json::from_slice::<PeerTelemetry>(bytes).map_err(|err| err.to_string())
 }
 
+/// Polls a single resolved `target` over HTTP using `client` and optional `bearer_token`,
+/// returning a normalized online [`NodeTelemetry`] record or [`fallback_node`] if unreachable or invalid.
 async fn poll_single_peer(client: &reqwest::Client, target: &ResolvedPeerTarget, bearer_token: Option<&str>) -> NodeTelemetry {
    let Some(host) = &target.host else {
       return fallback_node(target);
@@ -96,16 +120,16 @@ async fn poll_single_peer(client: &reqwest::Client, target: &ResolvedPeerTarget,
                is_local: false,
                source: target.source,
                status: NodeStatus::Online,
-               cpu_percent: peer.cpu_percent.clamp(0.0, 100.0),
-               ram_percent: peer.ram_percent.clamp(0.0, 100.0),
+               cpu_percent: peer.cpu_percent.clamp(MIN_PERCENT, MAX_PERCENT),
+               ram_percent: peer.ram_percent.clamp(MIN_PERCENT, MAX_PERCENT),
                ram_used_gb: peer.ram_used_gb.max(0.0),
                ram_total_gb: peer.ram_total_gb.max(0.0),
                cpu_cores: peer.cpu_cores,
-               gpu_percent: peer.gpu_percent.map(|g| g.clamp(0.0, 100.0)),
+               gpu_percent: peer.gpu_percent.map(|g| g.clamp(MIN_PERCENT, MAX_PERCENT)),
                gpu_vram_gb: peer.gpu_vram_gb.filter(|v| v.is_finite() && *v > 0.0),
                active_agents: peer.active_agents,
                latency_ms: Some(latency_ms),
-               sparkline: peer.sparkline.into_iter().take(60).collect(),
+               sparkline: peer.sparkline.into_iter().take(MAX_SPARKLINE_POINTS).collect(),
                warning: peer.warning.map(|w| scrub_text(&w)),
                headline: peer.headline.map(|h| scrub_text(&h)),
                active_project: peer.active_project.map(|p| scrub_text(&p)),
@@ -125,6 +149,7 @@ async fn poll_single_peer(client: &reqwest::Client, target: &ResolvedPeerTarget,
    }
 }
 
+/// Constructs an offline or T3-linked fallback [`NodeTelemetry`] card for an unreachable `target`.
 fn fallback_node(target: &ResolvedPeerTarget) -> NodeTelemetry {
    let status = if target.source == NodeSource::T3Linked && target.t3_last_reached_at.is_some() {
       NodeStatus::T3LinkedNoTelemetry
@@ -161,10 +186,12 @@ fn fallback_node(target: &ResolvedPeerTarget) -> NodeTelemetry {
    }
 }
 
+/// Unit tests for remote peer payload validation.
 #[cfg(test)]
 mod tests {
    use super::*;
 
+   /// Verifies that [`parse_peer_response`] rejects bodies exceeding [`MAX_PEER_RESPONSE_BYTES`].
    #[test]
    fn rejects_oversized_peer_payload() {
       let big = vec![b' '; MAX_PEER_RESPONSE_BYTES + 1];

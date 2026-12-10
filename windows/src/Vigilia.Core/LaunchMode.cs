@@ -1,5 +1,8 @@
 namespace Vigilia.Core;
 
+/// <summary>
+/// Identifies how the Windows screen saver executable was launched.
+/// </summary>
 public enum LaunchMode
 {
    Fullscreen = 0,

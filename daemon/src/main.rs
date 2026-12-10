@@ -1,5 +1,9 @@
 //! Entrypoint for `vigilia-daemon`.
 
+// Prevents Windows from allocating or flashing a visible console window when the daemon
+// runs in the background (e.g., started by Task Scheduler at logon or during install).
+#![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +27,18 @@ use vigilia_daemon::server::{AppState, build_local_router, build_tailscale_route
 use vigilia_daemon::t3_reader::T3Reader;
 use vigilia_daemon::tailscale::{query_tailscale_status, resolve_fleet_peers};
 
+/// Bounded broadcast channel capacity for live SSE snapshot subscribers.
+const SNAPSHOT_BROADCAST_CAPACITY: usize = 32;
+
+/// Main telemetry polling loop cadence in milliseconds.
+const TELEMETRY_POLL_INTERVAL_MS: u64 = 1_500;
+
+/// Number of telemetry ticks between `tailscale status --json` refreshes.
+const TAILSCALE_REFRESH_INTERVAL_TICKS: u64 = 20;
+
+/// Number of telemetry ticks between remote Tailscale peer polls.
+const PEER_POLL_INTERVAL_TICKS: u64 = 3;
+
 /// Vigilia read-only fleet hardware & T3 Code telemetry daemon.
 #[derive(Debug, Parser)]
 #[command(name = "vigilia-daemon", version, about)]
@@ -40,6 +56,11 @@ struct Cli {
    demo: bool,
 }
 
+/// Initializes logging, loads configuration, binds localhost and optional Tailscale HTTP/SSE
+/// listeners, spawns the background telemetry loop, and awaits `Ctrl-C` for graceful shutdown.
+///
+/// Returns `Ok(())` after aborting background tasks on shutdown, or an error if config loading
+/// or binding the mandatory localhost listener fails.
 #[tokio::main]
 async fn main() -> Result<()> {
    tracing_subscriber::fmt()
@@ -67,7 +88,7 @@ async fn main() -> Result<()> {
       empty_snapshot(&host_label, ts_initial.self_ip.clone())
    };
 
-   let (tx, _) = broadcast::channel(32);
+   let (tx, _) = broadcast::channel(SNAPSHOT_BROADCAST_CAPACITY);
    let state = Arc::new(AppState {
       latest: RwLock::new(initial_snapshot),
       tx,
@@ -128,6 +149,9 @@ async fn main() -> Result<()> {
    Ok(())
 }
 
+/// Continuously collects hardware, T3 Code `SQLite`, Tailscale peer, and LLM digest telemetry
+/// (or synthetic demo frames when `demo_mode` is `true`) every [`TELEMETRY_POLL_INTERVAL_MS`],
+/// persisting optional atomic snapshots and broadcasting updates to `state`.
 async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label: String, demo_mode: bool) {
    let mut hw = HardwareCollector::new();
    let mut t3_reader = T3Reader::new();
@@ -138,7 +162,7 @@ async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label
    let mut tick: u64 = 0;
    let mut cached_ts = query_tailscale_status();
    let mut cached_peers = Vec::new();
-   let mut interval = tokio::time::interval(Duration::from_millis(1500));
+   let mut interval = tokio::time::interval(Duration::from_millis(TELEMETRY_POLL_INTERVAL_MS));
 
    loop {
       interval.tick().await;
@@ -147,13 +171,13 @@ async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label
       let snapshot = if demo_mode {
          generate_demo_snapshot(tick)
       } else {
-         if tick % 20 == 0 {
+         if tick % TAILSCALE_REFRESH_INTERVAL_TICKS == 0 {
             cached_ts = query_tailscale_status();
          }
          let hw_sample = hw.sample();
          let t3 = t3_reader.poll(&sqlite_path);
 
-         if tick == 1 || tick % 3 == 0 {
+         if tick == 1 || tick % PEER_POLL_INTERVAL_TICKS == 0 {
             let targets = resolve_fleet_peers(&t3.peer_links, &cfg.peers, &cached_ts);
             cached_peers = peer_poller.poll_all(&targets, cfg.peer_bearer_token.as_deref()).await;
          }
@@ -230,6 +254,8 @@ async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label
    }
 }
 
+/// Builds an initial Night Watch [`VigiliaSnapshot`] populated with `label` and optional `self_ip`
+/// before the first live telemetry sample completes.
 fn empty_snapshot(label: &str, self_ip: Option<String>) -> VigiliaSnapshot {
    let now = Utc::now().to_rfc3339();
    VigiliaSnapshot {

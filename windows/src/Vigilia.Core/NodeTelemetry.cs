@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Represents live hardware, agent, and connectivity telemetry for a single fleet host.
+/// </summary>
 public sealed record NodeTelemetry
 {
    [JsonPropertyName("id")]

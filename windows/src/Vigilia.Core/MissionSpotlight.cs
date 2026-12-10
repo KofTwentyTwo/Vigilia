@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Summarizes the current fleet mission headline, active agent threads, and recently completed tasks.
+/// </summary>
 public sealed record MissionSpotlight
 {
    [JsonPropertyName("headline")]

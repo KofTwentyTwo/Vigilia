@@ -28,8 +28,392 @@ using DWriteTextAlignment = Vortice.DirectWrite.TextAlignment;
 
 namespace Vigilia.Windows;
 
+/// <summary>
+/// Direct3D 11 + Direct2D/DirectWrite renderer for the 3D Grand Mainframe Metropolis scene and telemetry HUD overlay.
+/// </summary>
 internal sealed class MetropolisD3D11Renderer : IDisposable
 {
+   private const int MinViewportDimension = 16;
+   private const int MaxTrackedHeroSlots = 16;
+   private const float UnsetUiScale = -1f;
+   private const float UnsetElapsedSeconds = -1f;
+   private const float HdrPaperWhiteScale = 2.15f;
+   private const float HdrPeakScale = 4.50f;
+   private const float SdrPeakScale = 0.0f;
+   private const float HdrHudLinearScale = 1.75f;
+   private const float MinHdrPaperWhite = 0.5f;
+   private const int RgbaChannelCount = 4;
+   private const float SrgbGamma = 2.2f;
+   private const float MaxByteChannelFloat = 255f;
+   private const byte OpaqueByteAlpha = 255;
+   private const uint VSyncPresentInterval = 1;
+   private const float MirrorPassReflectionSign = -1.0f;
+   private const float MirrorPassPrimarySign = 1.0f;
+   private const int PreviewOverlayMinWidth = 320;
+   private const uint FullscreenTriangleVertexCount = 3;
+   private const uint QuadVertexCount = 6;
+   private const float FloorHalfExtent = 960f;
+   private const int ConstantBufferAlignMask = 15;
+   private const uint PreferredMsaaSampleCount = 4u;
+   private const uint SingleSampleCount = 1u;
+   private const uint SingleMipLevel = 1u;
+   private const uint SingleArraySlice = 1u;
+   private const uint DefaultSampleQuality = 0u;
+   private const float StandardDpi = 96f;
+   private const int ReflectionTargetDivisor = 2;
+   private const int BloomTightTargetDivisor = 4;
+   private const int BloomWideTargetDivisor = 8;
+   private const uint FlipSwapChainBufferCount = 2;
+   private const uint FallbackSwapChainBufferCount = 1;
+   private const uint SwapChainBackBufferIndex = 0;
+
+   private const int VertexOffset0 = 0;
+   private const int VertexOffset12 = 12;
+   private const int VertexOffset20 = 20;
+   private const int VertexOffset24 = 24;
+   private const int VertexOffset28 = 28;
+   private const int VertexOffset32 = 32;
+   private const int VertexBufferSlot = 0;
+   private const int InstanceBufferSlot = 1;
+   private const int InstanceDataStepRate = 1;
+
+   private const int HeroSlotPrimaryHost = 0;
+   private const int HeroSlotBottleneckPeer = 1;
+   private const int HeroSlotSecondaryPeer = 2;
+   private const int HeroSlotTertiaryPeer = 3;
+   private const int HeroSlotOfflineLattice = 4;
+
+   private const float BottleneckHotThreshold = 0.5f;
+   private const float SpikeBoostThreshold = 0.2f;
+   private const float BottleneckActiveBoost = 1.0f;
+   private const float BottleneckIdleBoost = 0.25f;
+
+   private const int FxTypeShockwave = 0;
+   private const int FxTypeOrbitalRing = 1;
+   private const int FxTypeGodRay = 2;
+   private const int FxTypeMistPlume = 3;
+   private const int FxTypeOfflineBeacon = 4;
+   private const float OfflineBeaconHeightOffset = 3.4f;
+   private const float OfflineBeaconSize = 13.5f;
+   private const float ShockwaveMinHotFade = 0.004f;
+   private const float ShockwaveRadiusScaleBase = 0.78f;
+   private const float ShockwaveRadiusScaleRange = 0.22f;
+   private const float ShockwaveTowerRadiusNorm = 10.0f;
+   private const float ShockwaveTowerScaleMin = 0.72f;
+   private const float ShockwaveTowerScaleMax = 1.38f;
+   private const float ShockwaveRing0HeightRatio = 0.36f;
+   private const float ShockwaveRing0BaseRadius = 30.0f;
+   private const float ShockwaveRing0SpikeRadius = 6.0f;
+   private const float ShockwaveRing0TiltX = 0.04f;
+   private const float ShockwaveRing0TiltZ = -0.05f;
+   private const float ShockwaveRing0Phase = 0.0f;
+   private const float ShockwaveRing1HeightRatio = 0.43f;
+   private const float ShockwaveRing1BaseRadius = 39.0f;
+   private const float ShockwaveRing1SpikeRadius = 8.0f;
+   private const float ShockwaveRing1TiltX = -0.05f;
+   private const float ShockwaveRing1TiltZ = 0.04f;
+   private const float ShockwaveRing1Phase = 1.0f;
+   private const float ShockwaveRing2HeightRatio = 0.50f;
+   private const float ShockwaveRing2BaseRadius = 24.0f;
+   private const float ShockwaveRing2SpikeRadius = 5.0f;
+   private const float ShockwaveRing2TiltX = 0.03f;
+   private const float ShockwaveRing2TiltZ = 0.03f;
+   private const float ShockwaveRing2Phase = 2.0f;
+
+   private const float OrbitalTowerRadiusNorm = 10.5f;
+   private const float OrbitalTowerScaleMin = 0.75f;
+   private const float OrbitalTowerScaleMax = 1.35f;
+   private const float OrbitalRing0HeightRatio = 0.90f;
+   private const float OrbitalRing0BaseRadius = 14.5f;
+   private const float OrbitalRing0TiltX = 0.18f;
+   private const float OrbitalRing0TiltZ = -0.14f;
+   private const float OrbitalRing0Phase = 0.0f;
+   private const float OrbitalRing1HeightRatio = 0.95f;
+   private const float OrbitalRing1BaseRadius = 11.8f;
+   private const float OrbitalRing1TiltX = -0.22f;
+   private const float OrbitalRing1TiltZ = 0.16f;
+   private const float OrbitalRing1Phase = 1.4f;
+   private const float OrbitalRing2HeightRatio = 0.85f;
+   private const float OrbitalRing2BaseRadius = 16.5f;
+   private const float OrbitalRing2TiltX = 0.08f;
+   private const float OrbitalRing2TiltZ = 0.10f;
+   private const float OrbitalRing2Phase = 2.8f;
+
+   private const float GodRayNightAttenuation = 0.3f;
+   private const float MistPlumeAspectRatio = 0.52f;
+
+   private const float ThermalMaxDeltaSeconds = 0.25f;
+   private const float ThermalRampStartLoad = 0.78f;
+   private const float ThermalRampLoadSpan = 0.12f;
+   private const float SmoothstepCubicA = 3f;
+   private const float SmoothstepCubicB = 2f;
+   private const float ThermalNonBottleneckScale = 0.55f;
+   private const float ThermalWarmupRate = 0.85f;
+   private const float ThermalCooldownRate = 0.42f;
+   private const float ThermalZeroSnapEpsilon = 0.002f;
+
+   private const float BloomTightOffsetPx = 1.35f;
+   private const float BloomWidePass1OffsetPx = 1.6f;
+   private const float BloomWidePass2OffsetPx = 2.2f;
+
+   private const float UiReferenceHeight = 1080.0f;
+   private const float MinUiScale = 0.72f;
+   private const float MaxUiScale = 2.4f;
+   private const float UiScaleRebuildEpsilon = 0.01f;
+   private const float LabelBoldFontSize = 13.0f;
+   private const float MissionTitleFontSize = 18.0f;
+   private const float SectionHeaderFontSize = 12.0f;
+   private const float FleetNodeFontSize = 13.5f;
+   private const float FleetMetricFontSize = 12.0f;
+   private const float AgentFontSize = 14.0f;
+   private const float StreamFontSize = 13.5f;
+   private const float BannerFontSize = 18.0f;
+   private const float HotkeyFontSize = 11.0f;
+   private const float TextMeasureMaxWidth = 2400f;
+   private const float TextMeasureMaxHeight = 64f;
+
+   private const int OverlayMinViewportWidth = 640;
+   private const int OverlayMinViewportHeight = 360;
+   private const float OverlayMarginBase = 28f;
+   private const float OverlayMinWidth = 320f;
+   private const float OverlayMinHeight = 220f;
+   private const float OverlayWidthRatio = 0.56f;
+   private const float OverlayHeightRatio = 0.60f;
+   private const float OverlayVisibilityPadX = 88f;
+   private const float OverlayVisibilityPadY = 56f;
+   private const float OverlayExclusionPad = 32f;
+   private const float OffscreenExclusionMin = -100f;
+   private const float OffscreenExclusionMax = -99f;
+   private const float OverlayBand2Gap = 14f;
+   private const float OverlayBand3Gap = 12f;
+   private const float OverlayMinStreamHeight = 80f;
+
+   private const float ScrimLeftPad = 56f;
+   private const float ScrimRightPad = 84f;
+   private const float ScrimTopPad = 12f;
+   private const float ScrimBottomPad = 14f;
+   private const int ScrimFeatherBands = 6;
+   private const float ScrimFeatherSpan = 40f;
+   private const float ScrimMinAlphaScale = 0.005f;
+   private const float ScrimHdrBaseR = 0.0008f;
+   private const float ScrimHdrBaseG = 0.0016f;
+   private const float ScrimHdrBaseB = 0.0036f;
+   private const float ScrimSdrBaseR = 0.005f;
+   private const float ScrimSdrBaseG = 0.010f;
+   private const float ScrimSdrBaseB = 0.020f;
+   private const float ScrimStop1Position = 0.09f;
+   private const float ScrimStop1Alpha = 0.72f;
+   private const float ScrimStop2Position = 0.80f;
+   private const float ScrimStop2Alpha = 0.56f;
+   private const float ScrimStop3Position = 0.93f;
+   private const float ScrimStop3Alpha = 0.18f;
+
+   private const float SectionHeaderHeight = 18f;
+   private const float SectionDividerStrokeWidth = 1.0f;
+   private const float FleetHeaderAlpha = 0.90f;
+   private const float FleetDividerAlpha = 0.30f;
+   private const float FleetDividerWidthRatio = 0.96f;
+   private const float FleetRowTopGap = 7f;
+   private const int MaxFleetColumns = 5;
+   private const float FleetColumnGap = 12f;
+   private const float FleetPulseBase = 0.60f;
+   private const float FleetPulseAmp = 0.40f;
+   private const float FleetPulseSpeed = 4.5f;
+   private const float FleetBandRowHeight = 56f;
+   private const float FleetDotRadius = 3.6f;
+   private const float FleetDotCenterY = 8.5f;
+   private const float FleetDotBottleneckBaseAlpha = 0.65f;
+   private const float FleetDotBottleneckPulseAlpha = 0.35f;
+   private const float FleetDotOfflineAlpha = 0.45f;
+   private const float FleetDotOnlineAlpha = 0.95f;
+   private const float FleetNameOffsetX = 12f;
+   private const float FleetMinNameWidth = 40f;
+   private const int FleetMaxNameLength = 12;
+   private const float FleetNameHeight = 18f;
+   private const float FleetNameAlpha = 0.96f;
+   private const float FleetBadgeGap = 6f;
+   private const float FleetBadgeMaxOffsetRatio = 0.56f;
+   private const float FleetBadgeMinFitWidth = 44f;
+   private const float FleetBadgeOverflowPad = 8f;
+   private const float FleetBadgeOffsetY = 1f;
+   private const float FleetBadgeMinWidth = 40f;
+   private const float FleetBadgeExtraWidth = 6f;
+   private const float FleetBadgeHeight = 16f;
+   private const float FleetBadgeBaseAlpha = 0.78f;
+   private const float FleetBadgePulseAlpha = 0.22f;
+   private const float FleetLine2Y = 19f;
+   private const float FleetLine3Y = 35f;
+   private const float FleetBarY = 52f;
+   private const float FleetBarMinHeight = 2.5f;
+   private const float FleetBarHeight = 3.2f;
+   private const float FleetMetricHeight = 16f;
+   private const float FleetBarWidthRatio = 0.92f;
+   private const float FleetSplitBarGap = 5f;
+   private const float FleetStateTextAlpha = 0.78f;
+   private const float FleetOfflineBarDim = 0.45f;
+   private const float FleetComputeTextAlpha = 0.90f;
+   private const float FleetMemTextAlpha = 0.68f;
+   private const float FleetRamTotalValidThreshold = 0.5f;
+   private const float PercentMax = 100f;
+   private const int HighUtilizationThreshold = 85;
+   private const float ProgressBarMinFillPx = 0.5f;
+   private const float ProgressBarFillAlpha = 0.90f;
+   private const float ProgressBarTrackAlpha = 0.36f;
+   private const float ProgressBarTrackR = 0.18f;
+   private const float ProgressBarTrackG = 0.26f;
+   private const float ProgressBarTrackB = 0.36f;
+
+   private const float MissionCharWidth = 11.2f;
+   private const int MissionPrefixCharReserve = 18;
+   private const int MissionMinHeadlineChars = 38;
+   private const int MissionMaxHeadlineChars = 108;
+   private const float MissionTitleHeight = 26f;
+   private const float MissionTitleAlpha = 0.96f;
+   private const float MissionSubGap = 6f;
+   private const float MissionHeaderAlpha = 0.88f;
+   private const float MissionDividerAlpha = 0.26f;
+   private const float MissionDividerWidthRatio = 0.82f;
+   private const float AgentRowTopGap = 6f;
+   private const float AgentRowStep = 21.5f;
+   private const int MaxAgentRows = 4;
+   private const int NightCompletedMaxTitleChars = 78;
+   private const float NightCompletedAlpha = 0.84f;
+   private const float AgentPulseBase = 0.55f;
+   private const float AgentPulseAmp = 0.45f;
+   private const float AgentPulseSpeed = 5.0f;
+   private const float AgentDotRadius = 3.5f;
+   private const float AgentDotCenterX = 5f;
+   private const float AgentDotCenterY = 9.5f;
+   private const float AgentDotRunningBaseAlpha = 0.48f;
+   private const float AgentDotRunningPulseAlpha = 0.52f;
+   private const float AgentDotIdleAlpha = 0.65f;
+   private const int AgentMaxTitleChars = 64;
+   private const float AgentTextOffsetX = 15f;
+   private const float AgentPrefixPad = 8f;
+   private const float AgentMinTitleWidth = 80f;
+   private const float AgentTailMinGap = 20f;
+   private const float AgentPrefixAlpha = 0.94f;
+   private const float AgentTitleAlpha = 0.94f;
+   private const float AgentTailAlpha = 0.78f;
+   private const float StandbyRowAlpha = 0.68f;
+   private const int NightWatchDigestMinChars = 28;
+   private const int NightWatchDigestReserveChars = 18;
+
+   private const float StreamHeaderAlpha = 0.74f;
+   private const float StreamDividerAlpha = 0.22f;
+   private const float StreamDividerWidthRatio = 0.96f;
+   private const float StreamRowTopGap = 6f;
+   private const float StreamRowStep = 19.5f;
+   private const int StreamMinRows = 8;
+   private const int StreamMaxRows = 20;
+   private const float StreamPulseBase = 0.50f;
+   private const float StreamPulseAmp = 0.50f;
+   private const float StreamPulseSpeed = 5.2f;
+   private const float StreamMaxRowAlpha = 0.96f;
+   private const float StreamRowAlphaDecay = 0.44f;
+   private const float StreamMinRowAlpha = 0.48f;
+   private const int StreamMaxProjectChars = 11;
+   private const float StreamDotRadius = 3.1f;
+   private const float StreamDotCenterX = 4.5f;
+   private const float StreamDotCenterY = 8.8f;
+   private const float StreamDotBaseAlpha = 0.55f;
+   private const float StreamDotPulseAlpha = 0.45f;
+   private const float StreamDotMinAlpha = 0.25f;
+   private const float StreamColTimeOffset = 14f;
+   private const float StreamColTimeWidth = 74f;
+   private const float StreamColVerbStep = 76f;
+   private const float StreamColVerbWidth = 56f;
+   private const float StreamColProjStep = 58f;
+   private const float StreamColProjWidth = 104f;
+   private const float StreamColSummaryStep = 108f;
+   private const float StreamMinSummaryWidth = 120f;
+   private const float StreamSummaryCharWidth = 8.0f;
+   private const int StreamMinSummaryChars = 36;
+   private const int StreamMaxSummaryChars = 112;
+   private const float StreamTimeAlphaFactor = 0.62f;
+   private const float StreamVerbAlphaBoost = 1.06f;
+   private const float StreamVerbMinAlpha = 0.30f;
+   private const float StreamProjAlphaFactor = 0.84f;
+   private const float StreamSummaryAlphaFactor = 0.94f;
+   private const float FallbackRowBaseAlpha = 0.90f;
+   private const float FallbackRowAlphaStep = 0.08f;
+   private const float FallbackTimeAlphaFactor = 0.58f;
+   private const float FallbackProjAlphaFactor = 0.80f;
+   private const float FallbackSummaryAlphaFactor = 0.88f;
+   private const int MaxOpsVerbLength = 5;
+
+   private const float CalloutPadX = 24f;
+   private const float CalloutPadY = 20f;
+   private const float CalloutLabelHeight = 20f;
+   private const float CalloutTipHeightOffset = 1.5f;
+   private const float CalloutLabelHeightOffset = 8.5f;
+   private const float CalloutMinTipY = -20f;
+   private const float CalloutBottomCullPad = 48f;
+   private const float CalloutBottomClampPad = 52f;
+   private const float CalloutTextTopGap = 2f;
+   private const float CalloutRectPadLeft = 6f;
+   private const float CalloutRectPadTop = 4f;
+   private const float CalloutRectPadRight = 10f;
+   private const float CalloutRectPadBottom = 10f;
+   private const float CalloutLineMinOffsetY = 6f;
+   private const float CalloutLineMaxLengthY = 44f;
+   private const float CalloutLineEndOffsetY = 5f;
+   private const float CalloutLineStrokeWidth = 1.1f;
+   private const float CalloutDiamondHalf = 3.0f;
+   private const float CalloutDiamondCenterOffsetY = 4.5f;
+   private const float CalloutDiamondRotationRad = MathF.PI * 0.25f;
+   private const float CalloutShadowOffset = 1.2f;
+   private const float CalloutTextExtraWidth = 16f;
+   private const float CalloutShadowExtraHeight = 2f;
+   private const float CalloutNameExtraWidth = 10f;
+
+   private const float HotkeyMargin = 24f;
+   private const float HotkeyHeight = 18f;
+   private const float HotkeySwaySpeedX = 0.045f;
+   private const float HotkeySwayAmpX = 32f;
+   private const float HotkeySwaySpeedY = 0.035f;
+   private const float HotkeySwayAmpY = 4f;
+   private const float HotkeyBottomOffsetY = 6f;
+   private const float HotkeyLeftRatio = 0.54f;
+   private const float HotkeyShadowOffset = 1f;
+   private const float HotkeyTextAlpha = 0.48f;
+
+   private const float BannerTopMargin = 24f;
+   private const float BannerHeight = 30f;
+   private const float BannerShadowOffset = 1.2f;
+   private const float BannerTextAlpha = 0.92f;
+
+   private const float ShadowTextOffset = 1.2f;
+   private const float ShadowTextAlphaScale = 0.95f;
+   private const float ShadowTextMaxAlpha = 0.94f;
+   private const float ShadowTextBaseR = 0.006f;
+   private const float ShadowTextBaseG = 0.012f;
+   private const float ShadowTextBaseB = 0.024f;
+   private const float HalfFactor = 0.5f;
+
+   private static readonly Vector3 s_offlineBeaconColorA = new(1.0f, 0.12f, 0.05f);
+   private static readonly Vector3 s_offlineBeaconColorB = new(1.0f, 0.85f, 0.80f);
+   private static readonly Vector3 s_shockwaveHotColorB = new(1.0f, 0.24f, 0.03f);
+   private static readonly Vector3 s_mistCrimsonScale = new(0.52f, 0.30f, 0.20f);
+   private static readonly Vector3 s_mistBrightScale = new(0.32f, 0.40f, 0.48f);
+   private static readonly Vector3 s_mistPrimaryScale = new(0.28f, 0.33f, 0.40f);
+   private static readonly Vector3 s_mistSecondaryScale = new(0.22f, 0.36f, 0.30f);
+   private static readonly Vector3 s_mistHorizonScale = new(1.12f, 1.22f, 1.32f);
+
+   private static readonly RgbaColor s_bottleneckLineColor = new(1f, 0.30f, 0.21f, 0.60f);
+   private static readonly RgbaColor s_offlineLineColor = new(1f, 0.32f, 0.26f, 0.45f);
+   private static readonly RgbaColor s_verbAgentColor = new(0.62f, 0.90f, 1.0f, 1.0f);
+   private static readonly RgbaColor s_verbToolColor = new(0.42f, 0.76f, 0.98f, 1.0f);
+   private static readonly RgbaColor s_verbChkptColor = new(0.24f, 0.90f, 0.78f, 1.0f);
+   private static readonly RgbaColor s_toneStandbyColor = new(0.56f, 0.72f, 0.88f, 0.88f);
+   private static readonly RgbaColor s_toneOfflineColor = new(1f, 0.34f, 0.28f, 0.88f);
+
+   private static readonly Color4 s_opaqueWhite = new(1f, 1f, 1f, 1f);
+   private static readonly Color4 s_clearBlack = new(0f, 0f, 0f, 1f);
+   private static readonly Color4 s_calloutShadowColor = new(0.008f, 0.015f, 0.03f, 0.92f);
+   private static readonly Color4 s_hotkeyShadowColor = new(0.004f, 0.008f, 0.016f, 0.78f);
+   private static readonly Color4 s_bannerShadowColor = new(0.01f, 0.02f, 0.04f, 0.90f);
+
    private static readonly (string Verb, string Project, string Summary)[] s_fallbackOpsRows =
    [
       ("EXEC", "Vigilia", "d3d11-4xmsaa-pbr-interior-mapping pipeline online"),
@@ -112,7 +496,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private IDWriteTextFormat _streamFont = null!;
    private IDWriteTextFormat _bannerFont = null!;
    private IDWriteTextFormat _hotkeyFont = null!;
-   private float _cachedUiScale = -1f;
+   private float _cachedUiScale = UnsetUiScale;
 
    private ID3D11Buffer? _heroTowersVb;
    private ID3D11Buffer? _heroTowersIb;
@@ -123,8 +507,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private MetropolisDynamicWorld? _dynamicWorld;
    private string _dynamicTopologyKey = string.Empty;
    private int _activePacketCount;
-   private readonly float[] _smoothedHot = new float[16];
-   private float _lastElapsedSeconds = -1f;
+   private readonly float[] _smoothedHot = new float[MaxTrackedHeroSlots];
+   private float _lastElapsedSeconds = UnsetElapsedSeconds;
 
    private ID3D11RenderTargetView? _backBufferRtv;
    private ID2D1Bitmap1? _d2dTargetBitmap;
@@ -140,10 +524,13 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private int _height;
    private bool _disposed;
 
+   /// <summary>
+   /// Initializes the Direct3D 11 device, HDR/SDR swap chain, Direct2D/DirectWrite interop, shaders, and GPU resources.
+   /// </summary>
    public MetropolisD3D11Renderer(nint hwnd, int width, int height, string fontFamilyName)
    {
-      _width = Math.Max(16, width);
-      _height = Math.Max(16, height);
+      _width = Math.Max(MinViewportDimension, width);
+      _height = Math.Max(MinViewportDimension, height);
       _fontFamilyName = fontFamilyName;
       _scene = MetropolisSceneBuilder.BuildScene();
       _packetInstances = new PacketInstanceData[MetropolisSceneBuilder.PacketCount];
@@ -157,8 +544,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
 
       bool displayHdrEnabled = DetectHdrDisplay(adapter);
       (_swapChain, _swapChainFormat, _isHdrActive) = CreateSwapChain(factory, _device, hwnd, _width, _height, displayHdrEnabled);
-      _hdrPaperWhiteScale = 2.15f;
-      _hdrPeakScale = _isHdrActive ? 4.50f : 0.0f;
+      _hdrPaperWhiteScale = HdrPaperWhiteScale;
+      _hdrPeakScale = _isHdrActive ? HdrPeakScale : SdrPeakScale;
       factory.MakeWindowAssociation(hwnd, WindowAssociationFlags.IgnoreAll);
 
       _d2dFactory = D2D1.D2D1CreateFactory<ID2D1Factory1>(D2D1FactoryType.SingleThreaded);
@@ -166,7 +553,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _d2dContext = _d2dDevice.CreateDeviceContext(DeviceContextOptions.None);
       _d2dContext.TextAntialiasMode = Vortice.Direct2D1.TextAntialiasMode.Grayscale;
       _dwriteFactory = DWrite.DWriteCreateFactory<IDWriteFactory>();
-      _brush = _d2dContext.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 1f));
+      _brush = _d2dContext.CreateSolidColorBrush(s_opaqueWhite);
 
       EnsureScaledFonts();
       InitializeShadersAndLayouts();
@@ -175,6 +562,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       CreateSizeDependentResources();
    }
 
+   /// <summary>
+   /// Resizes the swap chain and recreates all size-dependent render targets and scaled typography.
+   /// </summary>
    public void Resize(int width, int height)
    {
       if(_disposed)
@@ -182,8 +572,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          return;
       }
 
-      int safeW = Math.Max(16, width);
-      int safeH = Math.Max(16, height);
+      int safeW = Math.Max(MinViewportDimension, width);
+      int safeH = Math.Max(MinViewportDimension, height);
       if(safeW == _width && safeH == _height)
       {
          return;
@@ -205,6 +595,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       CreateSizeDependentResources();
    }
 
+   /// <summary>
+   /// Renders one complete 3D metropolis and Direct2D telemetry overlay frame and presents it via VSync.
+   /// </summary>
    public void Render(
       float elapsedSeconds,
       VigiliaSnapshot? snapshot,
@@ -236,9 +629,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          return;
       }
 
-      _swapChain.Present(1, PresentFlags.None);
+      _swapChain.Present(VSyncPresentInterval, PresentFlags.None);
    }
 
+   /// <summary>
+   /// Renders a single frame offscreen, flushes the GPU queue, and saves the back buffer to a PNG file.
+   /// </summary>
    public void RenderAndSavePng(
       string outputPath,
       float elapsedSeconds,
@@ -274,6 +670,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       SaveBackBufferToPng(outputPath);
    }
 
+   /// <summary>
+   /// Executes the full multi-pass frame graph: planar reflection, MSAA HDR world, dual-pass bloom, tone mapping, and Direct2D HUD.
+   /// </summary>
    private bool RenderFrameInternal(
       float elapsedSeconds,
       VigiliaSnapshot? snapshot,
@@ -309,33 +708,24 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       CameraPose cam = MetropolisCamera.ApplyCanvasZoomOut(baseCam, span);
       (_, _, Matrix4x4 vp, Matrix4x4 invVp) = MetropolisCamera.CreateViewProjection(cam, span);
 
-      RenderWorldPass(_reflTarget, vp, invVp, cam.Eye, -1.0f, theme, heroBindings, elapsedSeconds, spikeAmp, nightFactor);
-      RenderWorldPass(_hdrTarget, vp, invVp, cam.Eye, 1.0f, theme, heroBindings, elapsedSeconds, spikeAmp, nightFactor);
+      RenderWorldPass(_reflTarget, vp, invVp, cam.Eye, MirrorPassReflectionSign, theme, heroBindings, elapsedSeconds, spikeAmp, nightFactor);
+      RenderWorldPass(_hdrTarget, vp, invVp, cam.Eye, MirrorPassPrimarySign, theme, heroBindings, elapsedSeconds, spikeAmp, nightFactor);
       _hdrTarget.ResolveIfNeeded(_context);
 
       RunPostProcess(elapsedSeconds, nightFactor, luminanceScale, span.VirtualUvRect);
 
       _context.OMSetRenderTargets(ReadOnlySpan<ID3D11RenderTargetView>.Empty);
-      if(!isPreview || _width >= 320)
+      if(!isPreview || _width >= PreviewOverlayMinWidth)
       {
-         RenderDirect2DOverlay(
-            vp,
-            span,
-            theme,
-            heroBindings,
-            snapshot,
-            connectionState,
-            elapsedSeconds,
-            isNightWatch,
-            redacted,
-            showDevHotkeys,
-            cameraMode,
-            palette.Name);
+         RenderDirect2DOverlay(vp, span, theme, heroBindings, snapshot, connectionState, elapsedSeconds, isNightWatch, redacted, showDevHotkeys, cameraMode, palette.Name);
       }
 
       return true;
    }
 
+   /// <summary>
+   /// Copies the swap chain back buffer to a CPU staging texture and writes an sRGB PNG image to disk.
+   /// </summary>
    private void SaveBackBufferToPng(string outputPath)
    {
       string? parentDir = Path.GetDirectoryName(outputPath);
@@ -344,15 +734,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Directory.CreateDirectory(parentDir);
       }
 
-      using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+      using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(SwapChainBackBufferIndex);
       var stagingDesc = new Texture2DDescription
       {
          Width = (uint)_width,
          Height = (uint)_height,
-         MipLevels = 1,
-         ArraySize = 1,
+         MipLevels = SingleMipLevel,
+         ArraySize = SingleArraySlice,
          Format = _swapChainFormat,
-         SampleDescription = new SampleDescription(1, 0),
+         SampleDescription = new SampleDescription(SingleSampleCount, DefaultSampleQuality),
          Usage = ResourceUsage.Staging,
          BindFlags = BindFlags.None,
          CPUAccessFlags = CpuAccessFlags.Read,
@@ -366,10 +756,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       try
       {
          using var bitmap = new Bitmap(_width, _height, PixelFormat.Format32bppArgb);
-         BitmapData bmpData = bitmap.LockBits(
-            new Rectangle(0, 0, _width, _height),
-            ImageLockMode.WriteOnly,
-            PixelFormat.Format32bppArgb);
+         BitmapData bmpData = bitmap.LockBits(new Rectangle(0, 0, _width, _height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
          try
          {
             if(_swapChainFormat == Format.R16G16B16A16_Float)
@@ -394,9 +781,13 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Converts mapped linear FP16 scRGB scanlines into gamma-encoded 8-bit BGRA bitmap rows.
+   /// </summary>
    private static unsafe void CopyMappedHdrRowsToSrgb(MappedSubresource mapped, BitmapData bmpData, int width, int height, float paperWhite)
    {
-      float invWhite = 1f / MathF.Max(0.5f, paperWhite);
+      float invWhite = 1f / MathF.Max(MinHdrPaperWhite, paperWhite);
+      float invGamma = 1f / SrgbGamma;
       byte* srcBase = (byte*)mapped.DataPointer;
       byte* dstBase = (byte*)bmpData.Scan0;
       for(int y = 0; y < height; y++)
@@ -405,22 +796,25 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          byte* dstRow = dstBase + (y * bmpData.Stride);
          for(int x = 0; x < width; x++)
          {
-            int si = x * 4;
-            int di = x * 4;
+            int si = x * RgbaChannelCount;
+            int di = x * RgbaChannelCount;
             float r = Math.Clamp((float)srcRow[si] * invWhite, 0f, 1f);
             float g = Math.Clamp((float)srcRow[si + 1] * invWhite, 0f, 1f);
             float b = Math.Clamp((float)srcRow[si + 2] * invWhite, 0f, 1f);
-            dstRow[di] = (byte)MathF.Round(MathF.Pow(b, 1f / 2.2f) * 255f);
-            dstRow[di + 1] = (byte)MathF.Round(MathF.Pow(g, 1f / 2.2f) * 255f);
-            dstRow[di + 2] = (byte)MathF.Round(MathF.Pow(r, 1f / 2.2f) * 255f);
-            dstRow[di + 3] = 255;
+            dstRow[di] = (byte)MathF.Round(MathF.Pow(b, invGamma) * MaxByteChannelFloat);
+            dstRow[di + 1] = (byte)MathF.Round(MathF.Pow(g, invGamma) * MaxByteChannelFloat);
+            dstRow[di + 2] = (byte)MathF.Round(MathF.Pow(r, invGamma) * MaxByteChannelFloat);
+            dstRow[di + 3] = OpaqueByteAlpha;
          }
       }
    }
 
+   /// <summary>
+   /// Copies mapped 8-bit BGRA staging rows directly into a locked GDI+ bitmap.
+   /// </summary>
    private static unsafe void CopyMappedRows(MappedSubresource mapped, BitmapData bmpData, int width, int height)
    {
-      int rowBytes = width * 4;
+      int rowBytes = width * RgbaChannelCount;
       byte* srcBase = (byte*)mapped.DataPointer;
       byte* dstBase = (byte*)bmpData.Scan0;
       for(int y = 0; y < height; y++)
@@ -433,12 +827,18 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
-   private static float ComputeUiScale(float referenceHeight) => Math.Clamp(referenceHeight / 1080.0f, 0.72f, 2.4f);
+   /// <summary>
+   /// Computes a clamped UI scale factor relative to a 1080p reference viewport height.
+   /// </summary>
+   private static float ComputeUiScale(float referenceHeight) => Math.Clamp(referenceHeight / UiReferenceHeight, MinUiScale, MaxUiScale);
 
+   /// <summary>
+   /// Rebuilds cached DirectWrite text formats whenever the resolved UI scale changes significantly.
+   /// </summary>
    private void EnsureScaledFonts(float? referenceHeight = null)
    {
       float uiScale = ComputeUiScale(referenceHeight ?? _height);
-      if(MathF.Abs(uiScale - _cachedUiScale) < 0.01f)
+      if(MathF.Abs(uiScale - _cachedUiScale) < UiScaleRebuildEpsilon)
       {
          return;
       }
@@ -446,21 +846,24 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       DisposeScaledFonts();
       _cachedUiScale = uiScale;
 
-      _labelBoldFont = CreateTextFormat(_fontFamilyName, 13.0f * uiScale, DWriteFontWeight.Bold);
-      _missionTitleFont = CreateTextFormat(_fontFamilyName, 18.0f * uiScale, DWriteFontWeight.Bold);
-      _sectionHeaderFont = CreateTextFormat(_fontFamilyName, 12.0f * uiScale, DWriteFontWeight.Bold);
-      _fleetNodeFont = CreateTextFormat(_fontFamilyName, 13.5f * uiScale, DWriteFontWeight.Bold);
-      _fleetMetricFont = CreateTextFormat(_fontFamilyName, 12.0f * uiScale, DWriteFontWeight.SemiBold);
-      _agentFont = CreateTextFormat(_fontFamilyName, 14.0f * uiScale, DWriteFontWeight.SemiBold);
-      _streamFont = CreateTextFormat(_fontFamilyName, 13.5f * uiScale, DWriteFontWeight.Medium);
+      _labelBoldFont = CreateTextFormat(_fontFamilyName, LabelBoldFontSize * uiScale, DWriteFontWeight.Bold);
+      _missionTitleFont = CreateTextFormat(_fontFamilyName, MissionTitleFontSize * uiScale, DWriteFontWeight.Bold);
+      _sectionHeaderFont = CreateTextFormat(_fontFamilyName, SectionHeaderFontSize * uiScale, DWriteFontWeight.Bold);
+      _fleetNodeFont = CreateTextFormat(_fontFamilyName, FleetNodeFontSize * uiScale, DWriteFontWeight.Bold);
+      _fleetMetricFont = CreateTextFormat(_fontFamilyName, FleetMetricFontSize * uiScale, DWriteFontWeight.SemiBold);
+      _agentFont = CreateTextFormat(_fontFamilyName, AgentFontSize * uiScale, DWriteFontWeight.SemiBold);
+      _streamFont = CreateTextFormat(_fontFamilyName, StreamFontSize * uiScale, DWriteFontWeight.Medium);
 
-      _bannerFont = CreateTextFormat(_fontFamilyName, 18.0f * uiScale, DWriteFontWeight.Bold);
+      _bannerFont = CreateTextFormat(_fontFamilyName, BannerFontSize * uiScale, DWriteFontWeight.Bold);
       _bannerFont.TextAlignment = DWriteTextAlignment.Center;
 
-      _hotkeyFont = CreateTextFormat(_fontFamilyName, 11.0f * uiScale, DWriteFontWeight.Medium);
+      _hotkeyFont = CreateTextFormat(_fontFamilyName, HotkeyFontSize * uiScale, DWriteFontWeight.Medium);
       _hotkeyFont.TextAlignment = DWriteTextAlignment.Trailing;
    }
 
+   /// <summary>
+   /// Disposes all currently cached DirectWrite text format objects.
+   /// </summary>
    private void DisposeScaledFonts()
    {
       if(_cachedUiScale < 0f)
@@ -477,9 +880,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _streamFont.Dispose();
       _bannerFont.Dispose();
       _hotkeyFont.Dispose();
-      _cachedUiScale = -1f;
+      _cachedUiScale = UnsetUiScale;
    }
 
+   /// <summary>
+   /// Compiles sky, building, and wet-floor shaders and constructs their input layouts.
+   /// </summary>
    private void InitializeShadersAndLayouts()
    {
       ReadOnlyMemory<byte> fullVs = MetropolisShaders.Compile(MetropolisShaders.FullscreenVertexSource, "MainVS", "vs_5_0", "FullscreenVS");
@@ -491,21 +897,24 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _buildingPs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.BuildingPixelSource, "MainPS", "ps_5_0", "BuildingPS").Span);
       _buildingLayout = _device.CreateInputLayout(
       [
-         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0),
-         new D3D11InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, 12, 0),
-         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 24, 0),
-         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32G32B32A32_Float, 32, 0),
+         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, VertexOffset0, VertexBufferSlot),
+         new D3D11InputElementDescription("NORMAL", 0, Format.R32G32B32_Float, VertexOffset12, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, VertexOffset24, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32G32B32A32_Float, VertexOffset32, VertexBufferSlot),
       ],
       bldVs.Span);
 
       ReadOnlyMemory<byte> floorVs = MetropolisShaders.Compile(MetropolisShaders.FloorVertexSource, "MainVS", "vs_5_0", "FloorVS");
       _floorVs = _device.CreateVertexShader(floorVs.Span);
       _floorPs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.FloorPixelSource, "MainPS", "ps_5_0", "FloorPS").Span);
-      _floorLayout = _device.CreateInputLayout([new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0)], floorVs.Span);
+      _floorLayout = _device.CreateInputLayout([new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, VertexOffset0, VertexBufferSlot)], floorVs.Span);
 
       InitializeTransitAndPostShaders();
    }
 
+   /// <summary>
+   /// Compiles highway ribbon, instanced packet, holographic FX, and bloom/composite post-process shaders.
+   /// </summary>
    private void InitializeTransitAndPostShaders()
    {
       ReadOnlyMemory<byte> hwyVs = MetropolisShaders.Compile(MetropolisShaders.HighwayVertexSource, "MainVS", "vs_5_0", "HighwayVS");
@@ -513,12 +922,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _highwayPs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.HighwayPixelSource, "MainPS", "ps_5_0", "HighwayPS").Span);
       _highwayLayout = _device.CreateInputLayout(
       [
-         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0),
-         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 12, 0),
-         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32_Float, 20, 0),
-         new D3D11InputElementDescription("TEXCOORD", 2, Format.R32_Float, 24, 0),
-         new D3D11InputElementDescription("TEXCOORD", 3, Format.R32_Float, 28, 0),
-         new D3D11InputElementDescription("TEXCOORD", 4, Format.R32_Float, 32, 0),
+         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, VertexOffset0, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, VertexOffset12, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32_Float, VertexOffset20, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 2, Format.R32_Float, VertexOffset24, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 3, Format.R32_Float, VertexOffset28, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 4, Format.R32_Float, VertexOffset32, VertexBufferSlot),
       ],
       hwyVs.Span);
 
@@ -527,11 +936,11 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _packetPs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.PacketPixelSource, "MainPS", "ps_5_0", "PacketPS").Span);
       _packetLayout = _device.CreateInputLayout(
       [
-         new D3D11InputElementDescription("POSITION", 0, Format.R32G32_Float, 0, 0, InputClassification.PerVertexData, 0),
-         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32B32_Float, 0, 1, InputClassification.PerInstanceData, 1),
-         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32G32B32_Float, 12, 1, InputClassification.PerInstanceData, 1),
-         new D3D11InputElementDescription("TEXCOORD", 2, Format.R32G32_Float, 24, 1, InputClassification.PerInstanceData, 1),
-         new D3D11InputElementDescription("TEXCOORD", 3, Format.R32G32B32A32_Float, 32, 1, InputClassification.PerInstanceData, 1),
+         new D3D11InputElementDescription("POSITION", 0, Format.R32G32_Float, VertexOffset0, VertexBufferSlot, InputClassification.PerVertexData, 0),
+         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32B32_Float, VertexOffset0, InstanceBufferSlot, InputClassification.PerInstanceData, InstanceDataStepRate),
+         new D3D11InputElementDescription("TEXCOORD", 1, Format.R32G32B32_Float, VertexOffset12, InstanceBufferSlot, InputClassification.PerInstanceData, InstanceDataStepRate),
+         new D3D11InputElementDescription("TEXCOORD", 2, Format.R32G32_Float, VertexOffset24, InstanceBufferSlot, InputClassification.PerInstanceData, InstanceDataStepRate),
+         new D3D11InputElementDescription("TEXCOORD", 3, Format.R32G32B32A32_Float, VertexOffset32, InstanceBufferSlot, InputClassification.PerInstanceData, InstanceDataStepRate),
       ],
       pktVs.Span);
 
@@ -540,8 +949,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _fxPs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.FxPixelSource, "MainPS", "ps_5_0", "FxPS").Span);
       _fxLayout = _device.CreateInputLayout(
       [
-         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0),
-         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, 12, 0),
+         new D3D11InputElementDescription("POSITION", 0, Format.R32G32B32_Float, VertexOffset0, VertexBufferSlot),
+         new D3D11InputElementDescription("TEXCOORD", 0, Format.R32G32_Float, VertexOffset12, VertexBufferSlot),
       ],
       fxVs.Span);
 
@@ -550,9 +959,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _compositePs = _device.CreatePixelShader(MetropolisShaders.Compile(MetropolisShaders.CompositePixelSource, "MainPS", "ps_5_0", "CompositePS").Span);
    }
 
+   /// <summary>
+   /// Creates rasterizer, depth-stencil, blend, and sampler pipeline states for opaque and additive rendering.
+   /// </summary>
    private void InitializePipelineStates()
    {
-      bool msaaEnabled = _hdrMsaaSampleCount > 1;
+      bool msaaEnabled = _hdrMsaaSampleCount > SingleSampleCount;
       _rasterCullBack = _device.CreateRasterizerState(new RasterizerDescription(CullMode.Back, D3D11FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = msaaEnabled });
       _rasterCullFront = _device.CreateRasterizerState(new RasterizerDescription(CullMode.Front, D3D11FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = msaaEnabled });
       _rasterCullNone = _device.CreateRasterizerState(new RasterizerDescription(CullMode.None, D3D11FillMode.Solid) { FrontCounterClockwise = true, MultisampleEnable = msaaEnabled });
@@ -582,6 +994,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _linearClampSampler = _device.CreateSamplerState(SamplerDescription.LinearClamp);
    }
 
+   /// <summary>
+   /// Allocates shader constant buffers, static floor/billboard geometry, and the dynamic packet instance buffer.
+   /// </summary>
    private void InitializeConstantAndGeometryBuffers()
    {
       _skyCb = CreateConstantBuffer<SkyConstants>();
@@ -593,11 +1008,10 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _blurCb = CreateConstantBuffer<BlurConstants>();
       _compositeCb = CreateConstantBuffer<CompositeConstants>();
 
-      const float FloorExtent = 960f;
       Vector3[] floorVerts =
       [
-         new(-FloorExtent, 0f, FloorExtent), new(FloorExtent, 0f, FloorExtent), new(FloorExtent, 0f, -FloorExtent),
-         new(-FloorExtent, 0f, FloorExtent), new(FloorExtent, 0f, -FloorExtent), new(-FloorExtent, 0f, -FloorExtent),
+         new(-FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, -FloorHalfExtent),
+         new(-FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, -FloorHalfExtent), new(-FloorHalfExtent, 0f, -FloorHalfExtent),
       ];
       _floorVb = _device.CreateBuffer<Vector3>(floorVerts, BindFlags.VertexBuffer);
 
@@ -617,6 +1031,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          CpuAccessFlags.Write));
    }
 
+   /// <summary>
+   /// Rebuilds and uploads dynamic building and optical-link meshes whenever the fleet topology key changes.
+   /// </summary>
    private void EnsureDynamicWorld(IReadOnlyList<MetropolisHeroBinding> bindings)
    {
       string key = MetropolisSceneBuilder.ComputeTopologyKey(bindings);
@@ -656,6 +1073,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _dynamicTopologyKey = key;
    }
 
+   /// <summary>
+   /// Advances packet fleet positions along active routes and uploads the updated instance buffer.
+   /// </summary>
    private void UpdateDynamicPackets(
       IReadOnlyList<MetropolisHeroBinding> heroBindings,
       float elapsedSeconds,
@@ -682,6 +1102,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       UploadDynamicPacketInstances();
    }
 
+   /// <summary>
+   /// Maps the dynamic packet vertex buffer with discard semantics and copies active instance data.
+   /// </summary>
    private void UploadDynamicPacketInstances()
    {
       if(_activePacketCount <= 0)
@@ -704,6 +1127,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Renders sky, buildings, optional wet floor, optical links, packets, and holographic FX into the specified target.
+   /// </summary>
    private void RenderWorldPass(
       RenderTargetBundle target,
       Matrix4x4 vp,
@@ -718,7 +1144,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    {
       _context.OMSetRenderTargets(target.Rtv, target.Dsv);
       _context.RSSetViewport(new Viewport(0f, 0f, target.Width, target.Height, 0f, 1f));
-      _context.ClearRenderTargetView(target.Rtv, new Color4(0f, 0f, 0f, 1f));
+      _context.ClearRenderTargetView(target.Rtv, s_clearBlack);
       if(target.Dsv is not null)
       {
          _context.ClearDepthStencilView(target.Dsv, DepthStencilClearFlags.Depth, 1.0f, 0);
@@ -738,6 +1164,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.OMSetDepthStencilState(_depthReadWrite);
    }
 
+   /// <summary>
+   /// Draws the procedural nocturnal sky dome and overcast horizon glow using a fullscreen triangle.
+   /// </summary>
    private void DrawSkyDomePass(Matrix4x4 invVp, Vector3 camPos, float mirrorY, MetropolisThemeColors theme, float time, float spikeAmp, float nightFactor)
    {
       _context.OMSetDepthStencilState(_depthDisabled);
@@ -761,9 +1190,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       };
       _context.UpdateSubresource(in skyData, _skyCb);
       _context.PSSetConstantBuffer(0, _skyCb);
-      _context.Draw(3, 0);
+      _context.Draw(FullscreenTriangleVertexCount, 0);
    }
 
+   /// <summary>
+   /// Renders all procedural fleet towers, skyline buildings, and suspended optical rail chassis with PBR and interior mapping.
+   /// </summary>
    private void DrawBuildingsAndViaductsPass(
       Matrix4x4 vp,
       Vector3 camPos,
@@ -794,9 +1226,21 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Secondary = new Vector4(theme.Secondary, 1f),
          Amber = new Vector4(theme.Amber, 1f),
          Crimson = new Vector4(theme.Crimson, 1f),
-         HeroLoads0 = new Vector4(GetLoad(heroBindings, 0), GetLoad(heroBindings, 1), GetLoad(heroBindings, 2), GetLoad(heroBindings, 3)),
-         HeroLoads1 = new Vector4(GetLoad(heroBindings, 4), GetSmoothedHot(0), GetSmoothedHot(1), GetSmoothedHot(2)),
-         HeroBottleneckB = new Vector4(GetSmoothedHot(3), GetSmoothedHot(4), 0f, 0f),
+         HeroLoads0 = new Vector4(
+            GetLoad(heroBindings, HeroSlotPrimaryHost),
+            GetLoad(heroBindings, HeroSlotBottleneckPeer),
+            GetLoad(heroBindings, HeroSlotSecondaryPeer),
+            GetLoad(heroBindings, HeroSlotTertiaryPeer)),
+         HeroLoads1 = new Vector4(
+            GetLoad(heroBindings, HeroSlotOfflineLattice),
+            GetSmoothedHot(HeroSlotPrimaryHost),
+            GetSmoothedHot(HeroSlotBottleneckPeer),
+            GetSmoothedHot(HeroSlotSecondaryPeer)),
+         HeroBottleneckB = new Vector4(
+            GetSmoothedHot(HeroSlotTertiaryPeer),
+            GetSmoothedHot(HeroSlotOfflineLattice),
+            0f,
+            0f),
       };
       _context.UpdateSubresource(in bldData, _buildingCb);
       _context.VSSetConstantBuffer(0, _buildingCb);
@@ -805,12 +1249,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       uint stride = (uint)Marshal.SizeOf<MetropolisVertex>();
       if(_heroTowersVb is not null && _heroTowersIb is not null && _heroTowersIndexCount > 0)
       {
-         _context.IASetVertexBuffer(0, _heroTowersVb, stride);
+         _context.IASetVertexBuffer(VertexBufferSlot, _heroTowersVb, stride);
          _context.IASetIndexBuffer(_heroTowersIb, Format.R32_UInt, 0);
          _context.DrawIndexed((uint)_heroTowersIndexCount, 0, 0);
       }
    }
 
+   /// <summary>
+   /// Draws the rain-slicked obsidian ground plane sampling the planar reflection buffer and procedural PCB traces.
+   /// </summary>
    private void DrawWetPcbFloorPass(Matrix4x4 vp, Vector3 camPos, MetropolisThemeColors theme, float time, float spikeAmp, float nightFactor)
    {
       if(_reflTarget is null)
@@ -842,11 +1289,14 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetConstantBuffer(0, _floorCb);
       _context.PSSetShaderResource(0, _reflTarget.Srv);
       _context.PSSetSampler(0, _linearClampSampler);
-      _context.IASetVertexBuffer(0, _floorVb, (uint)Marshal.SizeOf<Vector3>());
-      _context.Draw(6, 0);
+      _context.IASetVertexBuffer(VertexBufferSlot, _floorVb, (uint)Marshal.SizeOf<Vector3>());
+      _context.Draw(QuadVertexCount, 0);
       _context.PSSetShaderResource(0, null!);
    }
 
+   /// <summary>
+   /// Renders translucent optical data ribbons and instanced drifting data-packet motes with additive blending.
+   /// </summary>
    private void DrawHighwaysAndPacketsPass(
       Matrix4x4 vp,
       Vector3 camPos,
@@ -864,7 +1314,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.VSSetShader(_highwayVs);
       _context.PSSetShader(_highwayPs);
 
-      float bottleneckBoost = (GetHot(heroBindings, 1) > 0.5f || spikeAmp > 0.2f) ? 1.0f : 0.25f;
+      float bottleneckBoost = (GetHot(heroBindings, HeroSlotBottleneckPeer) > BottleneckHotThreshold || spikeAmp > SpikeBoostThreshold)
+         ? BottleneckActiveBoost
+         : BottleneckIdleBoost;
       var hwyData = new HighwayConstants
       {
          VP = vp,
@@ -882,7 +1334,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetConstantBuffer(0, _highwayCb);
       if(_ribbonVb is not null && _ribbonIb is not null && _ribbonIndexCount > 0)
       {
-         _context.IASetVertexBuffer(0, _ribbonVb, (uint)Marshal.SizeOf<HighwayRibbonVertex>());
+         _context.IASetVertexBuffer(VertexBufferSlot, _ribbonVb, (uint)Marshal.SizeOf<HighwayRibbonVertex>());
          _context.IASetIndexBuffer(_ribbonIb, Format.R32_UInt, 0);
          _context.DrawIndexed((uint)_ribbonIndexCount, 0, 0);
       }
@@ -895,12 +1347,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          var pktData = new PacketConstants { VP = vp, CamPosMirror = new Vector4(camPos, mirrorY) };
          _context.UpdateSubresource(in pktData, _packetCb);
          _context.VSSetConstantBuffer(0, _packetCb);
-         _context.IASetVertexBuffer(0, _packetQuadVb, (uint)Marshal.SizeOf<Vector2>());
-         _context.IASetVertexBuffer(1, _packetInstanceVb, (uint)Marshal.SizeOf<PacketInstanceData>());
-         _context.DrawInstanced(6, (uint)_activePacketCount, 0, 0);
+         _context.IASetVertexBuffer(VertexBufferSlot, _packetQuadVb, (uint)Marshal.SizeOf<Vector2>());
+         _context.IASetVertexBuffer(InstanceBufferSlot, _packetInstanceVb, (uint)Marshal.SizeOf<PacketInstanceData>());
+         _context.DrawInstanced(QuadVertexCount, (uint)_activePacketCount, 0, 0);
       }
    }
 
+   /// <summary>
+   /// Renders holographic shockwaves, primary-host orbital rings, volumetric god-rays, mist plumes, and offline beacons.
+   /// </summary>
    private void RenderHolographicFx(
       Matrix4x4 vp,
       Vector3 camPos,
@@ -914,9 +1369,10 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.IASetInputLayout(_fxLayout);
       _context.VSSetShader(_fxVs);
       _context.PSSetShader(_fxPs);
-      _context.IASetVertexBuffer(0, _fxQuadVb, (uint)Marshal.SizeOf<FxQuadVertex>());
+      _context.IASetVertexBuffer(VertexBufferSlot, _fxQuadVb, (uint)Marshal.SizeOf<FxQuadVertex>());
 
-      DrawShockwaveAndOrbitalRings(vp, camPos, mirrorY, theme, heroBindings, time, spikeAmp);
+      DrawBottleneckShockwaveRings(vp, camPos, mirrorY, theme, heroBindings, time, spikeAmp);
+      DrawPrimaryOrbitalRings(vp, camPos, mirrorY, theme, heroBindings, time, spikeAmp);
       if(mirrorY > 0f)
       {
          DrawGodRaysAndMistPlumes(vp, camPos, mirrorY, theme, time, spikeAmp, nightFactor);
@@ -929,13 +1385,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             continue;
          }
 
-         var beaconPos = new Vector3(binding.Slot.Position.X, binding.Slot.Height + 3.4f, binding.Slot.Position.Z);
-         Matrix4x4 model = MetropolisSceneBuilder.CreateBillboardMatrix(beaconPos, camPos, 13.5f, 13.5f);
-         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, 1.0f, new Vector3(1.0f, 0.12f, 0.05f), new Vector3(1.0f, 0.85f, 0.80f), fxType: 4);
+         var beaconPos = new Vector3(binding.Slot.Position.X, binding.Slot.Height + OfflineBeaconHeightOffset, binding.Slot.Position.Z);
+         Matrix4x4 model = MetropolisSceneBuilder.CreateBillboardMatrix(beaconPos, camPos, OfflineBeaconSize, OfflineBeaconSize);
+         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, 1.0f, s_offlineBeaconColorA, s_offlineBeaconColorB, fxType: FxTypeOfflineBeacon);
       }
    }
 
-   private void DrawShockwaveAndOrbitalRings(
+   /// <summary>
+   /// Draws animated thermal shockwave rings around bottlenecked or heavily loaded hero towers.
+   /// </summary>
+   private void DrawBottleneckShockwaveRings(
       Matrix4x4 vp,
       Vector3 camPos,
       float mirrorY,
@@ -952,50 +1411,68 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          }
 
          float hotFade = GetSmoothedHot(binding.Slot.SlotIndex);
-         if(hotFade <= 0.004f)
+         if(hotFade <= ShockwaveMinHotFade)
          {
             continue;
          }
 
-         float radiusScale = 0.78f + (0.22f * hotFade);
-         float towerScale = Math.Clamp(binding.Slot.Radius / 10.0f, 0.72f, 1.38f);
+         float radiusScale = ShockwaveRadiusScaleBase + (ShockwaveRadiusScaleRange * hotFade);
+         float towerScale = Math.Clamp(binding.Slot.Radius / ShockwaveTowerRadiusNorm, ShockwaveTowerScaleMin, ShockwaveTowerScaleMax);
          float h = binding.Slot.Height;
          Vector3 pos = binding.Slot.Position;
          (float Y, float Radius, float Tx, float Tz, float Phase)[] rings =
          [
-            (h * 0.36f, (30.0f + (spikeAmp * 6.0f)) * radiusScale * towerScale, 0.04f, -0.05f, 0.0f),
-            (h * 0.43f, (39.0f + (spikeAmp * 8.0f)) * radiusScale * towerScale, -0.05f, 0.04f, 1.0f),
-            (h * 0.50f, (24.0f + (spikeAmp * 5.0f)) * radiusScale * towerScale, 0.03f, 0.03f, 2.0f),
+            (h * ShockwaveRing0HeightRatio, (ShockwaveRing0BaseRadius + (spikeAmp * ShockwaveRing0SpikeRadius)) * radiusScale * towerScale, ShockwaveRing0TiltX, ShockwaveRing0TiltZ, ShockwaveRing0Phase),
+            (h * ShockwaveRing1HeightRatio, (ShockwaveRing1BaseRadius + (spikeAmp * ShockwaveRing1SpikeRadius)) * radiusScale * towerScale, ShockwaveRing1TiltX, ShockwaveRing1TiltZ, ShockwaveRing1Phase),
+            (h * ShockwaveRing2HeightRatio, (ShockwaveRing2BaseRadius + (spikeAmp * ShockwaveRing2SpikeRadius)) * radiusScale * towerScale, ShockwaveRing2TiltX, ShockwaveRing2TiltZ, ShockwaveRing2Phase),
          ];
 
          foreach((float y, float radius, float tx, float tz, float phase) in rings)
          {
             Matrix4x4 model = MetropolisSceneBuilder.CreateHorizontalRingMatrix(pos.X, y, pos.Z, radius, tx, tz);
-            DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, phase, theme.Crimson, new Vector3(1.0f, 0.24f, 0.03f), fxType: 0, fadeScale: hotFade);
-         }
-      }
-
-      if(heroBindings.Count > 0 && !heroBindings[0].IsOffline)
-      {
-         MetropolisHeroSlot wsSlot = heroBindings[0].Slot;
-         Vector3 wsPos = wsSlot.Position;
-         float h = wsSlot.Height;
-         float rScale = Math.Clamp(wsSlot.Radius / 10.5f, 0.75f, 1.35f);
-         (float Y, float Radius, float Tx, float Tz, float Phase)[] wsRings =
-         [
-            (h * 0.90f, 14.5f * rScale, 0.18f, -0.14f, 0.0f),
-            (h * 0.95f, 11.8f * rScale, -0.22f, 0.16f, 1.4f),
-            (h * 0.85f, 16.5f * rScale, 0.08f, 0.10f, 2.8f),
-         ];
-
-         foreach((float y, float radius, float tx, float tz, float phase) in wsRings)
-         {
-            Matrix4x4 model = MetropolisSceneBuilder.CreateHorizontalRingMatrix(wsPos.X, y, wsPos.Z, radius, tx, tz);
-            DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, phase, theme.Primary, theme.Bright, fxType: 1);
+            DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, phase, theme.Crimson, s_shockwaveHotColorB, fxType: FxTypeShockwave, fadeScale: hotFade);
          }
       }
    }
 
+   /// <summary>
+   /// Draws the three counter-rotating holographic orbital telemetry rings crowning the online primary host tower.
+   /// </summary>
+   private void DrawPrimaryOrbitalRings(
+      Matrix4x4 vp,
+      Vector3 camPos,
+      float mirrorY,
+      MetropolisThemeColors theme,
+      IReadOnlyList<MetropolisHeroBinding> heroBindings,
+      float time,
+      float spikeAmp)
+   {
+      if(heroBindings.Count == 0 || heroBindings[HeroSlotPrimaryHost].IsOffline)
+      {
+         return;
+      }
+
+      MetropolisHeroSlot wsSlot = heroBindings[HeroSlotPrimaryHost].Slot;
+      Vector3 wsPos = wsSlot.Position;
+      float h = wsSlot.Height;
+      float rScale = Math.Clamp(wsSlot.Radius / OrbitalTowerRadiusNorm, OrbitalTowerScaleMin, OrbitalTowerScaleMax);
+      (float Y, float Radius, float Tx, float Tz, float Phase)[] wsRings =
+      [
+         (h * OrbitalRing0HeightRatio, OrbitalRing0BaseRadius * rScale, OrbitalRing0TiltX, OrbitalRing0TiltZ, OrbitalRing0Phase),
+         (h * OrbitalRing1HeightRatio, OrbitalRing1BaseRadius * rScale, OrbitalRing1TiltX, OrbitalRing1TiltZ, OrbitalRing1Phase),
+         (h * OrbitalRing2HeightRatio, OrbitalRing2BaseRadius * rScale, OrbitalRing2TiltX, OrbitalRing2TiltZ, OrbitalRing2Phase),
+      ];
+
+      foreach((float y, float radius, float tx, float tz, float phase) in wsRings)
+      {
+         Matrix4x4 model = MetropolisSceneBuilder.CreateHorizontalRingMatrix(wsPos.X, y, wsPos.Z, radius, tx, tz);
+         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, phase, theme.Primary, theme.Bright, fxType: FxTypeOrbitalRing);
+      }
+   }
+
+   /// <summary>
+   /// Draws additive volumetric searchlight shafts and low-altitude urban mist plumes.
+   /// </summary>
    private void DrawGodRaysAndMistPlumes(
       Matrix4x4 vp,
       Vector3 camPos,
@@ -1008,17 +1485,20 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       foreach(GodRaySpec ray in _scene.GodRays)
       {
          Matrix4x4 model = MetropolisSceneBuilder.CreateGodRayMatrix(ray, camPos);
-         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, ray.Intensity * (1.0f - (nightFactor * 0.3f)), theme.GodRayColor, theme.Bright, fxType: 2);
+         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, ray.Intensity * (1.0f - (nightFactor * GodRayNightAttenuation)), theme.GodRayColor, theme.Bright, fxType: FxTypeGodRay);
       }
 
       foreach(MistPlumeSpec mp in _scene.MistPlumes)
       {
          Vector3 tint = ResolveMistTint(mp.Tint, theme);
-         Matrix4x4 model = MetropolisSceneBuilder.CreateBillboardMatrix(mp.Position, camPos, mp.Scale, mp.Scale * 0.52f);
-         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, mp.Seed, tint, theme.SkyHorizon, fxType: 3);
+         Matrix4x4 model = MetropolisSceneBuilder.CreateBillboardMatrix(mp.Position, camPos, mp.Scale, mp.Scale * MistPlumeAspectRatio);
+         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, mp.Seed, tint, theme.SkyHorizon, fxType: FxTypeMistPlume);
       }
    }
 
+   /// <summary>
+   /// Updates the FX constant buffer and draws a single unit quad with the specified effect parameters.
+   /// </summary>
    private void DrawFxQuad(
       Matrix4x4 vp,
       Matrix4x4 model,
@@ -1044,16 +1524,19 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.UpdateSubresource(in fxData, _fxCb);
       _context.VSSetConstantBuffer(0, _fxCb);
       _context.PSSetConstantBuffer(0, _fxCb);
-      _context.Draw(6, 0);
+      _context.Draw(QuadVertexCount, 0);
    }
 
+   /// <summary>
+   /// Smoothly integrates per-slot thermal envelopes with asymmetric warmup and cooldown time constants.
+   /// </summary>
    private void UpdateSmoothedThermalEnvelopes(IReadOnlyList<MetropolisHeroBinding> bindings, float elapsedSeconds)
    {
       bool isFirstFrame = _lastElapsedSeconds < 0f;
-      float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, 0.25f);
+      float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, ThermalMaxDeltaSeconds);
       _lastElapsedSeconds = elapsedSeconds;
 
-      Span<float> targets = stackalloc float[16];
+      Span<float> targets = stackalloc float[MaxTrackedHeroSlots];
       for(int i = 0; i < bindings.Count; i++)
       {
          MetropolisHeroBinding b = bindings[i];
@@ -1063,9 +1546,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             continue;
          }
 
-         float loadRamp = Math.Clamp((b.LoadFactor - 0.78f) / 0.12f, 0f, 1f);
-         float smoothRamp = loadRamp * loadRamp * (3f - (2f * loadRamp));
-         targets[slotIdx] = b.IsBottlenecked ? 1.0f : (smoothRamp * 0.55f);
+         float loadRamp = Math.Clamp((b.LoadFactor - ThermalRampStartLoad) / ThermalRampLoadSpan, 0f, 1f);
+         float smoothRamp = loadRamp * loadRamp * (SmoothstepCubicA - (SmoothstepCubicB * loadRamp));
+         targets[slotIdx] = b.IsBottlenecked ? 1.0f : (smoothRamp * ThermalNonBottleneckScale);
       }
 
       for(int s = 0; s < _smoothedHot.Length; s++)
@@ -1077,19 +1560,25 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             continue;
          }
 
-         float rate = target > _smoothedHot[s] ? 0.85f : 0.42f;
+         float rate = target > _smoothedHot[s] ? ThermalWarmupRate : ThermalCooldownRate;
          float step = 1.0f - MathF.Exp(-dt * rate);
          _smoothedHot[s] += (target - _smoothedHot[s]) * step;
-         if(_smoothedHot[s] < 0.002f && target <= 0f)
+         if(_smoothedHot[s] < ThermalZeroSnapEpsilon && target <= 0f)
          {
             _smoothedHot[s] = 0f;
          }
       }
    }
 
+   /// <summary>
+   /// Returns the temporally smoothed thermal intensity for the specified hero slot index.
+   /// </summary>
    private float GetSmoothedHot(int slotIndex) =>
       slotIndex >= 0 && slotIndex < _smoothedHot.Length ? _smoothedHot[slotIndex] : 0f;
 
+   /// <summary>
+   /// Executes the bright-pass extraction, multi-scale separable Gaussian bloom, and final ACES/HDR composite pass.
+   /// </summary>
    private void RunPostProcess(float time, float nightFactor, float luminanceScale, Vector4 virtualUvRect)
    {
       if(_hdrTarget is null || _bloomTightA is null || _bloomTightB is null || _bloomWideA is null || _bloomWideB is null || _backBufferRtv is null)
@@ -1109,16 +1598,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.RSSetViewport(new Viewport(0f, 0f, _bloomTightA.Width, _bloomTightA.Height, 0f, 1f));
       _context.PSSetShader(_brightPassPs);
       _context.PSSetShaderResource(0, _hdrTarget.Srv);
-      _context.Draw(3, 0);
+      _context.Draw(FullscreenTriangleVertexCount, 0);
       _context.PSSetShaderResource(0, null!);
 
       _context.PSSetShader(_blurPs);
-      RunBlurPass(_bloomTightA, _bloomTightB, 1.35f / _bloomTightA.Width, 0f);
-      RunBlurPass(_bloomTightB, _bloomTightA, 0f, 1.35f / _bloomTightA.Height);
-      RunBlurPass(_bloomTightA, _bloomWideA, 1.6f / _bloomWideA.Width, 0f);
-      RunBlurPass(_bloomWideA, _bloomWideB, 0f, 1.6f / _bloomWideA.Height);
-      RunBlurPass(_bloomWideB, _bloomWideA, 2.2f / _bloomWideA.Width, 0f);
-      RunBlurPass(_bloomWideA, _bloomWideB, 0f, 2.2f / _bloomWideA.Height);
+      RunBlurPass(_bloomTightA, _bloomTightB, BloomTightOffsetPx / _bloomTightA.Width, 0f);
+      RunBlurPass(_bloomTightB, _bloomTightA, 0f, BloomTightOffsetPx / _bloomTightA.Height);
+      RunBlurPass(_bloomTightA, _bloomWideA, BloomWidePass1OffsetPx / _bloomWideA.Width, 0f);
+      RunBlurPass(_bloomWideA, _bloomWideB, 0f, BloomWidePass1OffsetPx / _bloomWideA.Height);
+      RunBlurPass(_bloomWideB, _bloomWideA, BloomWidePass2OffsetPx / _bloomWideA.Width, 0f);
+      RunBlurPass(_bloomWideA, _bloomWideB, 0f, BloomWidePass2OffsetPx / _bloomWideA.Height);
 
       _context.OMSetRenderTargets(_backBufferRtv);
       _context.RSSetViewport(new Viewport(0f, 0f, _width, _height, 0f, 1f));
@@ -1126,7 +1615,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
 
       var compData = new CompositeConstants
       {
-         Params = new Vector4(time, nightFactor, luminanceScale, _isHdrActive ? _hdrPeakScale : 0f),
+         Params = new Vector4(time, nightFactor, luminanceScale, _isHdrActive ? _hdrPeakScale : SdrPeakScale),
          Resolution = new Vector4(_width, _height, _hdrPaperWhiteScale, 0f),
          VirtualUvRect = virtualUvRect,
       };
@@ -1135,13 +1624,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetShaderResource(0, _hdrTarget.Srv);
       _context.PSSetShaderResource(1, _bloomTightA.Srv);
       _context.PSSetShaderResource(2, _bloomWideB.Srv);
-      _context.Draw(3, 0);
+      _context.Draw(FullscreenTriangleVertexCount, 0);
 
       _context.PSSetShaderResource(0, null!);
       _context.PSSetShaderResource(1, null!);
       _context.PSSetShaderResource(2, null!);
    }
 
+   /// <summary>
+   /// Executes a single directional separable Gaussian blur pass from <paramref name="source"/> into <paramref name="dest"/>.
+   /// </summary>
    private void RunBlurPass(RenderTargetBundle source, RenderTargetBundle dest, float dirX, float dirY)
    {
       _context.OMSetRenderTargets(dest.Rtv);
@@ -1150,10 +1642,13 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.UpdateSubresource(in blurData, _blurCb);
       _context.PSSetConstantBuffer(0, _blurCb);
       _context.PSSetShaderResource(0, source.Srv);
-      _context.Draw(3, 0);
+      _context.Draw(FullscreenTriangleVertexCount, 0);
       _context.PSSetShaderResource(0, null!);
    }
 
+   /// <summary>
+   /// Composites the Direct2D/DirectWrite hero spire callouts, roaming telemetry HUD, status banners, and hotkey hints.
+   /// </summary>
    private void RenderDirect2DOverlay(
       Matrix4x4 vp,
       DisplaySpanViewport span,
@@ -1185,7 +1680,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       {
          _d2dContext.Transform = Matrix3x2.Identity;
          DrawHeroSpireCallouts(vp, theme, heroBindings, exclusionZone, uiScale, driftX, driftY, dim);
-         if(overlayVisible && _width >= 640 && _height >= 360)
+         if(overlayVisible && _width >= OverlayMinViewportWidth && _height >= OverlayMinViewportHeight)
          {
             DrawSixtyPercentOverlay(theme, heroBindings, snapshot, overlayLeft, overlayTop, overlayW, overlayH, uiScale, elapsedSeconds, isNightWatch, redacted, dim);
          }
@@ -1206,39 +1701,45 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Computes local viewport bounds, visibility, and spire-callout exclusion rectangle for the OLED-roaming telemetry overlay.
+   /// </summary>
    private (float Left, float Top, float Width, float Height, bool IsVisible, RawRectF ExclusionZone) ComputeRoamingOverlayBounds(
       DisplaySpanViewport span,
       float uiScale,
       float elapsedSeconds)
    {
-      float margin = 28f * uiScale;
-      float maxOverlayW = MathF.Max(320f, span.RoamWidth - (margin * 2f));
-      float maxOverlayH = MathF.Max(220f, span.RoamHeight - (margin * 2f));
-      float overlayW = MathF.Min(span.ReferenceWidth * 0.56f, maxOverlayW);
-      float overlayH = MathF.Min(span.ReferenceHeight * 0.60f, maxOverlayH);
+      float margin = OverlayMarginBase * uiScale;
+      float maxOverlayW = MathF.Max(OverlayMinWidth, span.RoamWidth - (margin * SmoothstepCubicB));
+      float maxOverlayH = MathF.Max(OverlayMinHeight, span.RoamHeight - (margin * SmoothstepCubicB));
+      float overlayW = MathF.Min(span.ReferenceWidth * OverlayWidthRatio, maxOverlayW);
+      float overlayH = MathF.Min(span.ReferenceHeight * OverlayHeightRatio, maxOverlayH);
 
       (float virtualLeft, float virtualTop) = HudLayoutEngine.ComputeRoamingOverlayOrigin(span, overlayW, overlayH, margin, elapsedSeconds);
       float localLeft = virtualLeft - span.ScreenX;
       float localTop = virtualTop - span.ScreenY;
 
-      float padX = 88f * uiScale;
-      float padY = 56f * uiScale;
+      float padX = OverlayVisibilityPadX * uiScale;
+      float padY = OverlayVisibilityPadY * uiScale;
       bool isVisible = (localLeft + overlayW + padX > 0f)
          && (localLeft - padX < _width)
          && (localTop + overlayH + padY > 0f)
          && (localTop - padY < _height);
 
-      float exPad = 32f * uiScale;
+      float exPad = OverlayExclusionPad * uiScale;
       RawRectF exclusionZone = isVisible
          ? new RawRectF(
             MathF.Max(0f, localLeft - exPad),
             MathF.Max(0f, localTop - exPad),
             MathF.Min(_width, localLeft + overlayW + exPad),
             MathF.Min(_height, localTop + overlayH + exPad))
-         : new RawRectF(-100f, -100f, -99f, -99f);
+         : new RawRectF(OffscreenExclusionMin, OffscreenExclusionMin, OffscreenExclusionMax, OffscreenExclusionMax);
       return (localLeft, localTop, overlayW, overlayH, isVisible, exclusionZone);
    }
 
+   /// <summary>
+   /// Draws the three-band telemetry overlay (fleet row, mission/agents, and live ops stream) over a feathered dark veil.
+   /// </summary>
    private void DrawSixtyPercentOverlay(
       MetropolisThemeColors theme,
       IReadOnlyList<MetropolisHeroBinding> heroBindings,
@@ -1253,27 +1754,24 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       bool redacted,
       float dim)
    {
-      // Sleek 4-sided feathered dark translucent veil floating behind the roaming overlay — ZERO chunky card borders!
       DrawFeatheredOverlayScrim(leftX, topY, overlayW, overlayH, uiScale, dim);
 
       float cursorY = topY;
-
-      // BAND 1 (~15%): LIVE FLEET TELEMETRY ROW (all 5 fleet nodes + micro progress bars)
       cursorY = DrawFleetTelemetryBand(theme, heroBindings, snapshot, leftX, cursorY, overlayW, uiScale, elapsedSeconds, dim);
+      cursorY = DrawMissionAndAgentsBand(theme, snapshot, leftX, cursorY + (OverlayBand2Gap * uiScale), overlayW, uiScale, elapsedSeconds, isNightWatch, redacted, dim);
 
-      // BAND 2 (~24%): MISSION DIGEST HEADLINE + UP TO 4 ACTIVE T3 THREADS / AGENTS
-      cursorY = DrawMissionAndAgentsBand(theme, snapshot, leftX, cursorY + (14f * uiScale), overlayW, uiScale, elapsedSeconds, isNightWatch, redacted, dim);
-
-      // BAND 3 (~61%): LIVE CODE, LOG & OPS STREAM (16-20 crisp resolution-scaled lines)
-      float remainingH = MathF.Max(80f * uiScale, (topY + overlayH) - (cursorY + (12f * uiScale)));
-      DrawLiveOpsStreamBand(theme, snapshot?.OpsStream ?? [], leftX, cursorY + (12f * uiScale), overlayW, remainingH, uiScale, elapsedSeconds, redacted, dim);
+      float band3Top = cursorY + (OverlayBand3Gap * uiScale);
+      float remainingH = MathF.Max(OverlayMinStreamHeight * uiScale, (topY + overlayH) - band3Top);
+      DrawLiveOpsStreamBand(theme, snapshot?.OpsStream ?? [], leftX, band3Top, overlayW, remainingH, uiScale, elapsedSeconds, redacted, dim);
    }
 
+   /// <summary>
+   /// Paints a four-sided feathered dark translucent backdrop behind the roaming telemetry overlay.
+   /// </summary>
    private void DrawFeatheredOverlayScrim(float leftX, float topY, float overlayW, float overlayH, float uiScale, float dim)
    {
-      float padX = 56f * uiScale;
-      float rawLeft = leftX - padX;
-      float rawRight = leftX + overlayW + (84f * uiScale);
+      float rawLeft = leftX - (ScrimLeftPad * uiScale);
+      float rawRight = leftX + overlayW + (ScrimRightPad * uiScale);
       float scrimLeft = MathF.Max(0f, rawLeft);
       float scrimRight = MathF.Min(_width, rawRight);
       if(scrimRight <= scrimLeft)
@@ -1281,29 +1779,30 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          return;
       }
 
-      float mainTop = MathF.Max(0f, topY - (12f * uiScale));
-      float mainBottom = MathF.Min(_height, topY + overlayH + (14f * uiScale));
+      float mainTop = MathF.Max(0f, topY - (ScrimTopPad * uiScale));
+      float mainBottom = MathF.Min(_height, topY + overlayH + (ScrimBottomPad * uiScale));
 
-      // Seamless multi-band feathered top & bottom transitions so the floating veil glides cleanly anywhere across monitors
-      const int FeatherBands = 6;
-      float featherSpan = 40f * uiScale;
-      float bandH = featherSpan / FeatherBands;
-      for(int i = 0; i < FeatherBands; i++)
+      float featherSpan = ScrimFeatherSpan * uiScale;
+      float bandH = featherSpan / ScrimFeatherBands;
+      for(int i = 0; i < ScrimFeatherBands; i++)
       {
-         float t = (float)(i + 1) / (FeatherBands + 1);
+         float t = (float)(i + 1) / (ScrimFeatherBands + 1);
          float alphaScale = t * t;
          float ty0 = MathF.Max(0f, mainTop - featherSpan + (i * bandH));
          float ty1 = MathF.Max(0f, mainTop - featherSpan + ((i + 1) * bandH));
          FillHorizontalFeatheredRect(rawLeft, rawRight, scrimLeft, scrimRight, ty0, ty1, dim * alphaScale);
 
-         float by0 = MathF.Min(_height, mainBottom + ((FeatherBands - 1 - i) * bandH));
-         float by1 = MathF.Min(_height, mainBottom + ((FeatherBands - i) * bandH));
+         float by0 = MathF.Min(_height, mainBottom + ((ScrimFeatherBands - 1 - i) * bandH));
+         float by1 = MathF.Min(_height, mainBottom + ((ScrimFeatherBands - i) * bandH));
          FillHorizontalFeatheredRect(rawLeft, rawRight, scrimLeft, scrimRight, by0, by1, dim * alphaScale);
       }
 
       FillHorizontalFeatheredRect(rawLeft, rawRight, scrimLeft, scrimRight, mainTop, mainBottom, dim);
    }
 
+   /// <summary>
+   /// Fills a horizontal scrim slice using a five-stop horizontal alpha gradient calibrated for HDR or SDR output.
+   /// </summary>
    private void FillHorizontalFeatheredRect(
       float gradLeft,
       float gradRight,
@@ -1313,20 +1812,20 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float y1,
       float alphaScale)
    {
-      if(y1 <= y0 || clipRight <= clipLeft || gradRight <= gradLeft || alphaScale <= 0.005f)
+      if(y1 <= y0 || clipRight <= clipLeft || gradRight <= gradLeft || alphaScale <= ScrimMinAlphaScale)
       {
          return;
       }
 
-      float baseR = _isHdrActive ? 0.0008f : 0.005f;
-      float baseG = _isHdrActive ? 0.0016f : 0.010f;
-      float baseB = _isHdrActive ? 0.0036f : 0.020f;
+      float baseR = _isHdrActive ? ScrimHdrBaseR : ScrimSdrBaseR;
+      float baseG = _isHdrActive ? ScrimHdrBaseG : ScrimSdrBaseG;
+      float baseB = _isHdrActive ? ScrimHdrBaseB : ScrimSdrBaseB;
       GradientStop[] stops =
       [
          new(0.0f, new Color4(baseR, baseG, baseB, 0.0f)),
-         new(0.09f, new Color4(baseR, baseG, baseB, 0.72f * alphaScale)),
-         new(0.80f, new Color4(baseR, baseG, baseB, 0.56f * alphaScale)),
-         new(0.93f, new Color4(baseR, baseG, baseB, 0.18f * alphaScale)),
+         new(ScrimStop1Position, new Color4(baseR, baseG, baseB, ScrimStop1Alpha * alphaScale)),
+         new(ScrimStop2Position, new Color4(baseR, baseG, baseB, ScrimStop2Alpha * alphaScale)),
+         new(ScrimStop3Position, new Color4(baseR, baseG, baseB, ScrimStop3Alpha * alphaScale)),
          new(1.0f, new Color4(baseR, baseG, baseB, 0.0f)),
       ];
       using ID2D1GradientStopCollection stopCollection = _d2dContext.CreateGradientStopCollection(stops);
@@ -1335,6 +1834,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _d2dContext.FillRectangle(new RawRectF(clipLeft, y0, clipRight, y1), scrimBrush);
    }
 
+   /// <summary>
+   /// Draws Band 1 of the overlay showing up to five fleet nodes with live utilization metrics and micro progress bars.
+   /// </summary>
    private float DrawFleetTelemetryBand(
       MetropolisThemeColors theme,
       IReadOnlyList<MetropolisHeroBinding> heroBindings,
@@ -1346,12 +1848,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float elapsedSeconds,
       float dim)
    {
-      float headerH = 18f * uiScale;
-      DrawShadowedText("FLEET TELEMETRY · TAILSCALE MESH", _sectionHeaderFont, leftX, startY, overlayW, headerH, ToColor4(theme.HudAccent, 0.90f * dim));
-      _brush.Color = ToColor4(theme.HudAccent, 0.30f * dim);
-      _d2dContext.DrawLine(new Vector2(leftX, startY + headerH), new Vector2(leftX + (overlayW * 0.96f), startY + headerH), _brush, 1.0f * uiScale);
+      float headerH = SectionHeaderHeight * uiScale;
+      DrawShadowedText("FLEET TELEMETRY · TAILSCALE MESH", _sectionHeaderFont, leftX, startY, overlayW, headerH, ToColor4(theme.HudAccent, FleetHeaderAlpha * dim));
+      _brush.Color = ToColor4(theme.HudAccent, FleetDividerAlpha * dim);
+      _d2dContext.DrawLine(new Vector2(leftX, startY + headerH), new Vector2(leftX + (overlayW * FleetDividerWidthRatio), startY + headerH), _brush, SectionDividerStrokeWidth * uiScale);
 
-      float rowY = startY + headerH + (7f * uiScale);
+      float rowY = startY + headerH + (FleetRowTopGap * uiScale);
       var fleetNodes = new List<MetropolisHeroBinding>(heroBindings.Count);
       for(int i = 0; i < heroBindings.Count; i++)
       {
@@ -1361,10 +1863,10 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          }
       }
 
-      int nodeCount = Math.Max(1, Math.Min(5, fleetNodes.Count));
-      float colGap = 12f * uiScale;
+      int nodeCount = Math.Max(1, Math.Min(MaxFleetColumns, fleetNodes.Count));
+      float colGap = FleetColumnGap * uiScale;
       float colW = (overlayW - (colGap * (nodeCount - 1))) / nodeCount;
-      float pulse = 0.60f + (0.40f * MathF.Sin(elapsedSeconds * 4.5f));
+      float pulse = FleetPulseBase + (FleetPulseAmp * MathF.Sin(elapsedSeconds * FleetPulseSpeed));
 
       for(int i = 0; i < nodeCount && i < fleetNodes.Count; i++)
       {
@@ -1374,9 +1876,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          DrawFleetNodeColumn(theme, binding, rawNode, colX, rowY, colW, uiScale, pulse, dim);
       }
 
-      return rowY + (56f * uiScale);
+      return rowY + (FleetBandRowHeight * uiScale);
    }
 
+   /// <summary>
+   /// Draws a single fleet node column header, status indicator, bottleneck badge, and metric block.
+   /// </summary>
    private void DrawFleetNodeColumn(
       MetropolisThemeColors theme,
       MetropolisHeroBinding binding,
@@ -1389,79 +1894,107 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float dim)
    {
       RgbaColor toneCol = ResolveToneColor(binding.Tone, theme);
-      float dotR = 3.6f * uiScale;
-      float dotAlpha = binding.IsBottlenecked ? (0.65f + (0.35f * pulse)) : (binding.IsOffline ? 0.45f : 0.95f);
+      float dotR = FleetDotRadius * uiScale;
+      float dotAlpha = binding.IsBottlenecked
+         ? (FleetDotBottleneckBaseAlpha + (FleetDotBottleneckPulseAlpha * pulse))
+         : (binding.IsOffline ? FleetDotOfflineAlpha : FleetDotOnlineAlpha);
       _brush.Color = ToColor4(toneCol, dotAlpha * dim);
-      _d2dContext.FillEllipse(new Ellipse(new Vector2(x + dotR, y + (8.5f * uiScale)), dotR, dotR), _brush);
+      _d2dContext.FillEllipse(new Ellipse(new Vector2(x + dotR, y + (FleetDotCenterY * uiScale)), dotR, dotR), _brush);
 
-      float textX = x + (12f * uiScale);
-      float textW = MathF.Max(40f, colW - (12f * uiScale));
-      string nodeName = Truncate(binding.DisplayName, 12);
-      DrawShadowedText(nodeName, _fleetNodeFont, textX, y, textW, 18f * uiScale, ToColor4(theme.HudPrimary, 0.96f * dim));
+      float textX = x + (FleetNameOffsetX * uiScale);
+      float textW = MathF.Max(FleetMinNameWidth, colW - (FleetNameOffsetX * uiScale));
+      string nodeName = Truncate(binding.DisplayName, FleetMaxNameLength);
+      DrawShadowedText(nodeName, _fleetNodeFont, textX, y, textW, FleetNameHeight * uiScale, ToColor4(theme.HudPrimary, FleetNameAlpha * dim));
 
       if(binding.IsBottlenecked)
       {
          float nameW = MeasureTextWidth(nodeName, _fleetNodeFont);
-         float badgeX = textX + MathF.Min(nameW + (6f * uiScale), textW * 0.56f);
-         if(badgeX + (44f * uiScale) <= x + colW + (8f * uiScale))
+         float badgeX = textX + MathF.Min(nameW + (FleetBadgeGap * uiScale), textW * FleetBadgeMaxOffsetRatio);
+         if(badgeX + (FleetBadgeMinFitWidth * uiScale) <= x + colW + (FleetBadgeOverflowPad * uiScale))
          {
-            DrawShadowedText("BOTTLENECK", _sectionHeaderFont, badgeX, y + (1f * uiScale), MathF.Max(40f, (x + colW) - badgeX + (6f * uiScale)), 16f * uiScale, ToColor4(theme.HudCrimson, (0.78f + (0.22f * pulse)) * dim));
+            float badgeW = MathF.Max(FleetBadgeMinWidth, (x + colW) - badgeX + (FleetBadgeExtraWidth * uiScale));
+            float badgeAlpha = (FleetBadgeBaseAlpha + (FleetBadgePulseAlpha * pulse)) * dim;
+            DrawShadowedText("BOTTLENECK", _sectionHeaderFont, badgeX, y + (FleetBadgeOffsetY * uiScale), badgeW, FleetBadgeHeight * uiScale, ToColor4(theme.HudCrimson, badgeAlpha));
          }
       }
 
-      float line2Y = y + (19f * uiScale);
-      float line3Y = y + (35f * uiScale);
-      float barY = y + (52f * uiScale);
-      float barH = MathF.Max(2.5f, 3.2f * uiScale);
+      DrawFleetNodeMetrics(theme, binding, node, toneCol, x, y, colW, uiScale, dim);
+   }
+
+   /// <summary>
+   /// Draws the CPU, GPU, RAM, active-agent counts, and split utilization bars beneath a fleet node header.
+   /// </summary>
+   private void DrawFleetNodeMetrics(
+      MetropolisThemeColors theme,
+      MetropolisHeroBinding binding,
+      NodeTelemetry? node,
+      RgbaColor toneCol,
+      float x,
+      float y,
+      float colW,
+      float uiScale,
+      float dim)
+   {
+      float line2Y = y + (FleetLine2Y * uiScale);
+      float line3Y = y + (FleetLine3Y * uiScale);
+      float barY = y + (FleetBarY * uiScale);
+      float barH = MathF.Max(FleetBarMinHeight, FleetBarHeight * uiScale);
+      float metricH = FleetMetricHeight * uiScale;
 
       bool isStandby = string.Equals(binding.Tone, "standby", StringComparison.Ordinal);
       if(binding.IsOffline || isStandby || node is null)
       {
          string stateStr = binding.IsOffline ? "OFFLINE" : "NO TELEMETRY";
-         DrawShadowedText(stateStr, _fleetMetricFont, x, line2Y, colW, 16f * uiScale, ToColor4(toneCol, 0.78f * dim));
-         DrawMicroProgressBar(x, barY, colW * 0.92f, barH, 0f, toneCol, dim * 0.45f);
+         DrawShadowedText(stateStr, _fleetMetricFont, x, line2Y, colW, metricH, ToColor4(toneCol, FleetStateTextAlpha * dim));
+         DrawMicroProgressBar(x, barY, colW * FleetBarWidthRatio, barH, 0f, toneCol, dim * FleetOfflineBarDim);
          return;
       }
 
-      int cpuInt = (int)MathF.Round(Math.Clamp(node.CpuPercent, 0f, 100f));
-      int? gpuInt = node.GpuPercent is float g ? (int)MathF.Round(Math.Clamp(g, 0f, 100f)) : null;
+      int cpuInt = (int)MathF.Round(Math.Clamp(node.CpuPercent, 0f, PercentMax));
+      int? gpuInt = node.GpuPercent is float g ? (int)MathF.Round(Math.Clamp(g, 0f, PercentMax)) : null;
       string computeLine = gpuInt is int gv
          ? string.Format(CultureInfo.InvariantCulture, "CPU {0}% · GPU {1}%", cpuInt, gv)
          : string.Format(CultureInfo.InvariantCulture, "CPU {0}%", cpuInt);
 
-      string ramPart = node.RamTotalGb > 0.5f
+      string ramPart = node.RamTotalGb > FleetRamTotalValidThreshold
          ? string.Format(CultureInfo.InvariantCulture, "RAM {0:0}/{1:0}G", node.RamUsedGb, node.RamTotalGb)
          : string.Format(CultureInfo.InvariantCulture, "RAM {0:0}%", node.RamPercent);
       string memAgentLine = node.ActiveAgents > 0
          ? string.Format(CultureInfo.InvariantCulture, "{0} · {1} AGT", ramPart, node.ActiveAgents)
          : ramPart;
 
-      DrawShadowedText(computeLine, _fleetMetricFont, x, line2Y, colW, 16f * uiScale, ToColor4(binding.IsBottlenecked ? theme.HudCrimson : theme.HudPrimary, 0.90f * dim));
-      DrawShadowedText(memAgentLine, _fleetMetricFont, x, line3Y, colW, 16f * uiScale, ToColor4(theme.HudPrimary, 0.68f * dim));
+      DrawShadowedText(computeLine, _fleetMetricFont, x, line2Y, colW, metricH, ToColor4(binding.IsBottlenecked ? theme.HudCrimson : theme.HudPrimary, FleetComputeTextAlpha * dim));
+      DrawShadowedText(memAgentLine, _fleetMetricFont, x, line3Y, colW, metricH, ToColor4(theme.HudPrimary, FleetMemTextAlpha * dim));
 
-      // Split micro progress bars: CPU (left half) + GPU/RAM (right half)
-      float halfBarW = (colW * 0.92f - (5f * uiScale)) * 0.5f;
-      RgbaColor cpuBarCol = cpuInt >= 85 ? theme.HudCrimson : theme.HudAccent;
-      DrawMicroProgressBar(x, barY, halfBarW, barH, cpuInt / 100f, cpuBarCol, dim);
+      float splitGap = FleetSplitBarGap * uiScale;
+      float halfBarW = ((colW * FleetBarWidthRatio) - splitGap) * HalfFactor;
+      RgbaColor cpuBarCol = cpuInt >= HighUtilizationThreshold ? theme.HudCrimson : theme.HudAccent;
+      DrawMicroProgressBar(x, barY, halfBarW, barH, cpuInt / PercentMax, cpuBarCol, dim);
 
-      float secondFrac = gpuInt is int gVal ? gVal / 100f : Math.Clamp(node.RamPercent / 100f, 0f, 1f);
-      RgbaColor secondCol = (gpuInt ?? 0) >= 85 ? theme.HudCrimson : theme.HudSecondary;
-      DrawMicroProgressBar(x + halfBarW + (5f * uiScale), barY, halfBarW, barH, secondFrac, secondCol, dim);
+      float secondFrac = gpuInt is int gVal ? gVal / PercentMax : Math.Clamp(node.RamPercent / PercentMax, 0f, 1f);
+      RgbaColor secondCol = (gpuInt ?? 0) >= HighUtilizationThreshold ? theme.HudCrimson : theme.HudSecondary;
+      DrawMicroProgressBar(x + halfBarW + splitGap, barY, halfBarW, barH, secondFrac, secondCol, dim);
    }
 
+   /// <summary>
+   /// Draws a compact horizontal utilization bar with a subtle translucent track and colored fill.
+   /// </summary>
    private void DrawMicroProgressBar(float x, float y, float width, float height, float fraction, RgbaColor fillCol, float dim)
    {
-      _brush.Color = new Color4(0.18f, 0.26f, 0.36f, 0.36f * dim);
+      _brush.Color = new Color4(ProgressBarTrackR, ProgressBarTrackG, ProgressBarTrackB, ProgressBarTrackAlpha * dim);
       _d2dContext.FillRectangle(new RawRectF(x, y, x + width, y + height), _brush);
 
       float fillW = Math.Clamp(fraction, 0f, 1f) * width;
-      if(fillW > 0.5f)
+      if(fillW > ProgressBarMinFillPx)
       {
-         _brush.Color = ToColor4(fillCol, 0.90f * dim);
+         _brush.Color = ToColor4(fillCol, ProgressBarFillAlpha * dim);
          _d2dContext.FillRectangle(new RawRectF(x, y, x + fillW, y + height), _brush);
       }
    }
 
+   /// <summary>
+   /// Draws Band 2 of the overlay containing the Mission Digest headline and active agent threads or completed Night Watch rows.
+   /// </summary>
    private float DrawMissionAndAgentsBand(
       MetropolisThemeColors theme,
       VigiliaSnapshot? snapshot,
@@ -1474,51 +2007,38 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       bool redacted,
       float dim)
    {
-      // Prominent crisp MISSION DIGEST headline (18 * uiScale Bold!) sized dynamically to overlay width
-      int maxHeadlineChars = Math.Clamp((int)(overlayW / (11.2f * uiScale)) - 18, 38, 108);
+      int maxHeadlineChars = Math.Clamp((int)(overlayW / (MissionCharWidth * uiScale)) - MissionPrefixCharReserve, MissionMinHeadlineChars, MissionMaxHeadlineChars);
       string missionTitle = FormatMissionDigest(snapshot, isNightWatch, redacted, maxHeadlineChars);
-      float titleH = 26f * uiScale;
-      DrawShadowedText(missionTitle, _missionTitleFont, leftX, startY, overlayW, titleH, ToColor4(theme.HudPrimary, 0.96f * dim));
+      float titleH = MissionTitleHeight * uiScale;
+      DrawShadowedText(missionTitle, _missionTitleFont, leftX, startY, overlayW, titleH, ToColor4(theme.HudPrimary, MissionTitleAlpha * dim));
 
-      float subY = startY + titleH + (6f * uiScale);
+      float subY = startY + titleH + (MissionSubGap * uiScale);
       int totalAgents = ComputeActiveAgentCount(snapshot);
       string header = isNightWatch
          ? "NIGHT WATCH · LAST COMPLETED"
          : string.Format(CultureInfo.InvariantCulture, "ACTIVE AGENTS [{0}] · LIVE T3 WORK", totalAgents);
 
-      float subH = 18f * uiScale;
-      DrawShadowedText(header, _sectionHeaderFont, leftX, subY, overlayW, subH, ToColor4(theme.HudAccent, 0.88f * dim));
-      _brush.Color = ToColor4(theme.HudAccent, 0.26f * dim);
-      _d2dContext.DrawLine(new Vector2(leftX, subY + subH), new Vector2(leftX + (overlayW * 0.82f), subY + subH), _brush, 1.0f * uiScale);
+      float subH = SectionHeaderHeight * uiScale;
+      DrawShadowedText(header, _sectionHeaderFont, leftX, subY, overlayW, subH, ToColor4(theme.HudAccent, MissionHeaderAlpha * dim));
+      _brush.Color = ToColor4(theme.HudAccent, MissionDividerAlpha * dim);
+      _d2dContext.DrawLine(new Vector2(leftX, subY + subH), new Vector2(leftX + (overlayW * MissionDividerWidthRatio), subY + subH), _brush, SectionDividerStrokeWidth * uiScale);
 
-      float y = subY + subH + (6f * uiScale);
-      float rowStep = 21.5f * uiScale;
+      float y = subY + subH + (AgentRowTopGap * uiScale);
+      float rowStep = AgentRowStep * uiScale;
 
       if(isNightWatch)
       {
-         IReadOnlyList<CompletedTask> completed = snapshot?.Mission.RecentCompleted ?? [];
-         int rows = Math.Min(4, completed.Count);
-         for(int i = 0; i < rows; i++)
-         {
-            CompletedTask item = completed[i];
-            string proj = redacted ? "PROJ" : (string.IsNullOrWhiteSpace(item.Project) ? "OPS" : item.Project.ToUpperInvariant());
-            string title = redacted ? "Completed task [redacted]" : Truncate(item.Title, 78);
-            string line = string.Format(CultureInfo.InvariantCulture, "✓ [{0}]  {1}", proj, title);
-            DrawShadowedText(line, _agentFont, leftX, y, overlayW, rowStep, ToColor4(theme.HudPrimary, 0.84f * dim));
-            y += rowStep;
-         }
-
-         return rows > 0 ? y : DrawStandbyAgentRow(theme, leftX, y, overlayW, rowStep, dim);
+         return DrawNightWatchCompletedRows(theme, snapshot?.Mission.RecentCompleted ?? [], leftX, y, overlayW, rowStep, redacted, dim);
       }
 
       IReadOnlyList<ThreadSummary> threads = snapshot?.Mission.ActiveThreads ?? [];
-      int threadRows = Math.Min(4, threads.Count);
+      int threadRows = Math.Min(MaxAgentRows, threads.Count);
       if(threadRows == 0)
       {
          return DrawStandbyAgentRow(theme, leftX, y, overlayW, rowStep, dim);
       }
 
-      float pulse = 0.55f + (0.45f * MathF.Sin(elapsedSeconds * 5.0f));
+      float pulse = AgentPulseBase + (AgentPulseAmp * MathF.Sin(elapsedSeconds * AgentPulseSpeed));
       for(int i = 0; i < threadRows; i++)
       {
          DrawActiveThreadRow(theme, threads[i], leftX, y, overlayW, rowStep, uiScale, pulse, redacted, dim);
@@ -1528,6 +2048,37 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return y;
    }
 
+   /// <summary>
+   /// Renders recently completed Night Watch tasks or a standby placeholder row when none are available.
+   /// </summary>
+   private float DrawNightWatchCompletedRows(
+      MetropolisThemeColors theme,
+      IReadOnlyList<CompletedTask> completed,
+      float leftX,
+      float startY,
+      float overlayW,
+      float rowStep,
+      bool redacted,
+      float dim)
+   {
+      float y = startY;
+      int rows = Math.Min(MaxAgentRows, completed.Count);
+      for(int i = 0; i < rows; i++)
+      {
+         CompletedTask item = completed[i];
+         string proj = redacted ? "PROJ" : (string.IsNullOrWhiteSpace(item.Project) ? "OPS" : item.Project.ToUpperInvariant());
+         string title = redacted ? "Completed task [redacted]" : Truncate(item.Title, NightCompletedMaxTitleChars);
+         string line = string.Format(CultureInfo.InvariantCulture, "✓ [{0}]  {1}", proj, title);
+         DrawShadowedText(line, _agentFont, leftX, y, overlayW, rowStep, ToColor4(theme.HudPrimary, NightCompletedAlpha * dim));
+         y += rowStep;
+      }
+
+      return rows > 0 ? y : DrawStandbyAgentRow(theme, leftX, y, overlayW, rowStep, dim);
+   }
+
+   /// <summary>
+   /// Draws one active T3 agent thread row with a pulsing run indicator, project/branch tag, title, and model badge.
+   /// </summary>
    private void DrawActiveThreadRow(
       MetropolisThemeColors theme,
       ThreadSummary thread,
@@ -1542,14 +2093,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    {
       bool isRunning = string.Equals(thread.Status, "running", StringComparison.OrdinalIgnoreCase);
       RgbaColor dotColor = isRunning ? theme.HudSecondary : theme.HudAccent;
-      float dotR = 3.5f * uiScale;
-      _brush.Color = ToColor4(dotColor, (isRunning ? (0.48f + (0.52f * pulse)) : 0.65f) * dim);
-      _d2dContext.FillEllipse(new Ellipse(new Vector2(leftX + (5f * uiScale), y + (9.5f * uiScale)), dotR, dotR), _brush);
+      float dotR = AgentDotRadius * uiScale;
+      float dotAlpha = (isRunning ? (AgentDotRunningBaseAlpha + (AgentDotRunningPulseAlpha * pulse)) : AgentDotIdleAlpha) * dim;
+      _brush.Color = ToColor4(dotColor, dotAlpha);
+      _d2dContext.FillEllipse(new Ellipse(new Vector2(leftX + (AgentDotCenterX * uiScale), y + (AgentDotCenterY * uiScale)), dotR, dotR), _brush);
 
       string proj = redacted ? "PROJECT" : (string.IsNullOrWhiteSpace(thread.Project) ? "FLEET" : thread.Project);
       string branch = redacted || string.IsNullOrWhiteSpace(thread.Branch) ? string.Empty : string.Concat(" (", thread.Branch, ")");
       string prefix = string.Format(CultureInfo.InvariantCulture, "[{0}{1}]  ", proj, branch);
-      string title = redacted ? "Autonomous agent workstream" : Truncate(thread.Title, 64);
+      string title = redacted ? "Autonomous agent workstream" : Truncate(thread.Title, AgentMaxTitleChars);
       string sub = thread.ActiveSubagents > 0
          ? string.Format(CultureInfo.InvariantCulture, " · {0} sub", thread.ActiveSubagents)
          : string.Empty;
@@ -1558,25 +2110,31 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          : string.Format(CultureInfo.InvariantCulture, "{0}/{1}", thread.Provider, thread.Model);
       string tail = string.Format(CultureInfo.InvariantCulture, "  ·  {0}{1}", modelTag, sub);
 
-      float x = leftX + (15f * uiScale);
-      float availW = overlayW - (15f * uiScale);
+      float x = leftX + (AgentTextOffsetX * uiScale);
+      float availW = overlayW - (AgentTextOffsetX * uiScale);
       float prefixW = MeasureTextWidth(prefix, _agentFont);
       float titleW = MeasureTextWidth(title, _agentFont);
 
-      DrawShadowedText(prefix, _agentFont, x, y, prefixW + (8f * uiScale), rowH, ToColor4(theme.HudAccent, 0.94f * dim));
-      DrawShadowedText(title, _agentFont, x + prefixW, y, MathF.Max(80f, availW - prefixW), rowH, ToColor4(theme.HudPrimary, 0.94f * dim));
-      if(prefixW + titleW + (20f * uiScale) < availW)
+      DrawShadowedText(prefix, _agentFont, x, y, prefixW + (AgentPrefixPad * uiScale), rowH, ToColor4(theme.HudAccent, AgentPrefixAlpha * dim));
+      DrawShadowedText(title, _agentFont, x + prefixW, y, MathF.Max(AgentMinTitleWidth, availW - prefixW), rowH, ToColor4(theme.HudPrimary, AgentTitleAlpha * dim));
+      if(prefixW + titleW + (AgentTailMinGap * uiScale) < availW)
       {
-         DrawShadowedText(tail, _agentFont, x + prefixW + titleW, y, availW - prefixW - titleW, rowH, ToColor4(theme.HudSecondary, 0.78f * dim));
+         DrawShadowedText(tail, _agentFont, x + prefixW + titleW, y, availW - prefixW - titleW, rowH, ToColor4(theme.HudSecondary, AgentTailAlpha * dim));
       }
    }
 
+   /// <summary>
+   /// Renders a single standby line when no active agent threads are present in the current snapshot.
+   /// </summary>
    private float DrawStandbyAgentRow(MetropolisThemeColors theme, float leftX, float y, float overlayW, float rowStep, float dim)
    {
-      DrawShadowedText("[STANDBY]  Awaiting live vigilia-daemon SSE stream", _agentFont, leftX, y, overlayW, rowStep, ToColor4(theme.HudPrimary, 0.68f * dim));
+      DrawShadowedText("[STANDBY]  Awaiting live vigilia-daemon SSE stream", _agentFont, leftX, y, overlayW, rowStep, ToColor4(theme.HudPrimary, StandbyRowAlpha * dim));
       return y + rowStep;
    }
 
+   /// <summary>
+   /// Draws Band 3 of the overlay showing a vertically fading chronological stream of code, tool, and telemetry ops.
+   /// </summary>
    private void DrawLiveOpsStreamBand(
       MetropolisThemeColors theme,
       IReadOnlyList<OpsEvent> ops,
@@ -1589,15 +2147,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       bool redacted,
       float dim)
    {
-      float headerH = 18f * uiScale;
-      DrawShadowedText("LIVE OPS · CODE, TOOL & TELEMETRY STREAM", _sectionHeaderFont, leftX, startY, overlayW, headerH, ToColor4(theme.HudPrimary, 0.74f * dim));
-      _brush.Color = ToColor4(theme.HudPrimary, 0.22f * dim);
-      _d2dContext.DrawLine(new Vector2(leftX, startY + headerH), new Vector2(leftX + (overlayW * 0.96f), startY + headerH), _brush, 1.0f * uiScale);
+      float headerH = SectionHeaderHeight * uiScale;
+      DrawShadowedText("LIVE OPS · CODE, TOOL & TELEMETRY STREAM", _sectionHeaderFont, leftX, startY, overlayW, headerH, ToColor4(theme.HudPrimary, StreamHeaderAlpha * dim));
+      _brush.Color = ToColor4(theme.HudPrimary, StreamDividerAlpha * dim);
+      _d2dContext.DrawLine(new Vector2(leftX, startY + headerH), new Vector2(leftX + (overlayW * StreamDividerWidthRatio), startY + headerH), _brush, SectionDividerStrokeWidth * uiScale);
 
-      float y = startY + headerH + (6f * uiScale);
-      float rowStep = 19.5f * uiScale;
-      int maxFitRows = Math.Clamp((int)MathF.Floor((availableH - headerH - (6f * uiScale)) / rowStep), 8, 20);
-      float pulse = 0.50f + (0.50f * MathF.Sin(elapsedSeconds * 5.2f));
+      float topGap = StreamRowTopGap * uiScale;
+      float y = startY + headerH + topGap;
+      float rowStep = StreamRowStep * uiScale;
+      int maxFitRows = Math.Clamp((int)MathF.Floor((availableH - headerH - topGap) / rowStep), StreamMinRows, StreamMaxRows);
+      float pulse = StreamPulseBase + (StreamPulseAmp * MathF.Sin(elapsedSeconds * StreamPulseSpeed));
 
       if(ops.Count == 0)
       {
@@ -1610,12 +2169,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       {
          OpsEvent ev = ops[i];
          float fadeT = count > 1 ? (float)i / (count - 1) : 0f;
-         float rowAlpha = Math.Clamp(0.96f - (fadeT * 0.44f), 0.48f, 0.96f) * dim;
+         float rowAlpha = Math.Clamp(StreamMaxRowAlpha - (fadeT * StreamRowAlphaDecay), StreamMinRowAlpha, StreamMaxRowAlpha) * dim;
          DrawOpsStreamRow(theme, ev, leftX, y, overlayW, rowStep, uiScale, pulse, rowAlpha, redacted);
          y += rowStep;
       }
    }
 
+   /// <summary>
+   /// Draws a single timestamped ops-stream entry with verb color coding, project tag, and truncated summary.
+   /// </summary>
    private void DrawOpsStreamRow(
       MetropolisThemeColors theme,
       OpsEvent ev,
@@ -1631,51 +2193,57 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       bool isRunning = string.Equals(ev.Status, "running", StringComparison.OrdinalIgnoreCase);
       string timeText = FormatOpsTimestamp(ev.Timestamp);
       string verb = NormalizeOpsVerb(ev.Verb);
-      string project = redacted ? "PROJ" : Truncate(string.IsNullOrWhiteSpace(ev.Project) ? "SYS" : ev.Project, 11);
+      string project = redacted ? "PROJ" : Truncate(string.IsNullOrWhiteSpace(ev.Project) ? "SYS" : ev.Project, StreamMaxProjectChars);
       RgbaColor verbColor = ResolveVerbColor(verb, ev.Status, theme);
 
       if(isRunning)
       {
-         float dotR = 3.1f * uiScale;
-         _brush.Color = ToColor4(verbColor, Math.Clamp(alpha * (0.55f + (0.45f * pulse)), 0.25f, 1.0f));
-         _d2dContext.FillEllipse(new Ellipse(new Vector2(leftX + (4.5f * uiScale), y + (8.8f * uiScale)), dotR, dotR), _brush);
+         float dotR = StreamDotRadius * uiScale;
+         _brush.Color = ToColor4(verbColor, Math.Clamp(alpha * (StreamDotBaseAlpha + (StreamDotPulseAlpha * pulse)), StreamDotMinAlpha, 1.0f));
+         _d2dContext.FillEllipse(new Ellipse(new Vector2(leftX + (StreamDotCenterX * uiScale), y + (StreamDotCenterY * uiScale)), dotR, dotR), _brush);
       }
 
-      float colTime = leftX + (14f * uiScale);
-      float colVerb = colTime + (76f * uiScale);
-      float colProj = colVerb + (58f * uiScale);
-      float colSummary = colProj + (108f * uiScale);
-      float summaryW = MathF.Max(120f, overlayW - (colSummary - leftX));
-      int maxSummaryChars = Math.Clamp((int)(summaryW / (8.0f * uiScale)), 36, 112);
+      float colTime = leftX + (StreamColTimeOffset * uiScale);
+      float colVerb = colTime + (StreamColVerbStep * uiScale);
+      float colProj = colVerb + (StreamColProjStep * uiScale);
+      float colSummary = colProj + (StreamColSummaryStep * uiScale);
+      float summaryW = MathF.Max(StreamMinSummaryWidth, overlayW - (colSummary - leftX));
+      int maxSummaryChars = Math.Clamp((int)(summaryW / (StreamSummaryCharWidth * uiScale)), StreamMinSummaryChars, StreamMaxSummaryChars);
       string summary = redacted ? "[redacted]" : Truncate(ev.Summary, maxSummaryChars);
 
-      DrawShadowedText(timeText, _streamFont, colTime, y, 74f * uiScale, rowH, ToColor4(theme.HudPrimary, alpha * 0.62f));
-      DrawShadowedText(verb, _streamFont, colVerb, y, 56f * uiScale, rowH, ToColor4(verbColor, Math.Clamp(alpha * 1.06f, 0.30f, 1.0f)));
-      DrawShadowedText(string.Concat("[", project, "]"), _streamFont, colProj, y, 104f * uiScale, rowH, ToColor4(theme.HudAccent, alpha * 0.84f));
-      DrawShadowedText(summary, _streamFont, colSummary, y, summaryW, rowH, ToColor4(theme.HudPrimary, alpha * 0.94f));
+      DrawShadowedText(timeText, _streamFont, colTime, y, StreamColTimeWidth * uiScale, rowH, ToColor4(theme.HudPrimary, alpha * StreamTimeAlphaFactor));
+      DrawShadowedText(verb, _streamFont, colVerb, y, StreamColVerbWidth * uiScale, rowH, ToColor4(verbColor, Math.Clamp(alpha * StreamVerbAlphaBoost, StreamVerbMinAlpha, 1.0f)));
+      DrawShadowedText(string.Concat("[", project, "]"), _streamFont, colProj, y, StreamColProjWidth * uiScale, rowH, ToColor4(theme.HudAccent, alpha * StreamProjAlphaFactor));
+      DrawShadowedText(summary, _streamFont, colSummary, y, summaryW, rowH, ToColor4(theme.HudPrimary, alpha * StreamSummaryAlphaFactor));
    }
 
+   /// <summary>
+   /// Renders static fallback status rows in Band 3 before live daemon ops events arrive.
+   /// </summary>
    private void DrawFallbackOpsRows(MetropolisThemeColors theme, float leftX, float startY, float overlayW, float rowStep, float uiScale, float dim)
    {
       float y = startY;
-      float colTime = leftX + (14f * uiScale);
-      float colVerb = colTime + (76f * uiScale);
-      float colProj = colVerb + (58f * uiScale);
-      float colSummary = colProj + (108f * uiScale);
+      float colTime = leftX + (StreamColTimeOffset * uiScale);
+      float colVerb = colTime + (StreamColVerbStep * uiScale);
+      float colProj = colVerb + (StreamColProjStep * uiScale);
+      float colSummary = colProj + (StreamColSummaryStep * uiScale);
 
       for(int i = 0; i < s_fallbackOpsRows.Length; i++)
       {
          (string verb, string project, string summary) = s_fallbackOpsRows[i];
-         float alpha = (0.90f - (i * 0.08f)) * dim;
+         float alpha = (FallbackRowBaseAlpha - (i * FallbackRowAlphaStep)) * dim;
          RgbaColor verbCol = ResolveVerbColor(verb, "ok", theme);
-         DrawShadowedText("--:--:--", _streamFont, colTime, y, 74f * uiScale, rowStep, ToColor4(theme.HudPrimary, alpha * 0.58f));
-         DrawShadowedText(verb, _streamFont, colVerb, y, 56f * uiScale, rowStep, ToColor4(verbCol, alpha));
-         DrawShadowedText(string.Concat("[", project, "]"), _streamFont, colProj, y, 104f * uiScale, rowStep, ToColor4(theme.HudAccent, alpha * 0.80f));
-         DrawShadowedText(summary, _streamFont, colSummary, y, MathF.Max(120f, overlayW - (colSummary - leftX)), rowStep, ToColor4(theme.HudPrimary, alpha * 0.88f));
+         DrawShadowedText("--:--:--", _streamFont, colTime, y, StreamColTimeWidth * uiScale, rowStep, ToColor4(theme.HudPrimary, alpha * FallbackTimeAlphaFactor));
+         DrawShadowedText(verb, _streamFont, colVerb, y, StreamColVerbWidth * uiScale, rowStep, ToColor4(verbCol, alpha));
+         DrawShadowedText(string.Concat("[", project, "]"), _streamFont, colProj, y, StreamColProjWidth * uiScale, rowStep, ToColor4(theme.HudAccent, alpha * FallbackProjAlphaFactor));
+         DrawShadowedText(summary, _streamFont, colSummary, y, MathF.Max(StreamMinSummaryWidth, overlayW - (colSummary - leftX)), rowStep, ToColor4(theme.HudPrimary, alpha * FallbackSummaryAlphaFactor));
          y += rowStep;
       }
    }
 
+   /// <summary>
+   /// Projects hero tower spire tips into screen space and renders collision-free floating callout labels.
+   /// </summary>
    private void DrawHeroSpireCallouts(
       Matrix4x4 vp,
       MetropolisThemeColors theme,
@@ -1686,22 +2254,22 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float driftY,
       float dim)
    {
-      float padX = 24f * uiScale;
-      float padY = 20f * uiScale;
-      float labelH = 20f * uiScale;
+      float padX = CalloutPadX * uiScale;
+      float padY = CalloutPadY * uiScale;
+      float labelH = CalloutLabelHeight * uiScale;
       var placedRects = new List<RawRectF>(bindings.Count);
 
       foreach(MetropolisHeroBinding binding in bindings)
       {
          MetropolisHeroSlot slot = binding.Slot;
-         ProjectedPoint? pTip = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + 1.5f, slot.Position.Z), vp, _width, _height);
-         ProjectedPoint? pLbl = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + 8.5f, slot.Position.Z), vp, _width, _height);
+         ProjectedPoint? pTip = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + CalloutTipHeightOffset, slot.Position.Z), vp, _width, _height);
+         ProjectedPoint? pLbl = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + CalloutLabelHeightOffset, slot.Position.Z), vp, _width, _height);
          if(pTip is null || pLbl is null)
          {
             continue;
          }
 
-         if(pLbl.Value.X < padX || pLbl.Value.X > _width - padX || pTip.Value.Y < -20f || pLbl.Value.Y > _height - (48f * uiScale))
+         if(pLbl.Value.X < padX || pLbl.Value.X > _width - padX || pTip.Value.Y < CalloutMinTipY || pLbl.Value.Y > _height - (CalloutBottomCullPad * uiScale))
          {
             continue;
          }
@@ -1712,11 +2280,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          float fullW = MeasureTextWidth(string.Concat(name, suffix), _labelBoldFont);
 
          float lx = MathF.Round(Math.Clamp(pLbl.Value.X + driftX, padX, MathF.Max(padX, _width - padX)));
-         float ly = MathF.Round(Math.Clamp(pLbl.Value.Y + driftY, padY + labelH, MathF.Max(padY + labelH, _height - (52f * uiScale))));
-         float startX = Math.Clamp(lx - (fullW * 0.5f), padX, MathF.Max(padX, _width - fullW - padX));
-         float textY = MathF.Max(padY, ly - labelH - (2f * uiScale));
+         float ly = MathF.Round(Math.Clamp(pLbl.Value.Y + driftY, padY + labelH, MathF.Max(padY + labelH, _height - (CalloutBottomClampPad * uiScale))));
+         float startX = Math.Clamp(lx - (fullW * HalfFactor), padX, MathF.Max(padX, _width - fullW - padX));
+         float textY = MathF.Max(padY, ly - labelH - (CalloutTextTopGap * uiScale));
 
-         var labelRect = new RawRectF(startX - (6f * uiScale), textY - (4f * uiScale), startX + fullW + (10f * uiScale), ly + (10f * uiScale));
+         var labelRect = new RawRectF(
+            startX - (CalloutRectPadLeft * uiScale),
+            textY - (CalloutRectPadTop * uiScale),
+            startX + fullW + (CalloutRectPadRight * uiScale),
+            ly + (CalloutRectPadBottom * uiScale));
 
          if(RectsIntersect(labelRect, overlayExclusion) || HasRectCollision(labelRect, placedRects))
          {
@@ -1728,6 +2300,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Checks whether a candidate callout rectangle overlaps any previously placed callout rectangle.
+   /// </summary>
    private static bool HasRectCollision(RawRectF candidate, List<RawRectF> existingRects)
    {
       foreach(RawRectF existing in existingRects)
@@ -1741,6 +2316,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return false;
    }
 
+   /// <summary>
+   /// Renders a single spire callout leader line, rotated diamond anchor, shadow, hostname, and telemetry suffix.
+   /// </summary>
    private void DrawSingleSpireCallout(
       MetropolisThemeColors theme,
       MetropolisHeroBinding binding,
@@ -1760,31 +2338,40 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    {
       RgbaColor toneCol = ResolveToneColor(binding.Tone, theme);
       RgbaColor lineCol = binding.IsBottlenecked
-         ? new RgbaColor(1f, 0.30f, 0.21f, 0.60f)
+         ? s_bottleneckLineColor
          : binding.IsOffline
-            ? new RgbaColor(1f, 0.32f, 0.26f, 0.45f)
+            ? s_offlineLineColor
             : theme.HudLine;
 
       _brush.Color = ToColor4(lineCol, lineCol.A * dim);
-      float lineStartY = MathF.Max(ly + (6f * uiScale), MathF.Min(ty, ly + (44f * uiScale)));
-      _d2dContext.DrawLine(new Vector2(tx, lineStartY), new Vector2(lx, ly + (5f * uiScale)), _brush, 1.1f * uiScale);
+      float lineStartY = MathF.Max(ly + (CalloutLineMinOffsetY * uiScale), MathF.Min(ty, ly + (CalloutLineMaxLengthY * uiScale)));
+      _d2dContext.DrawLine(new Vector2(tx, lineStartY), new Vector2(lx, ly + (CalloutLineEndOffsetY * uiScale)), _brush, CalloutLineStrokeWidth * uiScale);
 
-      float dHalf = 3.0f * uiScale;
+      float dHalf = CalloutDiamondHalf * uiScale;
+      float diamondY = ly + (CalloutDiamondCenterOffsetY * uiScale);
       _brush.Color = ToColor4(toneCol, dim);
-      _d2dContext.Transform = Matrix3x2.CreateRotation(MathF.PI * 0.25f, new Vector2(lx, ly + (4.5f * uiScale)));
-      _d2dContext.FillRectangle(new RawRectF(lx - dHalf, ly + (4.5f * uiScale) - dHalf, lx + dHalf, ly + (4.5f * uiScale) + dHalf), _brush);
+      _d2dContext.Transform = Matrix3x2.CreateRotation(CalloutDiamondRotationRad, new Vector2(lx, diamondY));
+      _d2dContext.FillRectangle(new RawRectF(lx - dHalf, diamondY - dHalf, lx + dHalf, diamondY + dHalf), _brush);
       _d2dContext.Transform = Matrix3x2.Identity;
 
-      _brush.Color = new Color4(0.008f, 0.015f, 0.03f, 0.92f);
-      _d2dContext.DrawText(string.Concat(name, suffix), _labelBoldFont, new RawRectF(startX + 1.2f, textY + 1.2f, startX + fullW + (16f * uiScale), textY + labelH + 2f), _brush);
+      float textExtraW = CalloutTextExtraWidth * uiScale;
+      _brush.Color = s_calloutShadowColor;
+      _d2dContext.DrawText(
+         string.Concat(name, suffix),
+         _labelBoldFont,
+         new RawRectF(startX + CalloutShadowOffset, textY + CalloutShadowOffset, startX + fullW + textExtraW, textY + labelH + CalloutShadowExtraHeight),
+         _brush);
 
       _brush.Color = ToColor4(theme.HudPrimary, dim);
-      _d2dContext.DrawText(name, _labelBoldFont, new RawRectF(startX, textY, startX + nameW + (10f * uiScale), textY + labelH), _brush);
+      _d2dContext.DrawText(name, _labelBoldFont, new RawRectF(startX, textY, startX + nameW + (CalloutNameExtraWidth * uiScale), textY + labelH), _brush);
 
       _brush.Color = ToColor4(toneCol, dim);
-      _d2dContext.DrawText(suffix, _labelBoldFont, new RawRectF(startX + nameW, textY, startX + fullW + (16f * uiScale), textY + labelH), _brush);
+      _d2dContext.DrawText(suffix, _labelBoldFont, new RawRectF(startX + nameW, textY, startX + fullW + textExtraW, textY + labelH), _brush);
    }
 
+   /// <summary>
+   /// Draws the softly drifting interactive hotkey legend in the bottom-right corner during windowed mode.
+   /// </summary>
    private void DrawDevHotkeyHint(MetropolisThemeColors theme, MetropolisCameraMode cameraMode, string paletteName, float uiScale, float elapsedSeconds, float dim)
    {
       string hdrTag = _isHdrActive ? " · HDR" : string.Empty;
@@ -1794,39 +2381,48 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          cameraMode,
          hdrTag,
          paletteName.ToUpperInvariant());
-      float margin = 24f * uiScale;
-      float hintH = 18f * uiScale;
-      float swayX = MathF.Sin(elapsedSeconds * 0.045f) * 32f * uiScale;
-      float swayY = MathF.Cos(elapsedSeconds * 0.035f) * 4f * uiScale;
-      float hintY = _height - margin - hintH + (6f * uiScale) + swayY;
-      float leftEdge = (_width * 0.54f) + swayX;
+      float margin = HotkeyMargin * uiScale;
+      float hintH = HotkeyHeight * uiScale;
+      float swayX = MathF.Sin(elapsedSeconds * HotkeySwaySpeedX) * HotkeySwayAmpX * uiScale;
+      float swayY = MathF.Cos(elapsedSeconds * HotkeySwaySpeedY) * HotkeySwayAmpY * uiScale;
+      float hintY = _height - margin - hintH + (HotkeyBottomOffsetY * uiScale) + swayY;
+      float leftEdge = (_width * HotkeyLeftRatio) + swayX;
       float rightEdge = MathF.Min(_width - margin, _width - margin + swayX);
-      _brush.Color = new Color4(0.004f, 0.008f, 0.016f, 0.78f);
-      _d2dContext.DrawText(hint, _hotkeyFont, new RawRectF(leftEdge + 1f, hintY + 1f, rightEdge + 1f, hintY + hintH + 1f), _brush);
-      _brush.Color = ToColor4(theme.HudPrimary, 0.48f * dim);
+      _brush.Color = s_hotkeyShadowColor;
+      _d2dContext.DrawText(hint, _hotkeyFont, new RawRectF(leftEdge + HotkeyShadowOffset, hintY + HotkeyShadowOffset, rightEdge + HotkeyShadowOffset, hintY + hintH + HotkeyShadowOffset), _brush);
+      _brush.Color = ToColor4(theme.HudPrimary, HotkeyTextAlpha * dim);
       _d2dContext.DrawText(hint, _hotkeyFont, new RawRectF(leftEdge, hintY, rightEdge, hintY + hintH), _brush);
    }
 
+   /// <summary>
+   /// Draws a centered amber warning banner when the daemon SSE link is disconnected and no snapshot is cached.
+   /// </summary>
    private void DrawDaemonReconnectingBanner(MetropolisThemeColors theme, float uiScale, float driftX, float driftY, float dim)
    {
       const string Banner = "DAEMON LINK LOST — RECONNECTING";
-      float top = (24f * uiScale) + driftY;
-      float bannerH = 30f * uiScale;
-      _brush.Color = new Color4(0.01f, 0.02f, 0.04f, 0.90f);
-      _d2dContext.DrawText(Banner, _bannerFont, new RawRectF(1.2f + driftX, top + 1.2f, _width + driftX, top + bannerH), _brush);
+      float top = (BannerTopMargin * uiScale) + driftY;
+      float bannerH = BannerHeight * uiScale;
+      _brush.Color = s_bannerShadowColor;
+      _d2dContext.DrawText(Banner, _bannerFont, new RawRectF(BannerShadowOffset + driftX, top + BannerShadowOffset, _width + driftX, top + bannerH), _brush);
 
-      _brush.Color = ToColor4(theme.HudAmber, 0.92f * dim);
+      _brush.Color = ToColor4(theme.HudAmber, BannerTextAlpha * dim);
       _d2dContext.DrawText(Banner, _bannerFont, new RawRectF(driftX, top, _width + driftX, top + bannerH), _brush);
    }
 
+   /// <summary>
+   /// Renders crisp DirectWrite text with a subtle dark drop shadow for legibility over bright 3D geometry.
+   /// </summary>
    private void DrawShadowedText(string text, IDWriteTextFormat format, float x, float y, float w, float h, Color4 color)
    {
-      _brush.Color = new Color4(0.006f, 0.012f, 0.024f, Math.Clamp(color.A * 0.95f, 0f, 0.94f));
-      _d2dContext.DrawText(text, format, new RawRectF(x + 1.2f, y + 1.2f, x + w + 1.2f, y + h + 1.2f), _brush);
+      _brush.Color = new Color4(ShadowTextBaseR, ShadowTextBaseG, ShadowTextBaseB, Math.Clamp(color.A * ShadowTextAlphaScale, 0f, ShadowTextMaxAlpha));
+      _d2dContext.DrawText(text, format, new RawRectF(x + ShadowTextOffset, y + ShadowTextOffset, x + w + ShadowTextOffset, y + h + ShadowTextOffset), _brush);
       _brush.Color = color;
       _d2dContext.DrawText(text, format, new RawRectF(x, y, x + w, y + h), _brush);
    }
 
+   /// <summary>
+   /// Resolves the raw <see cref="NodeTelemetry"/> corresponding to a hero tower slot index.
+   /// </summary>
    private static NodeTelemetry? ResolveNodeTelemetry(VigiliaSnapshot? snapshot, int slotIndex)
    {
       if(snapshot is null)
@@ -1834,7 +2430,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          return null;
       }
 
-      if(slotIndex == 0)
+      if(slotIndex == HeroSlotPrimaryHost)
       {
          return snapshot.LocalNode;
       }
@@ -1843,11 +2439,17 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return peerIndex >= 0 && peerIndex < snapshot.Peers.Count ? snapshot.Peers[peerIndex] : null;
    }
 
+   /// <summary>
+   /// Tests whether two axis-aligned rectangles overlap.
+   /// </summary>
    private static bool RectsIntersect(RawRectF a, RawRectF b)
    {
       return a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
    }
 
+   /// <summary>
+   /// Computes the total number of active agents across local and peer nodes, bounded below by active thread count.
+   /// </summary>
    private static int ComputeActiveAgentCount(VigiliaSnapshot? snapshot)
    {
       if(snapshot is null)
@@ -1864,6 +2466,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return Math.Max(sum, snapshot.Mission.ActiveThreads.Count);
    }
 
+   /// <summary>
+   /// Formats an ISO-8601 ops event timestamp into local <c>HH:mm:ss</c> display form.
+   /// </summary>
    private static string FormatOpsTimestamp(string timestamp)
    {
       if(DateTimeOffset.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset dto))
@@ -1874,6 +2479,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return "--:--:--";
    }
 
+   /// <summary>
+   /// Normalizes an ops event verb to a compact uppercase token up to five characters long.
+   /// </summary>
    private static string NormalizeOpsVerb(string verb)
    {
       if(string.IsNullOrWhiteSpace(verb))
@@ -1882,9 +2490,12 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
 
       string upper = verb.Trim().ToUpperInvariant();
-      return string.Equals(upper, "CHECKPOINT", StringComparison.Ordinal) ? "CHKPT" : Truncate(upper, 5);
+      return string.Equals(upper, "CHECKPOINT", StringComparison.Ordinal) ? "CHKPT" : Truncate(upper, MaxOpsVerbLength);
    }
 
+   /// <summary>
+   /// Maps an ops stream verb and status into its semantic HUD accent color.
+   /// </summary>
    private static RgbaColor ResolveVerbColor(string verb, string status, MetropolisThemeColors theme)
    {
       if(string.Equals(status, "error", StringComparison.OrdinalIgnoreCase)
@@ -1897,14 +2508,17 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       {
          "EXEC" => theme.HudAccent,
          "EDIT" => theme.HudSecondary,
-         "AGENT" => new RgbaColor(0.62f, 0.90f, 1.0f, 1.0f),
-         "TOOL" => new RgbaColor(0.42f, 0.76f, 0.98f, 1.0f),
-         "CHKPT" => new RgbaColor(0.24f, 0.90f, 0.78f, 1.0f),
+         "AGENT" => s_verbAgentColor,
+         "TOOL" => s_verbToolColor,
+         "CHKPT" => s_verbChkptColor,
          "WARN" => theme.HudAmber,
          _ => theme.HudPrimary,
       };
    }
 
+   /// <summary>
+   /// Truncates a string to at most <paramref name="maxLen"/> characters, appending an ellipsis when clipped.
+   /// </summary>
    private static string Truncate(string value, int maxLen)
    {
       if(string.IsNullOrEmpty(value) || value.Length <= maxLen)
@@ -1915,6 +2529,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return string.Concat(value.AsSpan(0, Math.Max(1, maxLen - 1)), "…");
    }
 
+   /// <summary>
+   /// Formats the Band 2 Mission Digest headline respecting redaction, standby, and Night Watch states.
+   /// </summary>
    private static string FormatMissionDigest(VigiliaSnapshot? snapshot, bool isNightWatch, bool redacted, int maxHeadlineChars)
    {
       if(redacted)
@@ -1937,7 +2554,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             return string.Format(
                CultureInfo.InvariantCulture,
                "MISSION DIGEST // NIGHT WATCH · LAST: {0}",
-               Truncate(last.Title, Math.Max(28, maxHeadlineChars - 18)));
+               Truncate(last.Title, Math.Max(NightWatchDigestMinChars, maxHeadlineChars - NightWatchDigestReserveChars)));
          }
 
          return "MISSION DIGEST // NIGHT WATCH · FLEET QUIET";
@@ -1949,12 +2566,18 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return string.Concat("MISSION DIGEST // ", headline);
    }
 
+   /// <summary>
+   /// Measures the rendered pixel width of <paramref name="text"/> using the supplied DirectWrite format.
+   /// </summary>
    private float MeasureTextWidth(string text, IDWriteTextFormat format)
    {
-      using IDWriteTextLayout layout = _dwriteFactory.CreateTextLayout(text, format, 2400f, 64f);
+      using IDWriteTextLayout layout = _dwriteFactory.CreateTextLayout(text, format, TextMeasureMaxWidth, TextMeasureMaxHeight);
       return layout.Metrics.WidthIncludingTrailingWhitespace;
    }
 
+   /// <summary>
+   /// Creates a DirectWrite text format for the specified family, point size, and weight.
+   /// </summary>
    private IDWriteTextFormat CreateTextFormat(string fontFamilyName, float size, DWriteFontWeight weight)
    {
       return _dwriteFactory.CreateTextFormat(
@@ -1967,6 +2590,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          "en-us");
    }
 
+   /// <summary>
+   /// Resolves a semantic hero tone identifier to its corresponding HUD RGBA color.
+   /// </summary>
    private static RgbaColor ResolveToneColor(string tone, MetropolisThemeColors theme)
    {
       return tone switch
@@ -1974,24 +2600,30 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          "crimson" => theme.HudCrimson,
          "secondary" => theme.HudSecondary,
          "amber" => theme.HudAmber,
-         "standby" => new RgbaColor(0.56f, 0.72f, 0.88f, 0.88f),
-         "offline" => new RgbaColor(1f, 0.34f, 0.28f, 0.88f),
+         "standby" => s_toneStandbyColor,
+         "offline" => s_toneOfflineColor,
          _ => theme.HudAccent,
       };
    }
 
+   /// <summary>
+   /// Computes the attenuated world-space tint color for a named volumetric mist plume layer.
+   /// </summary>
    private static Vector3 ResolveMistTint(string tint, MetropolisThemeColors theme)
    {
       return tint switch
       {
-         "crimson" => new Vector3(theme.Crimson.X * 0.52f, theme.Crimson.Y * 0.30f, theme.Crimson.Z * 0.20f),
-         "bright" => new Vector3(theme.Bright.X * 0.32f, theme.Bright.Y * 0.40f, theme.Bright.Z * 0.48f),
-         "primary" => new Vector3(theme.Primary.X * 0.28f, theme.Primary.Y * 0.33f, theme.Primary.Z * 0.40f),
-         "secondary" => new Vector3(theme.Secondary.X * 0.22f, theme.Secondary.Y * 0.36f, theme.Secondary.Z * 0.30f),
-         _ => new Vector3(theme.SkyHorizon.X * 1.12f, theme.SkyHorizon.Y * 1.22f, theme.SkyHorizon.Z * 1.32f),
+         "crimson" => theme.Crimson * s_mistCrimsonScale,
+         "bright" => theme.Bright * s_mistBrightScale,
+         "primary" => theme.Primary * s_mistPrimaryScale,
+         "secondary" => theme.Secondary * s_mistSecondaryScale,
+         _ => theme.SkyHorizon * s_mistHorizonScale,
       };
    }
 
+   /// <summary>
+   /// Converts an sRGB <see cref="RgbaColor"/> to a Direct2D <see cref="Color4"/>, applying linear scRGB scaling when HDR is active.
+   /// </summary>
    private Color4 ToColor4(RgbaColor c, float alphaOverride)
    {
       float a = Math.Clamp(alphaOverride, 0f, 1f);
@@ -2000,54 +2632,67 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          return new Color4(c.R, c.G, c.B, a);
       }
 
-      // Linear scRGB conversion calibrated around ~140 nits (1.75x 80-nit reference) for crisp, burn-in-safe HDR HUD text
-      const float HdrHudScale = 1.75f;
       return new Color4(
-         MathF.Pow(Math.Clamp(c.R, 0f, 1f), 2.2f) * HdrHudScale,
-         MathF.Pow(Math.Clamp(c.G, 0f, 1f), 2.2f) * HdrHudScale,
-         MathF.Pow(Math.Clamp(c.B, 0f, 1f), 2.2f) * HdrHudScale,
+         MathF.Pow(Math.Clamp(c.R, 0f, 1f), SrgbGamma) * HdrHudLinearScale,
+         MathF.Pow(Math.Clamp(c.G, 0f, 1f), SrgbGamma) * HdrHudLinearScale,
+         MathF.Pow(Math.Clamp(c.B, 0f, 1f), SrgbGamma) * HdrHudLinearScale,
          a);
    }
 
+   /// <summary>
+   /// Safely reads the normalized compute load factor for a hero tower slot index.
+   /// </summary>
    private static float GetLoad(IReadOnlyList<MetropolisHeroBinding> bindings, int idx)
    {
       return idx < bindings.Count ? bindings[idx].LoadFactor : 0f;
    }
 
+   /// <summary>
+   /// Safely reads whether the specified hero tower slot is currently bottlenecked as a shader-friendly float flag.
+   /// </summary>
    private static float GetHot(IReadOnlyList<MetropolisHeroBinding> bindings, int idx)
    {
       return idx < bindings.Count && bindings[idx].IsBottlenecked ? 1f : 0f;
    }
 
+   /// <summary>
+   /// Queries D3D11 hardware support for 4x MSAA on FP16 color and 24-bit depth-stencil formats.
+   /// </summary>
    private static uint ProbeMsaaSampleCount(ID3D11Device device)
    {
-      uint colorQuality = device.CheckMultisampleQualityLevels(Format.R16G16B16A16_Float, 4);
-      uint depthQuality = device.CheckMultisampleQualityLevels(Format.D24_UNorm_S8_UInt, 4);
-      return colorQuality > 0 && depthQuality > 0 ? 4u : 1u;
+      uint colorQuality = device.CheckMultisampleQualityLevels(Format.R16G16B16A16_Float, PreferredMsaaSampleCount);
+      uint depthQuality = device.CheckMultisampleQualityLevels(Format.D24_UNorm_S8_UInt, PreferredMsaaSampleCount);
+      return colorQuality > 0 && depthQuality > 0 ? PreferredMsaaSampleCount : SingleSampleCount;
    }
 
+   /// <summary>
+   /// Creates the back-buffer RTV, Direct2D target bitmap, MSAA HDR buffer, planar reflection buffer, and bloom pyramids.
+   /// </summary>
    private void CreateSizeDependentResources()
    {
-      using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+      using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(SwapChainBackBufferIndex);
       _backBufferRtv = _device.CreateRenderTargetView(backBuffer);
 
       using IDXGISurface dxgiSurface = backBuffer.QueryInterface<IDXGISurface>();
       var bitmapProps = new BitmapProperties1(
          new D2D1PixelFormat(_swapChainFormat, D2D1AlphaMode.Premultiplied),
-         96f,
-         96f,
+         StandardDpi,
+         StandardDpi,
          BitmapOptions.Target | BitmapOptions.CannotDraw);
       _d2dTargetBitmap = _d2dContext.CreateBitmapFromDxgiSurface(dxgiSurface, bitmapProps);
       _d2dContext.Target = _d2dTargetBitmap;
 
       _hdrTarget = CreateRenderTarget(_width, _height, withDepth: true, sampleCount: _hdrMsaaSampleCount);
-      _reflTarget = CreateRenderTarget(Math.Max(16, _width / 2), Math.Max(16, _height / 2), withDepth: true, sampleCount: 1u);
-      _bloomTightA = CreateRenderTarget(Math.Max(16, _width / 4), Math.Max(16, _height / 4), withDepth: false, sampleCount: 1u);
-      _bloomTightB = CreateRenderTarget(Math.Max(16, _width / 4), Math.Max(16, _height / 4), withDepth: false, sampleCount: 1u);
-      _bloomWideA = CreateRenderTarget(Math.Max(16, _width / 8), Math.Max(16, _height / 8), withDepth: false, sampleCount: 1u);
-      _bloomWideB = CreateRenderTarget(Math.Max(16, _width / 8), Math.Max(16, _height / 8), withDepth: false, sampleCount: 1u);
+      _reflTarget = CreateRenderTarget(Math.Max(MinViewportDimension, _width / ReflectionTargetDivisor), Math.Max(MinViewportDimension, _height / ReflectionTargetDivisor), withDepth: true, sampleCount: SingleSampleCount);
+      _bloomTightA = CreateRenderTarget(Math.Max(MinViewportDimension, _width / BloomTightTargetDivisor), Math.Max(MinViewportDimension, _height / BloomTightTargetDivisor), withDepth: false, sampleCount: SingleSampleCount);
+      _bloomTightB = CreateRenderTarget(Math.Max(MinViewportDimension, _width / BloomTightTargetDivisor), Math.Max(MinViewportDimension, _height / BloomTightTargetDivisor), withDepth: false, sampleCount: SingleSampleCount);
+      _bloomWideA = CreateRenderTarget(Math.Max(MinViewportDimension, _width / BloomWideTargetDivisor), Math.Max(MinViewportDimension, _height / BloomWideTargetDivisor), withDepth: false, sampleCount: SingleSampleCount);
+      _bloomWideB = CreateRenderTarget(Math.Max(MinViewportDimension, _width / BloomWideTargetDivisor), Math.Max(MinViewportDimension, _height / BloomWideTargetDivisor), withDepth: false, sampleCount: SingleSampleCount);
    }
 
+   /// <summary>
+   /// Releases all swap-chain-dependent views, Direct2D bitmaps, and offscreen HDR/bloom render targets.
+   /// </summary>
    private void DisposeSizeDependentResources()
    {
       _d2dContext.Target = null;
@@ -2071,39 +2716,21 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _bloomWideB = null;
    }
 
+   /// <summary>
+   /// Allocates an FP16 render target bundle with optional MSAA resolve texture and depth-stencil buffer.
+   /// </summary>
    private RenderTargetBundle CreateRenderTarget(int width, int height, bool withDepth, uint sampleCount)
    {
-      bool isMsaa = sampleCount > 1;
-      var colorDesc = new Texture2DDescription
-      {
-         Width = (uint)width,
-         Height = (uint)height,
-         MipLevels = 1,
-         ArraySize = 1,
-         Format = Format.R16G16B16A16_Float,
-         SampleDescription = new SampleDescription(sampleCount, 0),
-         Usage = ResourceUsage.Default,
-         BindFlags = isMsaa ? BindFlags.RenderTarget : (BindFlags.RenderTarget | BindFlags.ShaderResource),
-      };
-      ID3D11Texture2D colorTex = _device.CreateTexture2D(colorDesc);
+      bool isMsaa = sampleCount > SingleSampleCount;
+      BindFlags colorBind = isMsaa ? BindFlags.RenderTarget : (BindFlags.RenderTarget | BindFlags.ShaderResource);
+      ID3D11Texture2D colorTex = _device.CreateTexture2D(CreateTexture2DDesc(width, height, Format.R16G16B16A16_Float, sampleCount, colorBind));
       ID3D11RenderTargetView rtv = _device.CreateRenderTargetView(colorTex);
 
       ID3D11Texture2D? resolveTex = null;
       ID3D11ShaderResourceView srv;
       if(isMsaa)
       {
-         var resolveDesc = new Texture2DDescription
-         {
-            Width = (uint)width,
-            Height = (uint)height,
-            MipLevels = 1,
-            ArraySize = 1,
-            Format = Format.R16G16B16A16_Float,
-            SampleDescription = new SampleDescription(1, 0),
-            Usage = ResourceUsage.Default,
-            BindFlags = BindFlags.ShaderResource,
-         };
-         resolveTex = _device.CreateTexture2D(resolveDesc);
+         resolveTex = _device.CreateTexture2D(CreateTexture2DDesc(width, height, Format.R16G16B16A16_Float, SingleSampleCount, BindFlags.ShaderResource));
          srv = _device.CreateShaderResourceView(resolveTex);
       }
       else
@@ -2115,32 +2742,45 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       ID3D11DepthStencilView? dsv = null;
       if(withDepth)
       {
-         var depthDesc = new Texture2DDescription
-         {
-            Width = (uint)width,
-            Height = (uint)height,
-            MipLevels = 1,
-            ArraySize = 1,
-            Format = Format.D24_UNorm_S8_UInt,
-            SampleDescription = new SampleDescription(sampleCount, 0),
-            Usage = ResourceUsage.Default,
-            BindFlags = BindFlags.DepthStencil,
-         };
-         depthTex = _device.CreateTexture2D(depthDesc);
+         depthTex = _device.CreateTexture2D(CreateTexture2DDesc(width, height, Format.D24_UNorm_S8_UInt, sampleCount, BindFlags.DepthStencil));
          dsv = _device.CreateDepthStencilView(depthTex);
       }
 
       return new RenderTargetBundle(width, height, colorTex, resolveTex, rtv, srv, depthTex, dsv);
    }
 
+   /// <summary>
+   /// Builds a single-mip, single-slice default-usage <see cref="Texture2DDescription"/> for offscreen targets.
+   /// </summary>
+   private static Texture2DDescription CreateTexture2DDesc(int width, int height, Format format, uint sampleCount, BindFlags bindFlags)
+   {
+      return new Texture2DDescription
+      {
+         Width = (uint)width,
+         Height = (uint)height,
+         MipLevels = SingleMipLevel,
+         ArraySize = SingleArraySlice,
+         Format = format,
+         SampleDescription = new SampleDescription(sampleCount, DefaultSampleQuality),
+         Usage = ResourceUsage.Default,
+         BindFlags = bindFlags,
+      };
+   }
+
+   /// <summary>
+   /// Creates a 16-byte-aligned GPU constant buffer sized for unmanaged struct <typeparamref name="T"/>.
+   /// </summary>
    private ID3D11Buffer CreateConstantBuffer<T>()
       where T : unmanaged
    {
       int rawSize = Marshal.SizeOf<T>();
-      int alignedSize = (rawSize + 15) & ~15;
+      int alignedSize = (rawSize + ConstantBufferAlignMask) & ~ConstantBufferAlignMask;
       return _device.CreateBuffer(new BufferDescription((uint)alignedSize, BindFlags.ConstantBuffer, ResourceUsage.Default));
    }
 
+   /// <summary>
+   /// Initializes a hardware Direct3D 11 device with BGRA support, falling back to WARP software rasterization if needed.
+   /// </summary>
    private static (ID3D11Device Device, ID3D11DeviceContext Context) CreateD3D11Device()
    {
       D3D11FeatureLevel[] levels = [D3D11FeatureLevel.Level_11_1, D3D11FeatureLevel.Level_11_0];
@@ -2166,6 +2806,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       throw new InvalidOperationException($"Failed to initialize D3D11 hardware or WARP device (HW={hw}, WARP={warp}).");
    }
 
+   /// <summary>
+   /// Enumerates DXGI adapter outputs to detect whether any connected monitor is currently running in HDR10 mode.
+   /// </summary>
    private static bool DetectHdrDisplay(IDXGIAdapter adapter)
    {
       uint outputIndex = 0;
@@ -2186,6 +2829,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return false;
    }
 
+   /// <summary>
+   /// Attempts to configure an FP16 swap chain for linear scRGB HDR presentation.
+   /// </summary>
    private static bool TryApplyScRgbColorSpace(IDXGISwapChain1 swapChain)
    {
       using IDXGISwapChain3? sc3 = swapChain.QueryInterfaceOrNull<IDXGISwapChain3>();
@@ -2211,6 +2857,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Attempts to create an FP16 scRGB flip-model swap chain for HDR displays, returning <see langword="null"/> on failure.
+   /// </summary>
    private static IDXGISwapChain1? TryCreateHdrSwapChain(
       IDXGIFactory2 factory,
       ID3D11Device device,
@@ -2224,9 +2873,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Height = (uint)height,
          Format = Format.R16G16B16A16_Float,
          Stereo = false,
-         SampleDescription = new SampleDescription(1, 0),
+         SampleDescription = new SampleDescription(SingleSampleCount, DefaultSampleQuality),
          BufferUsage = Usage.RenderTargetOutput,
-         BufferCount = 2,
+         BufferCount = FlipSwapChainBufferCount,
          Scaling = Scaling.Stretch,
          SwapEffect = SwapEffect.FlipDiscard,
          AlphaMode = Vortice.DXGI.AlphaMode.Ignore,
@@ -2251,6 +2900,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       return null;
    }
 
+   /// <summary>
+   /// Creates an HDR FP16 swap chain when preferred and supported, otherwise falls back to an 8-bit BGRA SDR swap chain.
+   /// </summary>
    private static (IDXGISwapChain1 SwapChain, Format Format, bool IsHdr) CreateSwapChain(
       IDXGIFactory2 factory,
       ID3D11Device device,
@@ -2274,9 +2926,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Height = (uint)height,
          Format = Format.B8G8R8A8_UNorm,
          Stereo = false,
-         SampleDescription = new SampleDescription(1, 0),
+         SampleDescription = new SampleDescription(SingleSampleCount, DefaultSampleQuality),
          BufferUsage = Usage.RenderTargetOutput,
-         BufferCount = 2,
+         BufferCount = FlipSwapChainBufferCount,
          Scaling = Scaling.Stretch,
          SwapEffect = SwapEffect.FlipDiscard,
          AlphaMode = Vortice.DXGI.AlphaMode.Ignore,
@@ -2290,11 +2942,14 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       catch(SharpGenException)
       {
          desc.SwapEffect = SwapEffect.Discard;
-         desc.BufferCount = 1;
+         desc.BufferCount = FallbackSwapChainBufferCount;
          return (factory.CreateSwapChainForHwnd(device, hwnd, desc), Format.B8G8R8A8_UNorm, false);
       }
    }
 
+   /// <summary>
+   /// Releases all Direct3D 11, DXGI, Direct2D, and DirectWrite resources owned by this renderer.
+   /// </summary>
    public void Dispose()
    {
       if(_disposed)
@@ -2312,6 +2967,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _device.Dispose();
    }
 
+   /// <summary>
+   /// Disposes geometry buffers, constant buffers, and rasterizer/depth/blend/sampler pipeline states.
+   /// </summary>
    private void DisposeBuffersAndStates()
    {
       _heroTowersVb?.Dispose();
@@ -2343,6 +3001,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _linearClampSampler.Dispose();
    }
 
+   /// <summary>
+   /// Disposes compiled shader objects, input layouts, and Direct2D/DirectWrite factories and brushes.
+   /// </summary>
    private void DisposeShadersAndDirect2D()
    {
       _fullscreenVs.Dispose();
@@ -2374,6 +3035,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _d2dFactory.Dispose();
    }
 
+   /// <summary>
+   /// Encapsulates an offscreen FP16 render target with optional MSAA resolve texture and depth-stencil attachment.
+   /// </summary>
    private sealed class RenderTargetBundle(
       int width,
       int height,
@@ -2384,16 +3048,34 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       ID3D11Texture2D? depthTexture,
       ID3D11DepthStencilView? dsv) : IDisposable
    {
+      /// <summary>
+      /// Gets the pixel width of the render target.
+      /// </summary>
       public int Width { get; } = width;
 
+      /// <summary>
+      /// Gets the pixel height of the render target.
+      /// </summary>
       public int Height { get; } = height;
 
+      /// <summary>
+      /// Gets the color render target view.
+      /// </summary>
       public ID3D11RenderTargetView Rtv { get; } = rtv;
 
+      /// <summary>
+      /// Gets the shader resource view bound by downstream sampling passes.
+      /// </summary>
       public ID3D11ShaderResourceView Srv { get; } = srv;
 
+      /// <summary>
+      /// Gets the optional depth-stencil view associated with this target.
+      /// </summary>
       public ID3D11DepthStencilView? Dsv { get; } = dsv;
 
+      /// <summary>
+      /// Resolves the multisampled color texture into the single-sample shader resource texture when MSAA is enabled.
+      /// </summary>
       public void ResolveIfNeeded(ID3D11DeviceContext context)
       {
          if(resolveTexture is not null)
@@ -2402,6 +3084,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          }
       }
 
+      /// <summary>
+      /// Releases all underlying GPU textures and views held by this bundle.
+      /// </summary>
       public void Dispose()
       {
          Dsv?.Dispose();
@@ -2413,9 +3098,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
    }
 
+   /// <summary>
+   /// Vertex payload for unit holographic FX billboards and horizontal ring quads.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private readonly record struct FxQuadVertex(Vector3 Position, Vector2 Uv);
 
+   /// <summary>
+   /// GPU constant buffer payload for the procedural sky dome pixel shader.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct SkyConstants
    {
@@ -2429,6 +3120,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 Secondary;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for the PBR and interior-mapped building shaders.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct BuildingConstants
    {
@@ -2449,6 +3143,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 HeroBottleneckB;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for the wet basalt/PCB floor shader.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct FloorConstants
    {
@@ -2465,6 +3162,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 Crimson;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for the translucent gossamer optical ribbon shaders.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct HighwayConstants
    {
@@ -2479,6 +3179,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 FogColor;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for the instanced data packet vertex shader.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct PacketConstants
    {
@@ -2486,6 +3189,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 CamPosMirror;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for holographic rings, god-rays, mist plumes, and beacons.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct FxConstants
    {
@@ -2497,12 +3203,18 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 CamPos;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload specifying the directional texel step for separable bloom blur.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct BlurConstants
    {
       public Vector4 Dir;
    }
 
+   /// <summary>
+   /// GPU constant buffer payload for final HDR/SDR tone mapping, vignette, and chromatic aberration composite.
+   /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct CompositeConstants
    {

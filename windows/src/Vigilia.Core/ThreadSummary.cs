@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Summarizes an active AI agent workstream tracked by the telemetry daemon.
+/// </summary>
 public sealed record ThreadSummary
 {
    [JsonPropertyName("threadId")]

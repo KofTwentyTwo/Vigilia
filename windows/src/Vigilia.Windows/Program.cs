@@ -3,8 +3,36 @@ using Vigilia.Core;
 
 namespace Vigilia.Windows;
 
+/// <summary>
+/// Application entry point responsible for CLI dispatch, offscreen capture, settings UI, and screen saver launch.
+/// </summary>
 internal static class Program
 {
+   private const int ExitCodeSuccess = 0;
+   private const int DemoCaptureTick = 18;
+   private const float CanyonDiveCaptureTimeSeconds = 33.5f;
+   private const float DefaultCaptureTimeSeconds = 3.5f;
+   private const int DefaultCaptureWidth = 1920;
+   private const int DefaultCaptureHeight = 1080;
+   private const int MinCaptureWidth = 320;
+   private const int MaxCaptureWidth = 7680;
+   private const int MinCaptureHeight = 240;
+   private const int MaxCaptureHeight = 4320;
+   private const int OffscreenHostCoordinate = -32000;
+   private const float PreviewDefaultWidth = 152f;
+   private const float PreviewDefaultHeight = 112f;
+   private const float WindowedDefaultWidth = 1280f;
+   private const float WindowedDefaultHeight = 720f;
+   private const float FallbackPrimaryWidth = 1920f;
+   private const float FallbackPrimaryHeight = 1080f;
+   private const int SingleMonitorThreshold = 1;
+   private const nint NoParentHwnd = 0;
+   private const nint PrivateFontReservedArg = 0;
+   private const int BundledFontCapacity = 3;
+
+   /// <summary>
+   /// Parses command-line arguments and runs shader validation, offscreen capture, configuration, or the screen saver.
+   /// </summary>
    [STAThread]
    private static int Main(string[] args)
    {
@@ -12,7 +40,7 @@ internal static class Program
       {
          int compiled = MetropolisShaders.ValidateAllShaders();
          Console.WriteLine($"Validated {compiled} HLSL shaders cleanly.");
-         return 0;
+         return ExitCodeSuccess;
       }
 
       ApplicationConfiguration.Initialize();
@@ -23,19 +51,22 @@ internal static class Program
       if(!string.IsNullOrWhiteSpace(options.CapturePath))
       {
          RunOffscreenCapture(options, settings);
-         return 0;
+         return ExitCodeSuccess;
       }
 
       if(options.Mode == LaunchMode.Configure)
       {
          RunConfigureDialog(settings);
-         return 0;
+         return ExitCodeSuccess;
       }
 
       RunScreenSaver(options, settings);
-      return 0;
+      return ExitCodeSuccess;
    }
 
+   /// <summary>
+   /// Renders a single frame to a hidden Win32 window and exports the result to a PNG file.
+   /// </summary>
    private static void RunOffscreenCapture(ScreenSaverLaunchOptions options, VigiliaSettings settings)
    {
       List<string> registeredFonts = RegisterPrivateFonts();
@@ -45,20 +76,20 @@ internal static class Program
          bool redacted = options.ForceRedacted || settings.RedactedMode;
          var palette = CyberdeckPalette.Resolve(options.PaletteOverride ?? settings.PaletteId);
          MetropolisCameraMode cameraMode = options.CameraOverride ?? MetropolisCameraMode.Flythrough;
-         float sampleTime = cameraMode == MetropolisCameraMode.CanyonDive ? 33.5f : 3.5f;
+         float sampleTime = cameraMode == MetropolisCameraMode.CanyonDive ? CanyonDiveCaptureTimeSeconds : DefaultCaptureTimeSeconds;
          VigiliaSnapshot? snapshot = options.ForceDemo || settings.DemoMode
-            ? DemoSnapshotGenerator.Generate(tick: 18, redacted)
+            ? DemoSnapshotGenerator.Generate(tick: DemoCaptureTick, redacted)
             : null;
 
-         int captureWidth = Math.Clamp(options.CaptureWidth ?? 1920, 320, 7680);
-         int captureHeight = Math.Clamp(options.CaptureHeight ?? 1080, 240, 4320);
+         int captureWidth = Math.Clamp(options.CaptureWidth ?? DefaultCaptureWidth, MinCaptureWidth, MaxCaptureWidth);
+         int captureHeight = Math.Clamp(options.CaptureHeight ?? DefaultCaptureHeight, MinCaptureHeight, MaxCaptureHeight);
 
          using var hostForm = new Form
          {
             FormBorderStyle = FormBorderStyle.None,
             ShowInTaskbar = false,
             StartPosition = FormStartPosition.Manual,
-            Location = new Point(-32000, -32000),
+            Location = new Point(OffscreenHostCoordinate, OffscreenHostCoordinate),
             ClientSize = new Size(captureWidth, captureHeight),
          };
          hostForm.CreateControl();
@@ -83,6 +114,9 @@ internal static class Program
       }
    }
 
+   /// <summary>
+   /// Checks whether the command-line arguments contain the specified flag using case-insensitive matching.
+   /// </summary>
    private static bool HasFlag(string[] args, string flag)
    {
       foreach(string arg in args)
@@ -96,6 +130,9 @@ internal static class Program
       return false;
    }
 
+   /// <summary>
+   /// Opens the modal settings dialog and persists updated preferences when confirmed.
+   /// </summary>
    private static void RunConfigureDialog(VigiliaSettings settings)
    {
       using var dialog = new SettingsForm(settings);
@@ -106,6 +143,9 @@ internal static class Program
       }
    }
 
+   /// <summary>
+   /// Initializes private fonts, starts telemetry streaming, opens screen saver windows, and runs the WinForms message loop.
+   /// </summary>
    private static void RunScreenSaver(ScreenSaverLaunchOptions options, VigiliaSettings settings)
    {
       List<string> registeredFonts = RegisterPrivateFonts();
@@ -160,6 +200,9 @@ internal static class Program
       }
    }
 
+   /// <summary>
+   /// Instantiates the appropriate screen saver form(s) for preview, windowed, or multi-monitor fullscreen launch modes.
+   /// </summary>
    private static void BuildForms(
       List<ScreenSaverForm> forms,
       ScreenSaverLaunchOptions options,
@@ -176,8 +219,8 @@ internal static class Program
             telemetryClient,
             LaunchMode.Preview,
             MonitorRole.Primary,
-            System.Drawing.Rectangle.Empty,
-            DisplaySpanViewport.SingleScreen(152f, 112f),
+            Rectangle.Empty,
+            DisplaySpanViewport.SingleScreen(PreviewDefaultWidth, PreviewDefaultHeight),
             Stopwatch.StartNew(),
             options.PreviewParentHwnd,
             palette,
@@ -194,10 +237,10 @@ internal static class Program
             telemetryClient,
             LaunchMode.Windowed,
             options.WindowedRole,
-            System.Drawing.Rectangle.Empty,
-            DisplaySpanViewport.SingleScreen(1280f, 720f),
+            Rectangle.Empty,
+            DisplaySpanViewport.SingleScreen(WindowedDefaultWidth, WindowedDefaultHeight),
             Stopwatch.StartNew(),
-            0,
+            NoParentHwnd,
             palette,
             redacted,
             settings.NormalizedFps,
@@ -212,6 +255,9 @@ internal static class Program
       AddFullscreenForms(forms, settings, telemetryClient, palette, redacted, fontFamily, requestExit);
    }
 
+   /// <summary>
+   /// Creates one fullscreen screen saver form per attached display, sharing a synchronized animation clock.
+   /// </summary>
    private static void AddFullscreenForms(
       List<ScreenSaverForm> forms,
       VigiliaSettings settings,
@@ -230,7 +276,7 @@ internal static class Program
       {
          Screen screen = allScreens[i];
          DisplayRect currentRect = displayRects[i];
-         DisplaySpanViewport span = settings.IsMirrorMode || allScreens.Length <= 1
+         DisplaySpanViewport span = settings.IsMirrorMode || allScreens.Length <= SingleMonitorThreshold
             ? DisplaySpanViewport.SingleScreen(currentRect.Width, currentRect.Height)
             : DisplaySpanViewport.FromScreens(displayRects, primaryRect, currentRect);
 
@@ -241,7 +287,7 @@ internal static class Program
             screen.Bounds,
             span,
             sharedClock,
-            0,
+            NoParentHwnd,
             palette,
             redacted,
             settings.NormalizedFps,
@@ -252,6 +298,9 @@ internal static class Program
       }
    }
 
+   /// <summary>
+   /// Converts WinForms <see cref="Screen"/> bounds into core <see cref="DisplayRect"/> descriptors.
+   /// </summary>
    private static DisplayRect[] BuildDisplayRects(Screen[] screens)
    {
       var rects = new DisplayRect[screens.Length];
@@ -264,6 +313,9 @@ internal static class Program
       return rects;
    }
 
+   /// <summary>
+   /// Resolves the primary monitor's display rectangle, falling back to the first display or a default 1080p rect.
+   /// </summary>
    private static DisplayRect ResolvePrimaryDisplayRect(Screen[] screens, DisplayRect[] rects)
    {
       for(int i = 0; i < screens.Length; i++)
@@ -274,12 +326,15 @@ internal static class Program
          }
       }
 
-      return rects.Length > 0 ? rects[0] : new DisplayRect(0f, 0f, 1920f, 1080f);
+      return rects.Length > 0 ? rects[0] : new DisplayRect(0f, 0f, FallbackPrimaryWidth, FallbackPrimaryHeight);
    }
 
+   /// <summary>
+   /// Registers bundled JetBrains Mono TrueType fonts privately for the current process.
+   /// </summary>
    private static List<string> RegisterPrivateFonts()
    {
-      var loaded = new List<string>(3);
+      var loaded = new List<string>(BundledFontCapacity);
       string fontDir = Path.Combine(AppContext.BaseDirectory, "Fonts");
       string[] files =
       [
@@ -291,7 +346,7 @@ internal static class Program
       foreach(string file in files)
       {
          string fullPath = Path.Combine(fontDir, file);
-         if(File.Exists(fullPath) && NativeWin32.AddFontResourceEx(fullPath, NativeWin32.FrPrivate, 0) > 0)
+         if(File.Exists(fullPath) && NativeWin32.AddFontResourceEx(fullPath, NativeWin32.FrPrivate, PrivateFontReservedArg) > 0)
          {
             loaded.Add(fullPath);
          }
@@ -300,11 +355,14 @@ internal static class Program
       return loaded;
    }
 
+   /// <summary>
+   /// Unregisters all privately loaded fonts on application teardown.
+   /// </summary>
    private static void UnregisterPrivateFonts(IReadOnlyList<string> paths)
    {
       foreach(string path in paths)
       {
-         NativeWin32.RemoveFontResourceEx(path, NativeWin32.FrPrivate, 0);
+         NativeWin32.RemoveFontResourceEx(path, NativeWin32.FrPrivate, PrivateFontReservedArg);
       }
    }
 }

@@ -8,12 +8,15 @@ import VigiliaCore
 /// Interactive keyboard-aware `MTKView` for the standalone `VigiliaPreview` harness.
 @MainActor
 final class PreviewMetalView: MTKView {
+   /// Callback invoked on the main actor with the lowercased key character when a key is pressed.
    var onKeyPress: (@MainActor (String) -> Void)?
 
+   /// Allows the Metal preview surface to become first responder so keyboard shortcuts are delivered.
    override var acceptsFirstResponder: Bool {
       true
    }
 
+   /// Routes lowercased key presses to `onKeyPress` and forwards unrecognized events to `super`.
    override func keyDown(with event: NSEvent) {
       if let chars = event.charactersIgnoringModifiers?.lowercased(), !chars.isEmpty {
          onKeyPress?(chars)
@@ -27,10 +30,15 @@ final class PreviewMetalView: MTKView {
 /// without installing into System Settings (`1/2/3` camera, `T` theme, `S` spike, `N` night watch, `R` redacted, `D` demo).
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
+   /// Window geometry, background color, and telemetry polling constants for the preview harness.
    private enum Constants {
       static let defaultWindowWidth: CGFloat = 1_440.0
       static let defaultWindowHeight: CGFloat = 810.0
       static let telemetryPollNanoseconds: UInt64 = 500_000_000
+      static let windowBackgroundRed: CGFloat = 0.012
+      static let windowBackgroundGreen: CGFloat = 0.024
+      static let windowBackgroundBlue: CGFloat = 0.047
+      static let windowBackgroundAlpha: CGFloat = 1.0
    }
 
    private let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "VigiliaPreview")
@@ -43,6 +51,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
    private var settings: VigiliaSettings
    private var telemetryTask: Task<Void, Never>?
 
+   /// Loads persisted Vigilia settings and enables Demo Mode by default for standalone preview sessions.
    override init() {
       let store = VigiliaSettingsStore(suiteName: VigiliaSettings.moduleIdentifier)
       var loaded = store.load()
@@ -52,6 +61,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       super.init()
    }
 
+   /// Creates the dark-mode Metal window, configures EDR rendering, initializes `MetropolisRenderer`, and starts telemetry polling.
    func applicationDidFinishLaunching(_ notification: Notification) {
       guard let device = MTLCreateSystemDefaultDevice() else {
          logger.error("Metal GPU device unavailable; exiting VigiliaPreview")
@@ -68,7 +78,12 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       )
       win.center()
       win.appearance = NSAppearance(named: .darkAqua)
-      win.backgroundColor = NSColor(red: 0.012, green: 0.024, blue: 0.047, alpha: 1.0)
+      win.backgroundColor = NSColor(
+         red: Constants.windowBackgroundRed,
+         green: Constants.windowBackgroundGreen,
+         blue: Constants.windowBackgroundBlue,
+         alpha: Constants.windowBackgroundAlpha
+      )
 
       let mtkView = PreviewMetalView(frame: rect, device: device)
       mtkView.autoresizingMask = [.width, .height]
@@ -106,10 +121,12 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       startTelemetryPump()
    }
 
+   /// Terminates the preview application immediately when its main window is closed.
    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
       true
    }
 
+   /// Cancels the telemetry polling task and stops the background `TelemetryClient` before exit.
    func applicationWillTerminate(_ notification: Notification) {
       telemetryTask?.cancel()
       Task { [telemetryClient] in
@@ -117,6 +134,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
    }
 
+   /// Applies interactive keyboard shortcuts (`1/2/3`, `T`, `S`, `N`, `R`, `D`, `F`) to the renderer and persists settings.
    private func handleShortcut(_ key: String) {
       guard let renderer else {
          return
@@ -156,6 +174,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       refreshWindowTitle()
    }
 
+   /// Pushes updated transport settings asynchronously to `telemetryClient`.
    private func syncClientSettings() {
       let updated = settings
       Task { [telemetryClient] in
@@ -163,6 +182,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
    }
 
+   /// Starts a background task that polls `telemetryClient` and forwards latest updates to `renderer` on the main actor.
    private func startTelemetryPump() {
       telemetryTask?.cancel()
       let initial = settings
@@ -178,6 +198,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
    }
 
+   /// Updates the preview window title bar with the active palette, camera mode, and override flags.
    private func refreshWindowTitle() {
       guard let renderer else {
          return
@@ -194,6 +215,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 @main
 @MainActor
 enum VigiliaPreviewMain {
+   /// Launches the shared `NSApplication` run loop with `PreviewAppDelegate`.
    static func main() {
       let app = NSApplication.shared
       app.setActivationPolicy(.regular)

@@ -4,26 +4,91 @@ using Vortice.Direct3D;
 
 namespace Vigilia.Windows;
 
+/// <summary>
+/// Houses all 15 HLSL Shader Model 5.0 sources for the Metropolis pipeline along with runtime compilation and validation helpers.
+/// </summary>
 internal static class MetropolisShaders
 {
+   /// <summary>
+   /// Vertex shader that synthesizes a fullscreen clip-space triangle from <c>SV_VertexID</c> with no vertex buffer.
+   /// </summary>
    public const string FullscreenVertexSource = """
+      static const uint UvMask = 2u;
+      static const float NdcScale = 2.0;
+      static const float NdcBias = 1.0;
+      static const float FarPlaneDepth = 0.9999;
+
       struct VSOut
       {
          float4 Pos : SV_POSITION;
          float2 Uv  : TEXCOORD0;
       };
 
+      // Generates a fullscreen triangle vertex directly from SV_VertexID.
+      // Inputs: vid - vertex index in [0..2].
+      // Output: clip-space position at far plane depth and [0..1] screen UV.
       VSOut MainVS(uint vid : SV_VertexID)
       {
          VSOut o;
-         float2 uv = float2((vid << 1) & 2, vid & 2);
+         float2 uv = float2((vid << 1) & UvMask, vid & UvMask);
          o.Uv = uv;
-         o.Pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.9999, 1.0);
+         o.Pos = float4(uv.x * NdcScale - NdcBias, NdcBias - uv.y * NdcScale, FarPlaneDepth, 1.0);
          return o;
       }
       """;
 
+   /// <summary>
+   /// Pixel shader that renders the procedural nocturnal overcast sky dome, drifting cloud deck, and urban horizon glow.
+   /// </summary>
    public const string SkyPixelSource = """
+      static const float2 HashScale = float2(123.34, 456.21);
+      static const float HashDotBias = 45.32;
+      static const float SmoothstepCubicA = 3.0;
+      static const float SmoothstepCubicB = 2.0;
+      static const int FbmOctaveCount = 5;
+      static const float FbmInitialAmplitude = 0.5;
+      static const float FbmAmplitudeDecay = 0.5;
+      static const float FbmLacunarity = 2.04;
+      static const float2x2 FbmRotation = float2x2(0.80, 0.60, -0.60, 0.80);
+
+      static const float NdcScale = 2.0;
+      static const float NdcBias = 1.0;
+      static const float SafeDivEpsilon = 1e-5;
+      static const float HorizonExponent = 3.2;
+
+      static const float CloudElevBias = 0.22;
+      static const float CloudUvScale = 1.45;
+      static const float2 CloudDriftSpeed = float2(0.006, -0.003);
+      static const float CloudLayer1Scale = 1.15;
+      static const float CloudLayer2Scale = 2.35;
+      static const float CloudLayer2DriftX = 0.010;
+      static const float CloudLayer1Weight = 0.72;
+      static const float CloudLayer2Weight = 0.35;
+      static const float CloudMaskMin = 0.32;
+      static const float CloudMaskMax = 0.82;
+      static const float CloudHorizonFadeTop = 0.22;
+      static const float CloudZenithAtten = 0.65;
+
+      static const float CenterGlowAzScale = 2.4;
+      static const float CenterGlowElevDecay = 5.0;
+      static const float BottleneckGlowAzOffset = 0.52;
+      static const float BottleneckGlowAzScale = 3.8;
+      static const float BottleneckGlowElevDecay = 6.5;
+      static const float SecondaryGlowAzOffset = 0.50;
+      static const float SecondaryGlowAzScale = 3.8;
+      static const float SecondaryGlowElevDecay = 6.8;
+
+      static const float CloudHorizonBoost = 1.32;
+      static const float CloudPrimaryGlowWeight = 0.042;
+      static const float CloudBottleneckGlowWeight = 0.048;
+      static const float CloudSecondaryGlowWeight = 0.028;
+      static const float CloudCompositeWeight = 0.70;
+      static const float MistBandElevDecay = 11.0;
+      static const float MistHorizonWeight = 0.38;
+      static const float MistPrimaryWeight = 0.020;
+      static const float MistBottleneckWeight = 0.026;
+      static const float NightDimFactor = 0.28;
+
       cbuffer SkyConstants : register(b0)
       {
          row_major float4x4 uInvVP;
@@ -42,46 +107,57 @@ internal static class MetropolisShaders
          float2 Uv  : TEXCOORD0;
       };
 
+      // Computes a deterministic 2D-to-1D pseudo-random hash in [0, 1).
+      // Inputs: p - 2D integer lattice coordinates.
+      // Output: scalar pseudo-random value in [0, 1).
       float Hash21(float2 p)
       {
-         p = frac(p * float2(123.34, 456.21));
-         p += dot(p, p + 45.32);
+         p = frac(p * HashScale);
+         p += dot(p, p + HashDotBias);
          return frac(p.x * p.y);
       }
 
+      // Evaluates smooth bilinear value noise over a 2D coordinate domain.
+      // Inputs: p - continuous 2D noise coordinates.
+      // Output: smoothly interpolated noise value in [0, 1].
       float Noise2D(float2 p)
       {
          float2 i = floor(p);
          float2 f = frac(p);
-         f = f * f * (3.0 - 2.0 * f);
+         f = f * f * (SmoothstepCubicA - SmoothstepCubicB * f);
          return lerp(
             lerp(Hash21(i), Hash21(i + float2(1.0, 0.0)), f.x),
             lerp(Hash21(i + float2(0.0, 1.0)), Hash21(i + float2(1.0, 1.0)), f.x),
             f.y);
       }
 
+      // Accumulates five rotated octaves of 2D fractional Brownian motion for nocturnal clouds.
+      // Inputs: p - base 2D cloud domain coordinates.
+      // Output: accumulated fBM scalar density.
       float Fbm(float2 p)
       {
          float v = 0.0;
-         float a = 0.5;
-         float2x2 m = float2x2(0.80, 0.60, -0.60, 0.80);
+         float a = FbmInitialAmplitude;
          [unroll]
-         for(int i = 0; i < 5; i++)
+         for(int i = 0; i < FbmOctaveCount; i++)
          {
             v += a * Noise2D(p);
-            p = mul(p, m) * 2.04;
-            a *= 0.5;
+            p = mul(p, FbmRotation) * FbmLacunarity;
+            a *= FbmAmplitudeDecay;
          }
          return v;
       }
 
+      // Shades the procedural sky dome, overcast cloud layers, and directional fleet horizon glow.
+      // Inputs: input - fullscreen pixel attributes with clip position and screen UV.
+      // Output: linear HDR sky radiance color with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
-         float2 ndcXY = float2(input.Uv.x * 2.0 - 1.0, 1.0 - input.Uv.y * 2.0);
+         float2 ndcXY = float2(input.Uv.x * NdcScale - NdcBias, NdcBias - input.Uv.y * NdcScale);
          float4 ndcNear = mul(float4(ndcXY, 0.0, 1.0), uInvVP);
          float4 ndcFar  = mul(float4(ndcXY, 1.0, 1.0), uInvVP);
-         float3 wNear = ndcNear.xyz / max(abs(ndcNear.w), 1e-5) * sign(ndcNear.w);
-         float3 wFar  = ndcFar.xyz / max(abs(ndcFar.w), 1e-5) * sign(ndcFar.w);
+         float3 wNear = ndcNear.xyz / max(abs(ndcNear.w), SafeDivEpsilon) * sign(ndcNear.w);
+         float3 wFar  = ndcFar.xyz / max(abs(ndcFar.w), SafeDivEpsilon) * sign(ndcFar.w);
          float3 rd = normalize(wFar - wNear);
          if(uParams.x < 0.0)
          {
@@ -91,33 +167,40 @@ internal static class MetropolisShaders
          float time = uCamPosTime.w;
          float night = uParams.y;
          float elev = saturate(rd.y);
-         float horiz = pow(max(1.0 - elev, 1e-5), 3.2);
+         float horiz = pow(max(1.0 - elev, SafeDivEpsilon), HorizonExponent);
          float3 col = lerp(uSkyZenith.rgb, uSkyHorizon.rgb, horiz);
 
-         float2 cloudUv = rd.xz / (rd.y + 0.22) * 1.45 + float2(time * 0.006, -time * 0.003);
-         float c1 = Fbm(cloudUv * 1.15);
-         float c2 = Fbm(cloudUv * 2.35 - float2(time * 0.010, 0.0));
-         float cloudMask = smoothstep(0.32, 0.82, c1 * 0.72 + c2 * 0.35) * smoothstep(0.0, 0.22, elev) * (1.0 - elev * 0.65);
+         float2 cloudUv = rd.xz / (rd.y + CloudElevBias) * CloudUvScale + time * CloudDriftSpeed;
+         float c1 = Fbm(cloudUv * CloudLayer1Scale);
+         float c2 = Fbm(cloudUv * CloudLayer2Scale - float2(time * CloudLayer2DriftX, 0.0));
+         float cloudMask = smoothstep(CloudMaskMin, CloudMaskMax, c1 * CloudLayer1Weight + c2 * CloudLayer2Weight)
+            * smoothstep(0.0, CloudHorizonFadeTop, elev)
+            * (1.0 - elev * CloudZenithAtten);
 
          float az = atan2(rd.x, -rd.z);
-         float centerGlow = exp(-pow(az * 2.4, 2.0)) * exp(-elev * 5.0);
-         float westGlow   = exp(-pow((az + 0.52) * 3.8, 2.0)) * exp(-elev * 6.5);
-         float eastGlow   = exp(-pow((az - 0.50) * 3.8, 2.0)) * exp(-elev * 6.8);
+         float centerGlow = exp(-pow(az * CenterGlowAzScale, 2.0)) * exp(-elev * CenterGlowElevDecay);
+         float bottleneckGlow = exp(-pow((az + BottleneckGlowAzOffset) * BottleneckGlowAzScale, 2.0)) * exp(-elev * BottleneckGlowElevDecay);
+         float secondaryGlow  = exp(-pow((az - SecondaryGlowAzOffset) * SecondaryGlowAzScale, 2.0)) * exp(-elev * SecondaryGlowElevDecay);
 
-         float3 cloudTint = uSkyHorizon.rgb * 1.32
-            + uPrimary.rgb * (0.042 * centerGlow)
-            + uCrimson.rgb * (0.048 * westGlow)
-            + uSecondary.rgb * (0.028 * eastGlow);
+         float3 cloudTint = uSkyHorizon.rgb * CloudHorizonBoost
+            + uPrimary.rgb * (CloudPrimaryGlowWeight * centerGlow)
+            + uCrimson.rgb * (CloudBottleneckGlowWeight * bottleneckGlow)
+            + uSecondary.rgb * (CloudSecondaryGlowWeight * secondaryGlow);
 
-         col += cloudTint * cloudMask * 0.70;
-         float mistBand = exp(-elev * 11.0);
-         col += (uSkyHorizon.rgb * 0.38 + uPrimary.rgb * 0.020 * centerGlow + uCrimson.rgb * 0.026 * westGlow) * mistBand;
-         col *= (1.0 - night * 0.28);
+         col += cloudTint * cloudMask * CloudCompositeWeight;
+         float mistBand = exp(-elev * MistBandElevDecay);
+         col += (uSkyHorizon.rgb * MistHorizonWeight
+            + uPrimary.rgb * MistPrimaryWeight * centerGlow
+            + uCrimson.rgb * MistBottleneckWeight * bottleneckGlow) * mistBand;
+         col *= (1.0 - night * NightDimFactor);
 
          return float4(col, 1.0);
       }
       """;
 
+   /// <summary>
+   /// Vertex shader for procedural fleet towers, skyline buildings, and suspended optical viaducts.
+   /// </summary>
    public const string BuildingVertexSource = """
       cbuffer BuildingConstants : register(b0)
       {
@@ -133,9 +216,9 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
-         float4 uHeroLoads0;      // x=slot0, y=slot1, z=slot2, w=slot3
-         float4 uHeroLoads1;      // x=slot4, y=bottleneck0, z=bottleneck1, w=bottleneck2
-         float4 uHeroBottleneckB; // x=bottleneck3, y=bottleneck4, z=unused, w=unused
+         float4 uHeroLoads0;      // x=PrimaryHost, y=BottleneckPeer, z=SecondaryPeer, w=TertiaryPeer
+         float4 uHeroLoads1;      // x=OfflineLattice, y=hotPrimaryHost, z=hotBottleneckPeer, w=hotSecondaryPeer
+         float4 uHeroBottleneckB; // x=hotTertiaryPeer, y=hotOfflineLattice, z=unused, w=unused
       };
 
       struct VSIn
@@ -155,6 +238,9 @@ internal static class MetropolisShaders
          nointerpolation float4 Meta : TEXCOORD3;
       };
 
+      // Transforms building vertices into clip space, mirroring Y for planar reflection passes.
+      // Inputs: input - object/world vertex position, normal, UV, and architectural metadata.
+      // Output: interpolated world position, unit normal, UV, and flat metadata for pixel shading.
       VSOut MainVS(VSIn input)
       {
          float3 p = input.Pos;
@@ -175,7 +261,425 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Pixel shader implementing physically based shading, analytical curtain-wall mullions, and 3D interior room mapping.
+   /// </summary>
    public const string BuildingPixelSource = """
+      // Mathematical and numerical safety constants
+      static const float PI = 3.14159265;
+      static const float TwoPi = 6.28318;
+      static const float SafeLenSqEpsilon = 1e-10;
+      static const float SafeDivEpsilon = 1e-5;
+      static const float DirectLightEpsilon = 1e-4;
+      static const float SmoothstepCubicA = 3.0;
+      static const float SmoothstepCubicB = 2.0;
+      static const float HalfScale = 0.5;
+      static const float DoubleScale = 2.0;
+
+      // Integer and float hash constants
+      static const uint HashXorSeed = 61u;
+      static const uint HashShift16 = 16u;
+      static const uint HashMul9 = 9u;
+      static const uint HashShift4 = 4u;
+      static const uint HashMulPrime = 0x27d4eb2du;
+      static const uint HashShift15 = 15u;
+      static const int HashCoordBias = 65536;
+      static const uint HashPrimeA = 374761393u;
+      static const uint HashPrimeB = 668265263u;
+      static const uint HashPrimeC = 2246822519u;
+      static const uint HashPrimeSalt = 3266489917u;
+      static const uint HashMantissaMask = 0x00FFFFFFu;
+      static const float HashInvScale = 1.0 / 16777216.0;
+      static const float FloatHashScale = 0.1031;
+      static const float FloatHashBias2D = 33.33;
+      static const float FloatHashBias3D = 31.32;
+
+      // Architectural hero role bands and slot thresholds
+      static const float RoleBackgroundThreshold = 0.5;
+      static const float RolePrimaryHost = 1.5;
+      static const float RoleBottleneckPeer = 2.5;
+      static const float RoleSecondaryPeer = 3.5;
+      static const float RoleTertiaryPeer = 4.5;
+      static const float RoleOfflineLattice = 5.5;
+      static const float HotActiveThreshold = 0.5;
+      static const float StandbyLoadThreshold = 0.005;
+
+      // Part type and viaduct classification thresholds
+      static const float ViaductBuildingIdMin = 499.0;
+      static const float WallNormalYMax = 0.55;
+      static const float RefUpNormalYLimit = 0.92;
+      static const float PartPilasterMin = 0.5;
+      static const float PartMastMin = 1.5;
+      static const float PartMastMax = 2.5;
+      static const float PartCoveMin = 2.5;
+      static const float PartCoveMax = 3.5;
+      static const float PartLatticeMin = 3.5;
+      static const float PartLouverMin = 4.5;
+
+      // PBR microfacet and environment constants
+      static const float SmithKDivisor = 8.0;
+      static const float DirectMinNdotV = 0.002;
+      static const float DirectRoughnessFloor = 0.16;
+      static const float DirectSpecDenomFactor = 4.0;
+      static const float3 DirectSpecMaxClamp = float3(1.6, 1.6, 1.6);
+      static const float EnvHorizonExp = 4.5;
+      static const float EnvSkyZenithBoost = 1.12;
+      static const float EnvSkyHorizonBoost = 1.80;
+      static const float EnvSkyGradExp = 2.8;
+      static const float EnvCloudMinElev = 0.08;
+      static const float EnvCloudElevBias = 0.30;
+      static const float EnvCloudUvScale = 1.15;
+      static const float2 EnvCloudDrift = float2(0.004, -0.002);
+      static const float EnvCloudLayer1Scale = 1.05;
+      static const float EnvCloudLayer2Scale = 2.10;
+      static const float2 EnvCloudLayer2Offset = float2(7.3, -4.1);
+      static const float EnvCloudLayer1Weight = 0.68;
+      static const float EnvCloudLayer2Weight = 0.34;
+      static const float EnvCloudMaskMin = 0.34;
+      static const float EnvCloudMaskMax = 0.84;
+      static const float EnvCloudHorizonFade = 0.22;
+      static const float EnvCloudZenithFade = 0.68;
+      static const float EnvCloudHorizonScale = 1.60;
+      static const float3 EnvCloudBaseTint = float3(0.042, 0.058, 0.088);
+      static const float EnvCloudPrimaryTint = 0.022;
+      static const float EnvCloudRoughAtten = 0.65;
+      static const float EnvBottleneckAzOffset = 0.55;
+      static const float EnvSecondaryAzOffset = 0.52;
+      static const float EnvUrbanAzScale = 2.6;
+      static const float3 EnvUrbanBaseColor = float3(0.075, 0.088, 0.115);
+      static const float EnvUrbanHorizonBoost = 1.05;
+      static const float EnvUrbanBottleneckWeight = 0.065;
+      static const float EnvUrbanPrimaryWeight = 0.040;
+      static const float EnvUrbanSecondaryWeight = 0.032;
+      static const float EnvUrbanBandElevCenter = 0.025;
+      static const float EnvUrbanBandElevDecay = 8.5;
+      static const float3 KeyMoonDir = float3(0.32, 0.72, 0.62);
+      static const float EnvMoonSpecSharp = 28.0;
+      static const float EnvMoonSpecRough = 3.5;
+      static const float3 EnvMoonSpecColor = float3(0.20, 0.28, 0.42);
+      static const float EnvGroundMaskHigh = 0.02;
+      static const float EnvGroundMaskLow = -0.16;
+      static const float EnvGroundZenithScale = 0.42;
+      static const float3 EnvGroundGlowColor = float3(0.045, 0.055, 0.075);
+      static const float EnvGroundGlowDecay = 3.5;
+      static const float EnvSmoothZenithScale = 0.65;
+      static const float3 EnvSmoothZenithTint = float3(0.010, 0.014, 0.022);
+      static const float EnvSmoothHorizonScale = 1.25;
+      static const float3 EnvSmoothHorizonTint = float3(0.024, 0.028, 0.038);
+      static const float EnvSmoothHorizWeight = 0.65;
+      static const float EnvSmoothUpWeight = 0.35;
+      static const float EnvRoughBlendScale = 1.15;
+
+      // Interior room raycast, occupancy, and color-temperature constants
+      static const uint SaltRoomSeed = 1u;
+      static const uint SaltFloorSeed = 2u;
+      static const uint SaltSuiteSeed = 3u;
+      static const uint SaltRoomDepth = 4u;
+      static const uint SaltRoomTemp = 5u;
+      static const uint SaltBlindSeed = 6u;
+      static const uint SaltRoomBrightness = 7u;
+      static const uint SaltArchetype = 11u;
+      static const uint SaltBayWidth = 13u;
+      static const int SuiteCellStride = 3;
+      static const float LobbyMaxHeight = 3.4;
+      static const float OccDefault = 0.64;
+      static const float OccLobby = 0.20;
+      static const float OccStandbyHero = 0.85;
+      static const float OccHeroBase = 0.58;
+      static const float OccHeroLoadWeight = 0.16;
+      static const float OccHeroHotWeight = 0.14;
+      static const float OccBgFloorActiveThresh = 0.34;
+      static const float OccBgSuiteClusterThresh = 0.36;
+      static const float OccBgActive = 0.46;
+      static const float OccBgQuiet = 0.87;
+      static const float RoomDepthBase = 1.45;
+      static const float RoomDepthVar = 0.65;
+      static const float RoomUvClampMin = 0.002;
+      static const float RoomUvClampMax = 0.998;
+      static const float RoomRayXScale = 0.72;
+      static const float RoomRayZMax = -0.08;
+      static const float3 RoomWarmAlabaster = float3(1.00, 0.88, 0.71);
+      static const float3 RoomWarmTungsten = float3(0.98, 0.76, 0.52);
+      static const float3 RoomCoolSlateBlue = float3(0.72, 0.83, 0.94);
+      static const float3 RoomHeroCoreBlue = float3(0.64, 0.80, 0.96);
+      static const float3 RoomSecondaryMint = float3(0.76, 0.90, 0.88);
+      static const float3 RoomBottleneckOrange = float3(1.00, 0.62, 0.36);
+      static const float3 RoomBottleneckRedBias = float3(0.25, 0.12, 0.08);
+      static const float RoomTempTungstenMin = 0.36;
+      static const float RoomTempCoolMin = 0.62;
+      static const float LobbyWarmBlend = 0.55;
+      static const float PrimaryHostBlueBlend = 0.50;
+      static const float PrimaryHostHotWarmMix = 0.45;
+      static const float PrimaryHostHotBlend = 0.45;
+      static const float BottleneckHeatCenter = 0.52;
+      static const float BottleneckHeatWidth = 2.5;
+      static const float BottleneckHeatBase = 0.45;
+      static const float BottleneckHeatBandWeight = 0.35;
+      static const float BottleneckHeatHotWeight = 0.25;
+      static const float BottleneckCrimsonScale = 0.95;
+      static const float BottleneckCrimsonMix = 0.32;
+      static const float SecondaryPeerMintBlend = 0.42;
+      static const float TertiaryPeerWarmBlend = 0.45;
+      static const float StandbyRoomDim = 0.48;
+      static const float RoomCornerAoX = 0.28;
+      static const float RoomCornerAoY = 0.22;
+      static const float RoomDepthAttenRate = 1.15;
+      static const float CeilPanelXOuter = 0.86;
+      static const float CeilPanelXInner = 0.32;
+      static const float CeilPanelDepthFar = 0.95;
+      static const float CeilPanelDepthNear = 0.15;
+      static const float3 CeilBaseColor = float3(0.14, 0.15, 0.18);
+      static const float CeilWashBase = 0.62;
+      static const float CeilPanelBoost = 1.35;
+      static const float FloorPoolExp = 1.5;
+      static const float FloorPoolDepthFade = 0.55;
+      static const float FloorWashBase = 0.14;
+      static const float FloorPoolBoost = 0.24;
+      static const float WallDownwashLow = 0.30;
+      static const float WallDownwashHigh = 0.98;
+      static const float WallDownwashYMin = -0.95;
+      static const float WallDownwashYMax = 0.88;
+      static const float BackWallColStrength = 0.14;
+      static const float BackWallColStart = 0.86;
+      static const float BackWallColEnd = 0.96;
+      static const float3 BackWallTint = float3(0.52, 0.50, 0.48);
+      static const float SideWallDownwashLow = 0.28;
+      static const float SideWallDownwashHigh = 0.92;
+      static const float3 SideWallTint = float3(0.42, 0.41, 0.43);
+      static const float DetailFadeCutoff = 0.02;
+      static const float MidPartitionDepthFrac = 0.48;
+      static const float RackFreqX = 1.5;
+      static const float RackEdgeLow = 0.14;
+      static const float RackEdgeHigh = 0.26;
+      static const float RackTopLow = 0.76;
+      static const float RackTopHigh = 0.64;
+      static const float RackStatusBarY = 0.42;
+      static const float RackStatusBarSharpness = 14.0;
+      static const float3 RackCabinetBase = float3(0.035, 0.042, 0.054);
+      static const float RackStatusBarGain = 0.45;
+      static const float RackSilhouetteOpacity = 0.68;
+      static const float DeskTopY = -0.28;
+      static const float DeskBotY = -0.44;
+      static const float DeskEdgeOuter = 0.84;
+      static const float DeskEdgeInner = 0.66;
+      static const float PillarStartX = 0.66;
+      static const float PillarEndX = 0.80;
+      static const float PillarSeedThresh = 0.50;
+      static const float OfficeSilhouetteDarken = 0.58;
+      static const float BlindSeedThresh = 0.62;
+      static const float BlindDropBase = 0.28;
+      static const float BlindDropHashMul = 5.7;
+      static const float BlindDropVar = 0.36;
+      static const float BlindDefaultDrop = 0.06;
+      static const float BlindFeather = 0.05;
+      static const float BlindShadeAtten = 0.42;
+      static const float3 DarkInteriorBase = float3(0.014, 0.020, 0.030);
+      static const float DarkInteriorDepthMin = 0.58;
+      static const float DarkInteriorDepthSpan = 0.42;
+      static const float RoomBrightnessBase = 0.78;
+      static const float RoomBrightnessVar = 0.42;
+      static const float LobbyBrightnessBoost = 1.24;
+      static const float BottleneckPulseAmp = 0.08;
+      static const float BottleneckPulseSpeed = 2.6;
+      static const float BottleneckPulseHeightFreq = 0.10;
+      static const float BottleneckPulseSpikeBoost = 0.18;
+      static const float AvgLitLuminanceScale = 0.46;
+
+      // Material, curtain-wall facade, lighting, and fog constants
+      static const float3 DefaultAlbedoDark = float3(0.048, 0.056, 0.068);
+      static const float3 DefaultAlbedoLight = float3(0.074, 0.082, 0.094);
+      static const float DefaultMetallic = 0.62;
+      static const float DefaultRoughness = 0.36;
+      static const float3 DielectricBaseF0 = float3(0.04, 0.04, 0.04);
+      static const float3 GlassDielectricF0 = float3(0.06, 0.068, 0.078);
+
+      static const float ViaductSeamScale = 0.16;
+      static const float ViaductSeamMinFw = 0.008;
+      static const float ViaductSeamFadeStart = 0.14;
+      static const float ViaductSeamFadeEnd = 0.48;
+      static const float ViaductSeamWidthMul = 1.5;
+      static const float ViaductSeamWidthBias = 0.012;
+      static const float3 ViaductRailAlbedo = float3(0.032, 0.039, 0.050);
+      static const float ViaductRailSeamDarken = 0.22;
+      static const float ViaductRailMetallic = 0.92;
+      static const float ViaductRailRoughness = 0.22;
+      static const float ViaductGlintUvY = 0.84;
+      static const float ViaductGlintSharpness = 28.0;
+      static const float3 ViaductGlintHighlight = float3(0.76, 0.88, 1.0);
+      static const float ViaductGlintMix = 0.55;
+      static const float ViaductGlintGain = 0.09;
+      static const float3 ViaductSpineAlbedo = float3(0.016, 0.021, 0.029);
+      static const float ViaductSpineSeamDarken = 0.28;
+      static const float ViaductSpineMetallic = 0.86;
+      static const float ViaductSpineRoughness = 0.28;
+      static const float ViaductUndersideNormalY = -0.25;
+      static const float ViaductUndersideAo = 0.45;
+      static const float ViaductTopAo = 0.88;
+
+      static const float LouverHeightFreq = 4.5;
+      static const float LouverFadeStart = 0.18;
+      static const float LouverFadeEnd = 0.65;
+      static const float3 LouverAlbedo = float3(0.026, 0.031, 0.039);
+      static const float LouverMetallic = 0.72;
+      static const float LouverRoughness = 0.42;
+      static const float LouverAoBase = 0.64;
+      static const float LouverAoSpan = 0.36;
+      static const float LouverNormalPerturb = 0.16;
+
+      static const float3 OfflineLatticeAlbedo = float3(0.050, 0.058, 0.068);
+      static const float OfflineLatticeMetallic = 0.86;
+      static const float OfflineLatticeRoughness = 0.34;
+
+      static const float StructuralToneBase = 0.92;
+      static const float StructuralToneAmp = 0.14;
+      static const float StructuralNoiseFreq = 0.22;
+      static const float3 RoofConcreteAlbedo = float3(0.026, 0.030, 0.037);
+      static const float RoofConcreteMetallic = 0.06;
+      static const float RoofRoughMin = 0.42;
+      static const float RoofRoughMax = 0.82;
+      static const float RoofRoughToneLow = 0.30;
+      static const float RoofRoughToneHigh = 0.75;
+      static const float StoneArchetypeMin = 0.48;
+      static const float StoneArchetypeMax = 0.78;
+      static const float3 StoneFrameAlbedo = float3(0.048, 0.052, 0.060);
+      static const float MetalFrameBoost = 1.45;
+      static const float3 MetalFrameBias = float3(0.024, 0.030, 0.040);
+      static const float StoneMetallic = 0.10;
+      static const float MetalFrameMetallic = 0.78;
+      static const float StoneRoughness = 0.74;
+      static const float MetalFrameRoughness = 0.34;
+
+      static const float HeroFloorHeight = 1.65;
+      static const float BgFloorHeightMin = 1.55;
+      static const float BgFloorHeightMax = 1.85;
+      static const float HeroBayWidth = 1.25;
+      static const float BgBayWidthMin = 1.08;
+      static const float BgBayWidthMax = 1.48;
+      static const float2 GridMinFwidth = float2(0.002, 0.002);
+      static const float MullionFadeStart = 0.28;
+      static const float MullionFadeEnd = 0.72;
+      static const float DetailFadeStart = 0.14;
+      static const float DetailFadeEnd = 0.58;
+      static const float ArchetypeSleekMax = 0.42;
+      static const float ArchetypeClassicMax = 0.75;
+      static const float MullionWidthSleek = 0.080;
+      static const float MullionWidthClassic = 0.135;
+      static const float MullionWidthModern = 0.095;
+      static const float SpandrelBotLobby = 0.07;
+      static const float SpandrelBotSleek = 0.18;
+      static const float SpandrelBotStandard = 0.25;
+      static const float SpandrelTopSleek = 0.92;
+      static const float SpandrelTopStandard = 0.89;
+      static const float MullionAaScale = 1.35;
+      static const float MullionAaMin = 0.018;
+      static const float FacadeBaseFadeLow = 0.35;
+      static const float FacadeBaseFadeHigh = 0.55;
+      static const float FacadeTopFadeOuter = 0.55;
+      static const float FacadeTopFadeInner = 0.85;
+      static const float PaneDivisorFloor = 0.1;
+      static const float GlassPillowX = 0.012;
+      static const float GlassPillowY = 0.010;
+      static const float StonePierArchetypeMax = 0.72;
+      static const float FacadeMetalBoost = 1.35;
+      static const float3 FacadeMetalBias = float3(0.022, 0.028, 0.038);
+      static const float3 SmokedGlassAlbedo = float3(0.011, 0.018, 0.028);
+      static const float SmokedGlassMetallic = 0.04;
+      static const float FacadeStoneRough = 0.72;
+      static const float SmokedGlassRough = 0.12;
+      static const float SubpixelRoughLift = 0.18;
+      static const float FacadeRoughMax = 0.85;
+      static const float GlassMaskEpsilon = 0.01;
+
+      static const float3 CoveBezelAlbedo = float3(0.045, 0.054, 0.066);
+      static const float CoveBezelMetallic = 0.88;
+      static const float CoveBezelRoughness = 0.24;
+      static const float CoveSoftBase = 0.55;
+      static const float CoveSoftSpan = 0.45;
+      static const float CoveSoftExp = 0.6;
+      static const float CoveStandbyGain = 0.08;
+      static const float CovePrimaryPulseBase = 0.92;
+      static const float CovePrimaryPulseAmp = 0.08;
+      static const float CovePrimaryPulseSpeed = 1.8;
+      static const float CovePrimaryPulseYFreq = 0.08;
+      static const float3 CovePrimaryHighlight = float3(0.75, 0.92, 1.0);
+      static const float CovePrimaryMix = 0.45;
+      static const float CovePrimaryGain = 0.42;
+      static const float CoveBottleneckPulseBase = 0.92;
+      static const float CoveBottleneckPulseAmp = 0.12;
+      static const float CoveBottleneckPulseSpeed = 2.8;
+      static const float CoveBottleneckPulseYFreq = 0.10;
+      static const float CoveBottleneckSpikeBoost = 0.22;
+      static const float3 CoveBottleneckAccent = float3(1.0, 0.42, 0.16);
+      static const float CoveBottleneckMix = 0.35;
+      static const float CoveBottleneckGain = 0.58;
+      static const float CoveSecondaryGain = 0.44;
+      static const float CoveTertiaryMix = 0.30;
+      static const float CoveTertiaryGain = 0.44;
+
+      static const float3 MastAlbedo = float3(0.032, 0.038, 0.046);
+      static const float MastMetallic = 0.88;
+      static const float MastRoughness = 0.30;
+      static const float MastTipExtraHeight = 14.0;
+      static const float MastTipSmoothStart = 0.94;
+      static const float MastBeaconPulseSpeed = 2.2;
+      static const float MastBeaconPhaseMul = 1.7;
+      static const float3 MastBeaconColor = float3(1.0, 0.14, 0.06);
+      static const float MastBeaconGain = 1.35;
+
+      static const float CanyonAoMin = 0.32;
+      static const float CanyonAoHeight = 24.0;
+      static const float MinNdotV = 0.001;
+      static const float EnvSpecRoughAtten = 0.76;
+      static const float EnvSpecOpaqueGain = 0.78;
+      static const float EnvSpecGlassGain = 1.42;
+      static const float EnvDiffRoughness = 0.94;
+      static const float EnvDiffWeight = 0.65;
+      static const float3 RimLightDir = float3(-0.62, 0.38, -0.58);
+      static const float3 KeyLightRadiance = float3(0.44, 0.54, 0.74) * 1.05;
+      static const float3 RimLightRadiance = float3(0.14, 0.22, 0.34) * 0.72;
+      static const float BounceDecay = 0.038;
+      static const float3 BounceLightColor = float3(0.16, 0.15, 0.18);
+
+      static const float ViaductSpillScale = 0.28;
+      static const float BuildingSpillScale = 0.72;
+      static const float3 PrimaryHostLightPos = float3(0.0, 32.0, 0.0);
+      static const float PrimaryHostLightFalloff = 0.00072;
+      static const float PrimaryHostLightGain = 1.25;
+      static const float3 BottleneckPeerLightPos = float3(-66.0, 34.0, -18.0);
+      static const float BottleneckPeerLightFalloff = 0.00050;
+      static const float BottleneckPeerMinIntensity = 0.08;
+      static const float BottleneckPeerLoadWeight = 0.70;
+      static const float BottleneckPeerHotWeight = 0.75;
+      static const float BottleneckPeerPulseAmp = 0.08;
+      static const float BottleneckPeerPulseSpeed = 2.8;
+      static const float BottleneckPeerSpikeBoost = 0.24;
+      static const float BottleneckPeerLightGain = 1.65;
+      static const float3 SecondaryPeerLightPos = float3(64.0, 28.0, -16.0);
+      static const float SecondaryPeerLightFalloff = 0.00078;
+      static const float SecondaryPeerMinIntensity = 0.08;
+      static const float SecondaryPeerLoadWeight = 0.75;
+      static const float SecondaryPeerLightGain = 1.20;
+
+      static const float3 GlassInteriorTint = float3(0.84, 0.86, 0.90);
+      static const float NightInteriorDim = 0.16;
+      static const float NightEmissiveDim = 0.15;
+      static const float DistFogDensity = 0.0030;
+      static const float DistFogExp = 1.70;
+      static const float HeightFogDecay = 0.068;
+      static const float HeightFogDistDensity = 0.0058;
+      static const float HeightFogWeight = 0.32;
+      static const float FogMaxAmt = 0.94;
+      static const float FogBaseBoost = 1.12;
+      static const float FogBottleneckGain = 0.045;
+      static const float FogBottleneckDecay = 0.028;
+      static const float FogBottleneckSpikeBoost = 0.26;
+      static const float FogPrimaryGain = 0.028;
+      static const float FogPrimaryDecay = 0.028;
+      static const float FogSecondaryGain = 0.022;
+      static const float FogSecondaryDecay = 0.032;
+      static const float NightFogDim = 0.24;
+      static const float BuildingHdrMaxClamp = 2.2;
+
       cbuffer BuildingConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -190,9 +694,9 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
-         float4 uHeroLoads0;      // x=slot0, y=slot1, z=slot2, w=slot3
-         float4 uHeroLoads1;      // x=slot4, y=bottleneck0, z=bottleneck1, w=bottleneck2
-         float4 uHeroBottleneckB; // x=bottleneck3, y=bottleneck4, z=unused, w=unused
+         float4 uHeroLoads0;      // x=PrimaryHost, y=BottleneckPeer, z=SecondaryPeer, w=TertiaryPeer
+         float4 uHeroLoads1;      // x=OfflineLattice, y=hotPrimaryHost, z=hotBottleneckPeer, w=hotSecondaryPeer
+         float4 uHeroBottleneckB; // x=hotTertiaryPeer, y=hotOfflineLattice, z=unused, w=unused
       };
 
       struct PSIn
@@ -204,32 +708,42 @@ internal static class MetropolisShaders
          nointerpolation float4 Meta : TEXCOORD3;
       };
 
-      static const float PI = 3.14159265;
-
+      // Applies a 32-bit integer avalanche mix for artifact-free procedural seeding.
+      // Inputs: x - unsigned 32-bit seed integer.
+      // Output: well-mixed unsigned 32-bit hash value.
       uint HashUint(uint x)
       {
-         x = (x ^ 61u) ^ (x >> 16u);
-         x *= 9u;
-         x = x ^ (x >> 4u);
-         x *= 0x27d4eb2du;
-         x = x ^ (x >> 15u);
+         x = (x ^ HashXorSeed) ^ (x >> HashShift16);
+         x *= HashMul9;
+         x = x ^ (x >> HashShift4);
+         x *= HashMulPrime;
+         x = x ^ (x >> HashShift15);
          return x;
       }
 
+      // Produces a deterministic [0, 1) float hash from room/building integer indices and a salt.
+      // Inputs: a, b - signed cell coordinates; c - building ID; salt - feature channel salt.
+      // Output: uniform pseudo-random float in [0, 1).
       float HashInt(int a, int b, uint c, uint salt)
       {
-         uint h = HashUint((uint)(a + 65536) * 374761393u
-            ^ HashUint((uint)(b + 65536) * 668265263u)
-            ^ HashUint(c * 2246822519u + salt * 3266489917u));
-         return (float)(h & 0x00FFFFFFu) * (1.0 / 16777216.0);
+         uint h = HashUint((uint)(a + HashCoordBias) * HashPrimeA
+            ^ HashUint((uint)(b + HashCoordBias) * HashPrimeB)
+            ^ HashUint(c * HashPrimeC + salt * HashPrimeSalt));
+         return (float)(h & HashMantissaMask) * HashInvScale;
       }
 
+      // Normalizes a 3D vector while guarding against zero-length NaN propagation.
+      // Inputs: v - vector to normalize; fallback - unit fallback when v is degenerate.
+      // Output: unit-length direction vector.
       float3 SafeNormalize(float3 v, float3 fallback)
       {
          float lenSq = dot(v, v);
-         return lenSq > 1e-10 ? v * rsqrt(lenSq) : fallback;
+         return lenSq > SafeLenSqEpsilon ? v * rsqrt(lenSq) : fallback;
       }
 
+      // Clamps an HDR RGB color into [0, maxVal] and replaces NaN/Inf samples with black.
+      // Inputs: c - linear HDR RGB value; maxVal - upper radiance clamp.
+      // Output: finite clamped RGB radiance.
       float3 SanitizeHdr(float3 c, float maxVal)
       {
          if(any(isnan(c)) || any(isinf(c)))
@@ -239,69 +753,96 @@ internal static class MetropolisShaders
          return min(max(c, float3(0.0, 0.0, 0.0)), float3(maxVal, maxVal, maxVal));
       }
 
+      // Computes a lightweight 2D-to-1D float hash for continuous value noise.
+      // Inputs: p - 2D grid coordinates.
+      // Output: scalar pseudo-random value in [0, 1).
       float Hash12(float2 p)
       {
-         float3 p3 = frac(float3(p.xyx) * 0.1031);
-         p3 += dot(p3, p3.yzx + 33.33);
+         float3 p3 = frac(float3(p.xyx) * FloatHashScale);
+         p3 += dot(p3, p3.yzx + FloatHashBias2D);
          return frac((p3.x + p3.y) * p3.z);
       }
 
+      // Computes a lightweight 3D-to-1D float hash.
+      // Inputs: p3 - 3D coordinates.
+      // Output: scalar pseudo-random value in [0, 1).
       float Hash13(float3 p3)
       {
-         p3 = frac(p3 * 0.1031);
-         p3 += dot(p3, p3.zyx + 31.32);
+         p3 = frac(p3 * FloatHashScale);
+         p3 += dot(p3, p3.zyx + FloatHashBias3D);
          return frac((p3.x + p3.y) * p3.z);
       }
 
+      // Evaluates smooth 2D value noise for architectural tone and cloud variation.
+      // Inputs: p - continuous 2D noise coordinates.
+      // Output: interpolated noise value in [0, 1].
       float Noise2D(float2 p)
       {
          float2 i = floor(p);
          float2 f = frac(p);
-         f = f * f * (3.0 - 2.0 * f);
+         f = f * f * (SmoothstepCubicA - SmoothstepCubicB * f);
          return lerp(
             lerp(Hash12(i), Hash12(i + float2(1.0, 0.0)), f.x),
             lerp(Hash12(i + float2(0.0, 1.0)), Hash12(i + float2(1.0, 1.0)), f.x),
             f.y);
       }
 
+      // Resolves the live compute load factor for a hero tower's architectural role band.
+      // Inputs: role - encoded hero slot band (Primary Host, Bottleneck Peer, Secondary Peer, Tertiary Peer, Offline Lattice).
+      // Output: normalized [0, 1] compute load factor.
       float GetHeroLoad(float role)
       {
-         if(role < 1.5) return uHeroLoads0.x;
-         if(role < 2.5) return uHeroLoads0.y;
-         if(role < 3.5) return uHeroLoads0.z;
-         if(role < 4.5) return uHeroLoads0.w;
+         if(role < RolePrimaryHost) return uHeroLoads0.x;
+         if(role < RoleBottleneckPeer) return uHeroLoads0.y;
+         if(role < RoleSecondaryPeer) return uHeroLoads0.z;
+         if(role < RoleTertiaryPeer) return uHeroLoads0.w;
          return uHeroLoads1.x;
       }
 
+      // Resolves the temporally smoothed thermal bottleneck intensity for a hero tower's role band.
+      // Inputs: role - encoded hero slot band.
+      // Output: normalized [0, 1] thermal envelope intensity.
       float GetHeroBottleneck(float role)
       {
-         if(role < 1.5) return uHeroLoads1.y;
-         if(role < 2.5) return uHeroLoads1.z;
-         if(role < 3.5) return uHeroLoads1.w;
-         if(role < 4.5) return uHeroBottleneckB.x;
+         if(role < RolePrimaryHost) return uHeroLoads1.y;
+         if(role < RoleBottleneckPeer) return uHeroLoads1.z;
+         if(role < RoleSecondaryPeer) return uHeroLoads1.w;
+         if(role < RoleTertiaryPeer) return uHeroBottleneckB.x;
          return uHeroBottleneckB.y;
       }
 
+      // Evaluates the Trowbridge-Reitz GGX normal distribution function.
+      // Inputs: NdotH - cosine between normal and half vector; roughness - perceptual surface roughness.
+      // Output: microfacet distribution density.
       float DistributionGGX(float NdotH, float roughness)
       {
          float a = roughness * roughness;
          float a2 = a * a;
          float denom = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
-         return a2 / max(PI * denom * denom, 1e-5);
+         return a2 / max(PI * denom * denom, SafeDivEpsilon);
       }
 
+      // Evaluates the Schlick-GGX single-direction geometric masking term.
+      // Inputs: NdotV - view or light cosine; roughness - perceptual surface roughness.
+      // Output: geometric attenuation factor in [0, 1].
       float GeometrySchlickGGX(float NdotV, float roughness)
       {
          float r = roughness + 1.0;
-         float k = (r * r) / 8.0;
-         return NdotV / max(NdotV * (1.0 - k) + k, 1e-5);
+         float k = (r * r) / SmithKDivisor;
+         return NdotV / max(NdotV * (1.0 - k) + k, SafeDivEpsilon);
       }
 
+      // Combines view and light Schlick-GGX terms via Smith's separable shadowing-masking model.
+      // Inputs: NdotV - view cosine; NdotL - light cosine; roughness - perceptual surface roughness.
+      // Output: combined geometric shadowing-masking term.
       float GeometrySmith(float NdotV, float NdotL, float roughness)
       {
          return GeometrySchlickGGX(NdotV, roughness) * GeometrySchlickGGX(NdotL, roughness);
       }
 
+      // Approximates Fresnel reflectance using Schlick's quintic curve.
+      // Inputs: cosTheta - half-angle cosine; F0 - normal-incidence reflectance.
+      // Output: RGB Fresnel reflectance factor.
       float3 FresnelSchlick(float cosTheta, float3 F0)
       {
          float t = saturate(1.0 - cosTheta);
@@ -309,6 +850,9 @@ internal static class MetropolisShaders
          return F0 + (1.0 - F0) * (t2 * t2 * t);
       }
 
+      // Approximates roughness-attenuated Fresnel reflectance for indirect environment lighting.
+      // Inputs: cosTheta - view cosine; F0 - normal-incidence reflectance; roughness - surface roughness.
+      // Output: RGB environment Fresnel factor.
       float3 FresnelSchlickRoughness(float cosTheta, float3 F0, float roughness)
       {
          float t = saturate(1.0 - cosTheta);
@@ -317,71 +861,85 @@ internal static class MetropolisShaders
          return F0 + (maxF - F0) * (t2 * t2 * t);
       }
 
+      // Computes Cook-Torrance direct PBR specular + Lambertian diffuse contribution with firefly clamping.
+      // Inputs: N, V, L - unit surface normal, view, and light vectors; radiance - incident light; albedo, metallic, roughness, F0 - material params.
+      // Output: direct outgoing RGB radiance.
       float3 EvalPbrDirect(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic, float roughness, float3 F0)
       {
          float NdotL = max(dot(N, L), 0.0);
-         if(NdotL <= 1e-4)
+         if(NdotL <= DirectLightEpsilon)
          {
             return float3(0.0, 0.0, 0.0);
          }
 
          float3 H = SafeNormalize(V + L, N);
-         float NdotV = max(dot(N, V), 0.002);
+         float NdotV = max(dot(N, V), DirectMinNdotV);
          float NdotH = max(dot(N, H), 0.0);
          float HdotV = max(dot(H, V), 0.0);
 
-         // Enforce physically bounded direct-light roughness floor so smooth glass never creates 10,000-luminance GGX fireflies
-         float effRough = max(roughness, 0.16);
+         // Enforce physically bounded direct-light roughness floor so smooth glass never creates GGX fireflies
+         float effRough = max(roughness, DirectRoughnessFloor);
          float D = DistributionGGX(NdotH, effRough);
          float G = GeometrySmith(NdotV, NdotL, effRough);
          float3 F = FresnelSchlick(HdotV, F0);
 
-         float3 spec = min((D * G * F) / max(4.0 * NdotV * NdotL, 1e-4), float3(1.6, 1.6, 1.6));
+         float3 spec = min((D * G * F) / max(DirectSpecDenomFactor * NdotV * NdotL, DirectLightEpsilon), DirectSpecMaxClamp);
          float3 kD = (1.0 - F) * (1.0 - metallic);
          return (kD * albedo / PI + spec) * radiance * NdotL;
       }
 
+      // Evaluates a procedural roughness-prefiltered nocturnal overcast sky and wet-ground environment reflection.
+      // Inputs: R - reflection or normal direction; roughness - perceptual roughness; time - elapsed animation seconds.
+      // Output: filtered RGB environment radiance.
       float3 SampleNightEnv(float3 R, float roughness, float time)
       {
          float elev = R.y;
          float upMask = saturate(elev);
-         float horiz = pow(max(1.0 - abs(elev), 1e-5), 4.5);
+         float horiz = pow(max(1.0 - abs(elev), SafeDivEpsilon), EnvHorizonExp);
 
          // Moody nocturnal overcast sky gradient
-         float3 skyCol = lerp(uSkyZenith.rgb * 1.12, uSkyHorizon.rgb * 1.80, pow(max(1.0 - upMask, 1e-5), 2.8));
+         float3 skyCol = lerp(uSkyZenith.rgb * EnvSkyZenithBoost, uSkyHorizon.rgb * EnvSkyHorizonBoost, pow(max(1.0 - upMask, SafeDivEpsilon), EnvSkyGradExp));
 
          // Smooth low-frequency night cloud deck
-         float2 cloudUv = R.xz / (max(elev, 0.08) + 0.30) * 1.15 + float2(time * 0.004, -time * 0.002);
-         float c1 = Noise2D(cloudUv * 1.05);
-         float c2 = Noise2D(cloudUv * 2.10 + float2(7.3, -4.1));
-         float cloudVal = smoothstep(0.34, 0.84, c1 * 0.68 + c2 * 0.34) * smoothstep(0.0, 0.22, elev) * (1.0 - upMask * 0.68);
-         float3 cloudLit = uSkyHorizon.rgb * 1.60 + float3(0.042, 0.058, 0.088) + uPrimary.rgb * 0.022;
-         skyCol += cloudLit * cloudVal * (1.0 - roughness * 0.65);
+         float2 cloudUv = R.xz / (max(elev, EnvCloudMinElev) + EnvCloudElevBias) * EnvCloudUvScale + time * EnvCloudDrift;
+         float c1 = Noise2D(cloudUv * EnvCloudLayer1Scale);
+         float c2 = Noise2D(cloudUv * EnvCloudLayer2Scale + EnvCloudLayer2Offset);
+         float cloudVal = smoothstep(EnvCloudMaskMin, EnvCloudMaskMax, c1 * EnvCloudLayer1Weight + c2 * EnvCloudLayer2Weight)
+            * smoothstep(0.0, EnvCloudHorizonFade, elev)
+            * (1.0 - upMask * EnvCloudZenithFade);
+         float3 cloudLit = uSkyHorizon.rgb * EnvCloudHorizonScale + EnvCloudBaseTint + uPrimary.rgb * EnvCloudPrimaryTint;
+         skyCol += cloudLit * cloudVal * (1.0 - roughness * EnvCloudRoughAtten);
 
          // Distant horizon glow
          float az = atan2(R.x, -R.z);
-         float westGlow = exp(-pow((az + 0.55) * 2.6, 2.0));
-         float eastGlow = exp(-pow((az - 0.52) * 2.6, 2.0));
-         float3 urbanBand = (float3(0.075, 0.088, 0.115) + uSkyHorizon.rgb * 1.05
-            + uCrimson.rgb * (0.065 * westGlow)
-            + uPrimary.rgb * 0.040
-            + uSecondary.rgb * (0.032 * eastGlow)) * exp(-abs(elev - 0.025) * 8.5);
+         float bottleneckGlow = exp(-pow((az + EnvBottleneckAzOffset) * EnvUrbanAzScale, 2.0));
+         float secondaryGlow = exp(-pow((az - EnvSecondaryAzOffset) * EnvUrbanAzScale, 2.0));
+         float3 urbanBand = (EnvUrbanBaseColor + uSkyHorizon.rgb * EnvUrbanHorizonBoost
+            + uCrimson.rgb * (EnvUrbanBottleneckWeight * bottleneckGlow)
+            + uPrimary.rgb * EnvUrbanPrimaryWeight
+            + uSecondary.rgb * (EnvUrbanSecondaryWeight * secondaryGlow)) * exp(-abs(elev - EnvUrbanBandElevCenter) * EnvUrbanBandElevDecay);
          skyCol += urbanBand;
 
          // Smooth moonlit sky specular lobe
-         float3 moonDir = normalize(float3(0.32, 0.72, 0.62));
-         float moonSpec = pow(max(dot(R, moonDir), 1e-5), lerp(28.0, 3.5, roughness));
-         skyCol += float3(0.20, 0.28, 0.42) * moonSpec * (1.0 - roughness * 0.65);
+         float3 moonDir = normalize(KeyMoonDir);
+         float moonSpec = pow(max(dot(R, moonDir), SafeDivEpsilon), lerp(EnvMoonSpecSharp, EnvMoonSpecRough, roughness));
+         skyCol += EnvMoonSpecColor * moonSpec * (1.0 - roughness * EnvCloudRoughAtten);
 
          // Lower hemisphere: dark wet obsidian reflection
-         float groundMask = smoothstep(0.02, -0.16, elev);
-         float3 groundRefl = uSkyZenith.rgb * 0.42 + float3(0.045, 0.055, 0.075) * exp(elev * 3.5);
+         float groundMask = smoothstep(EnvGroundMaskHigh, EnvGroundMaskLow, elev);
+         float3 groundRefl = uSkyZenith.rgb * EnvGroundZenithScale + EnvGroundGlowColor * exp(elev * EnvGroundGlowDecay);
 
          float3 sharpEnv = lerp(skyCol, groundRefl, groundMask);
-         float3 smoothEnv = lerp(uSkyZenith.rgb * 0.65 + float3(0.010, 0.014, 0.022), uSkyHorizon.rgb * 1.25 + float3(0.024, 0.028, 0.038), horiz * 0.65 + upMask * 0.35);
-         return lerp(sharpEnv, smoothEnv, saturate(roughness * 1.15));
+         float3 smoothEnv = lerp(
+            uSkyZenith.rgb * EnvSmoothZenithScale + EnvSmoothZenithTint,
+            uSkyHorizon.rgb * EnvSmoothHorizonScale + EnvSmoothHorizonTint,
+            horiz * EnvSmoothHorizWeight + upMask * EnvSmoothUpWeight);
+         return lerp(sharpEnv, smoothEnv, saturate(roughness * EnvRoughBlendScale));
       }
 
+      // Raycasts into a 3D parallax-mapped architectural room cavity behind curtain-wall glass panes.
+      // Inputs: uvRoom, uvPane - room/pane UVs; roomCell, bldIdU - integer room/building IDs; role, wy, towerH, heroLoad, heroHot - tower telemetry; I, T, B, Ngeo - view ray and tangent frame; detailFade, time, spike - LOD and animation state.
+      // Output: linear RGB interior radiance transmitted toward the glass pane.
       float3 EvaluateInteriorRoom(
          float2 uvRoom,
          float2 uvPane,
@@ -400,46 +958,46 @@ internal static class MetropolisShaders
          float time,
          float spike)
       {
-         float roomSeed = HashInt(roomCell.x, roomCell.y, bldIdU, 1u);
-         float floorSeed = HashInt(0, roomCell.y, bldIdU, 2u);
-         float suiteSeed = HashInt(roomCell.x / 3, roomCell.y, bldIdU, 3u);
+         float roomSeed = HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomSeed);
+         float floorSeed = HashInt(0, roomCell.y, bldIdU, SaltFloorSeed);
+         float suiteSeed = HashInt(roomCell.x / SuiteCellStride, roomCell.y, bldIdU, SaltSuiteSeed);
 
-         bool isLobby = wy < 3.4;
-         bool isStandbyHero = (role > 0.5) && (heroLoad <= 0.005) && (heroHot < 0.5);
+         bool isLobby = wy < LobbyMaxHeight;
+         bool isStandbyHero = (role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold);
 
-         float occThreshold = 0.64;
+         float occThreshold = OccDefault;
          if(isLobby)
          {
-            occThreshold = 0.20;
+            occThreshold = OccLobby;
          }
          else if(isStandbyHero)
          {
-            occThreshold = 0.85;
+            occThreshold = OccStandbyHero;
          }
-         else if(role > 0.5)
+         else if(role > RoleBackgroundThreshold)
          {
-            occThreshold = saturate(0.58 - heroLoad * 0.16 - heroHot * 0.14);
+            occThreshold = saturate(OccHeroBase - heroLoad * OccHeroLoadWeight - heroHot * OccHeroHotWeight);
          }
          else
          {
-            float floorActive = step(0.34, floorSeed);
-            float suiteCluster = step(0.36, suiteSeed);
-            occThreshold = (floorActive * suiteCluster > 0.5) ? 0.46 : 0.87;
+            float floorActive = step(OccBgFloorActiveThresh, floorSeed);
+            float suiteCluster = step(OccBgSuiteClusterThresh, suiteSeed);
+            occThreshold = (floorActive * suiteCluster > HalfScale) ? OccBgActive : OccBgQuiet;
          }
 
          float isLit = step(occThreshold, roomSeed);
 
          // Raycast into 3D architectural room cavity [-1,1] x [-1,1] x [-roomDepth, 0] with sign-preserving safe divisors
-         float roomDepth = 1.45 + HashInt(roomCell.x, roomCell.y, bldIdU, 4u) * 0.65;
-         float2 clampedRoomUv = clamp(uvRoom, 0.002, 0.998);
-         float3 ro = float3(clampedRoomUv.x * 2.0 - 1.0, clampedRoomUv.y * 2.0 - 1.0, 0.0);
+         float roomDepth = RoomDepthBase + HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomDepth) * RoomDepthVar;
+         float2 clampedRoomUv = clamp(uvRoom, RoomUvClampMin, RoomUvClampMax);
+         float3 ro = float3(clampedRoomUv.x * DoubleScale - 1.0, clampedRoomUv.y * DoubleScale - 1.0, 0.0);
          float3 rd = float3(dot(I, T), dot(I, B), dot(I, Ngeo));
-         rd.x *= 0.72;
-         rd.z = min(rd.z, -0.08);
+         rd.x *= RoomRayXScale;
+         rd.z = min(rd.z, RoomRayZMax);
 
          float tBack = -roomDepth / rd.z;
-         float safeRdX = rd.x >= 0.0 ? max(rd.x, 1e-4) : min(rd.x, -1e-4);
-         float safeRdY = rd.y >= 0.0 ? max(rd.y, 1e-4) : min(rd.y, -1e-4);
+         float safeRdX = rd.x >= 0.0 ? max(rd.x, DirectLightEpsilon) : min(rd.x, -DirectLightEpsilon);
+         float safeRdY = rd.y >= 0.0 ? max(rd.y, DirectLightEpsilon) : min(rd.y, -DirectLightEpsilon);
          float tWallX = ((rd.x >= 0.0 ? 1.0 : -1.0) - ro.x) / safeRdX;
          float tWallY = ((rd.y >= 0.0 ? 1.0 : -1.0) - ro.y) / safeRdY;
 
@@ -447,148 +1005,145 @@ internal static class MetropolisShaders
          float3 hitP = clamp(ro + rd * tHit, float3(-1.0, -1.0, -roomDepth), float3(1.0, 1.0, 0.0));
          float depthFrac = saturate(-hitP.z / roomDepth);
 
-         // Cohesive cinematic night-office architectural color temperatures (alabaster/tungsten + cool overcast slate-blue)
-         float tempRnd = HashInt(roomCell.x, roomCell.y, bldIdU, 5u);
-         float3 warmAlabaster = float3(1.00, 0.88, 0.71);   // #FFE0B5
-         float3 warmTungsten  = float3(0.98, 0.76, 0.52);
-         float3 coolSlateBlue = float3(0.72, 0.83, 0.94);   // #B8D4F0
-         float3 heroCoreBlue  = float3(0.64, 0.80, 0.96);
-
-         float3 roomLightCol = warmAlabaster;
-         if(tempRnd > 0.36 && tempRnd <= 0.62)
+         // Cohesive cinematic night-office architectural color temperatures
+         float tempRnd = HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomTemp);
+         float3 roomLightCol = RoomWarmAlabaster;
+         if(tempRnd > RoomTempTungstenMin && tempRnd <= RoomTempCoolMin)
          {
-            roomLightCol = warmTungsten;
+            roomLightCol = RoomWarmTungsten;
          }
-         else if(tempRnd > 0.62)
+         else if(tempRnd > RoomTempCoolMin)
          {
-            roomLightCol = coolSlateBlue;
+            roomLightCol = RoomCoolSlateBlue;
          }
 
          if(isLobby)
          {
-            roomLightCol = lerp(warmTungsten, warmAlabaster, 0.55);
+            roomLightCol = lerp(RoomWarmTungsten, RoomWarmAlabaster, LobbyWarmBlend);
          }
-         else if(role > 0.5 && !isStandbyHero)
+         else if(role > RoleBackgroundThreshold && !isStandbyHero)
          {
-            if(role < 1.5)
+            if(role < RolePrimaryHost)
             {
-               roomLightCol = lerp(coolSlateBlue, heroCoreBlue, 0.50);
-               roomLightCol = lerp(roomLightCol, lerp(uCrimson.rgb, warmTungsten, 0.45), heroHot * 0.45);
+               // Primary Host architectural core lighting
+               roomLightCol = lerp(RoomCoolSlateBlue, RoomHeroCoreBlue, PrimaryHostBlueBlend);
+               roomLightCol = lerp(roomLightCol, lerp(uCrimson.rgb, RoomWarmTungsten, PrimaryHostHotWarmMix), heroHot * PrimaryHostHotBlend);
             }
-            else if(role < 2.5 || heroHot > 0.5)
+            else if(role < RoleBottleneckPeer || heroHot > HotActiveThreshold)
             {
+               // Bottleneck Peer thermal compute lighting
                float hNorm = saturate(wy / max(towerH, 1.0));
-               float heatBand = exp(-pow((hNorm - 0.52) * 2.5, 2.0));
-               float3 warmCompute = lerp(warmAlabaster, float3(1.00, 0.62, 0.36), saturate(0.45 + heatBand * 0.35 + heroHot * 0.25));
-               roomLightCol = lerp(warmCompute, uCrimson.rgb * 0.95 + float3(0.25, 0.12, 0.08), heroHot * 0.32);
+               float heatBand = exp(-pow((hNorm - BottleneckHeatCenter) * BottleneckHeatWidth, 2.0));
+               float3 warmCompute = lerp(RoomWarmAlabaster, RoomBottleneckOrange, saturate(BottleneckHeatBase + heatBand * BottleneckHeatBandWeight + heroHot * BottleneckHeatHotWeight));
+               roomLightCol = lerp(warmCompute, uCrimson.rgb * BottleneckCrimsonScale + RoomBottleneckRedBias, heroHot * BottleneckCrimsonMix);
             }
-            else if(role < 3.5)
+            else if(role < RoleSecondaryPeer)
             {
-               roomLightCol = lerp(coolSlateBlue, float3(0.76, 0.90, 0.88), 0.42);
+               // Secondary Peer cool mint-slate lighting
+               roomLightCol = lerp(RoomCoolSlateBlue, RoomSecondaryMint, SecondaryPeerMintBlend);
             }
             else
             {
-               roomLightCol = lerp(warmAlabaster, warmTungsten, 0.45);
+               // Tertiary Peer / Offline Lattice warm architectural lighting
+               roomLightCol = lerp(RoomWarmAlabaster, RoomWarmTungsten, TertiaryPeerWarmBlend);
             }
          }
          else if(isStandbyHero)
          {
-            roomLightCol = coolSlateBlue * 0.48;
+            roomLightCol = RoomCoolSlateBlue * StandbyRoomDim;
          }
 
-         // Smooth, physically plausible interior room shading (ZERO high-frequency stipple or pixel noise!)
+         // Smooth, physically plausible interior room shading
          float3 surfaceCol = float3(0.0, 0.0, 0.0);
          float hx2 = hitP.x * hitP.x;
          float hy2 = hitP.y * hitP.y;
-         float cornerAO = (1.0 - hx2 * hx2 * 0.28) * (1.0 - hy2 * hy2 * 0.22);
-         float depthAtten = 1.0 / (1.0 + depthFrac * 1.15);
+         float cornerAO = (1.0 - hx2 * hx2 * RoomCornerAoX) * (1.0 - hy2 * hy2 * RoomCornerAoY);
+         float depthAtten = 1.0 / (1.0 + depthFrac * RoomDepthAttenRate);
 
          if(tWallY <= tBack && tWallY <= tWallX)
          {
             if(hitP.y > 0.0)
             {
-               // Smooth soft architectural ceiling cove / recessed indirect light wash
-               float centerPanel = smoothstep(0.86, 0.32, abs(hitP.x)) * smoothstep(0.95, 0.15, depthFrac);
-               float3 ceilBase = float3(0.14, 0.15, 0.18) * depthAtten;
-               surfaceCol = ceilBase + roomLightCol * (0.62 + centerPanel * 1.35 * detailFade) * depthAtten;
+               float centerPanel = smoothstep(CeilPanelXOuter, CeilPanelXInner, abs(hitP.x)) * smoothstep(CeilPanelDepthFar, CeilPanelDepthNear, depthFrac);
+               float3 ceilBase = CeilBaseColor * depthAtten;
+               surfaceCol = ceilBase + roomLightCol * (CeilWashBase + centerPanel * CeilPanelBoost * detailFade) * depthAtten;
             }
             else
             {
-               // Subtle dark carpeted office floor with soft overhead light pool
-               float pool = exp(-hitP.x * hitP.x * 1.5) * (1.0 - depthFrac * 0.55);
-               surfaceCol = roomLightCol * (0.14 + pool * 0.24) * cornerAO;
+               float pool = exp(-hitP.x * hitP.x * FloorPoolExp) * (1.0 - depthFrac * FloorPoolDepthFade);
+               surfaceCol = roomLightCol * (FloorWashBase + pool * FloorPoolBoost) * cornerAO;
             }
          }
          else if(tBack <= tWallX)
          {
-            // Smooth back wall downwash gradient
-            float downwash = lerp(0.30, 0.98, smoothstep(-0.95, 0.88, hitP.y));
-            float subtleColumn = 1.0 - 0.14 * smoothstep(0.86, 0.96, abs(hitP.x));
-            surfaceCol = roomLightCol * float3(0.52, 0.50, 0.48) * downwash * subtleColumn * depthAtten * cornerAO;
+            float downwash = lerp(WallDownwashLow, WallDownwashHigh, smoothstep(WallDownwashYMin, WallDownwashYMax, hitP.y));
+            float subtleColumn = 1.0 - BackWallColStrength * smoothstep(BackWallColStart, BackWallColEnd, abs(hitP.x));
+            surfaceCol = roomLightCol * BackWallTint * downwash * subtleColumn * depthAtten * cornerAO;
          }
          else
          {
-            // Smooth side wall perspective gradient
-            float downwash = lerp(0.28, 0.92, smoothstep(-0.95, 0.88, hitP.y));
-            surfaceCol = roomLightCol * float3(0.42, 0.41, 0.43) * downwash * depthAtten * cornerAO;
+            float downwash = lerp(SideWallDownwashLow, SideWallDownwashHigh, smoothstep(WallDownwashYMin, WallDownwashYMax, hitP.y));
+            surfaceCol = roomLightCol * SideWallTint * downwash * depthAtten * cornerAO;
          }
 
-         // Smooth low-frequency interior architectural partition / desk / datacenter column silhouette (faded smoothly with distance)
-         if(detailFade > 0.02)
+         // Low-frequency interior server cabinet or office partition silhouette
+         if(detailFade > DetailFadeCutoff)
          {
-            float tMid = (-roomDepth * 0.48) / rd.z;
+            float tMid = (-roomDepth * MidPartitionDepthFrac) / rd.z;
             if(tMid > 0.0 && tMid < tHit)
             {
                float3 midP = ro + rd * tMid;
                if(abs(midP.x) < 1.0 && abs(midP.y) < 1.0)
                {
-                  if(role > 0.5 && !isLobby)
+                  if(role > RoleBackgroundThreshold && !isLobby)
                   {
-                     // Clean architectural server cabinets — smooth silhouettes, ZERO noisy blinking pixel speckles!
-                     float rackCabinet = smoothstep(0.14, 0.26, frac(midP.x * 1.5 + 0.5))
-                        * smoothstep(0.86, 0.74, frac(midP.x * 1.5 + 0.5))
-                        * smoothstep(0.76, 0.64, midP.y);
-                     float statusBar = exp(-pow((midP.y - 0.42) * 14.0, 2.0)) * rackCabinet;
-                     float3 barCol = (heroHot > 0.5 || (role > 1.5 && role < 2.5)) ? uCrimson.rgb : heroCoreBlue;
-                     float3 rackCol = float3(0.035, 0.042, 0.054) + barCol * statusBar * 0.45;
-                     surfaceCol = lerp(surfaceCol, rackCol, rackCabinet * 0.68 * detailFade);
+                     float rackFrac = frac(midP.x * RackFreqX + HalfScale);
+                     float rackCabinet = smoothstep(RackEdgeLow, RackEdgeHigh, rackFrac)
+                        * smoothstep(1.0 - RackEdgeLow, 1.0 - RackEdgeHigh, rackFrac)
+                        * smoothstep(RackTopLow, RackTopHigh, midP.y);
+                     float statusBar = exp(-pow((midP.y - RackStatusBarY) * RackStatusBarSharpness, 2.0)) * rackCabinet;
+                     float3 barCol = (heroHot > HotActiveThreshold || (role > RolePrimaryHost && role < RoleBottleneckPeer)) ? uCrimson.rgb : RoomHeroCoreBlue;
+                     float3 rackCol = RackCabinetBase + barCol * statusBar * RackStatusBarGain;
+                     surfaceCol = lerp(surfaceCol, rackCol, rackCabinet * RackSilhouetteOpacity * detailFade);
                   }
                   else
                   {
-                     // Smooth soft desk & structural column silhouette
-                     float deskMask = smoothstep(-0.28, -0.44, midP.y) * smoothstep(0.84, 0.66, abs(midP.x));
-                     float pillarMask = smoothstep(0.66, 0.80, abs(midP.x)) * step(0.50, suiteSeed);
+                     float deskMask = smoothstep(DeskTopY, DeskBotY, midP.y) * smoothstep(DeskEdgeOuter, DeskEdgeInner, abs(midP.x));
+                     float pillarMask = smoothstep(PillarStartX, PillarEndX, abs(midP.x)) * step(PillarSeedThresh, suiteSeed);
                      float occSil = saturate(deskMask + pillarMask);
-                     surfaceCol *= (1.0 - occSil * 0.58 * detailFade);
+                     surfaceCol *= (1.0 - occSil * OfficeSilhouetteDarken * detailFade);
                   }
                }
             }
          }
 
-         // Smooth soft translucent roller shade at top of select panes (NO high-frequency venetian slat moire!)
-         float blindSeed = HashInt(roomCell.x, roomCell.y, bldIdU, 6u);
-         float blindDrop = (blindSeed > 0.62 && !isLobby) ? (0.28 + frac(blindSeed * 5.7) * 0.36) : 0.06;
-         float inBlind = smoothstep(1.0 - blindDrop - 0.05, 1.0 - blindDrop + 0.05, uvPane.y);
-         surfaceCol *= lerp(1.0, 0.42, inBlind);
+         // Soft translucent roller shade at the top of select panes
+         float blindSeed = HashInt(roomCell.x, roomCell.y, bldIdU, SaltBlindSeed);
+         float blindDrop = (blindSeed > BlindSeedThresh && !isLobby) ? (BlindDropBase + frac(blindSeed * BlindDropHashMul) * BlindDropVar) : BlindDefaultDrop;
+         float inBlind = smoothstep(1.0 - blindDrop - BlindFeather, 1.0 - blindDrop + BlindFeather, uvPane.y);
+         surfaceCol *= lerp(1.0, BlindShadeAtten, inBlind);
 
          // Dark architectural unlit interior cavity
-         float3 darkInterior = float3(0.014, 0.020, 0.030) * (0.58 + 0.42 * (1.0 - depthFrac));
-         float brightness = 0.78 + 0.42 * HashInt(roomCell.x, roomCell.y, bldIdU, 7u);
+         float3 darkInterior = DarkInteriorBase * (DarkInteriorDepthMin + DarkInteriorDepthSpan * (1.0 - depthFrac));
+         float brightness = RoomBrightnessBase + RoomBrightnessVar * HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomBrightness);
          if(isLobby)
          {
-            brightness *= 1.24;
+            brightness *= LobbyBrightnessBoost;
          }
-         else if(role > 1.5 && role < 2.5 && heroHot > 0.5)
+         else if(role > RolePrimaryHost && role < RoleBottleneckPeer && heroHot > HotActiveThreshold)
          {
-            brightness *= (1.0 + 0.08 * sin(time * 2.6 - wy * 0.10) + spike * 0.18);
+            brightness *= (1.0 + BottleneckPulseAmp * sin(time * BottleneckPulseSpeed - wy * BottleneckPulseHeightFreq) + spike * BottleneckPulseSpikeBoost);
          }
 
          // Smooth average room luminance for distant anti-aliased blending
-         float3 avgLit = roomLightCol * 0.46 * brightness;
+         float3 avgLit = roomLightCol * AvgLitLuminanceScale * brightness;
          float3 refinedLit = lerp(avgLit, surfaceCol * brightness, detailFade);
          return lerp(darkInterior, refinedLit, isLit);
       }
 
+      // Shades buildings, hero towers, architectural louvers, aviation masts, and optical viaducts with PBR + interior mapping + aerial fog.
+      // Inputs: input - interpolated world geometry, normal, UV, and flat tower metadata.
+      // Output: sanitized linear HDR pixel radiance with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float3 wp = input.WorldPos;
@@ -618,28 +1173,27 @@ internal static class MetropolisShaders
          float role = input.Meta.y;
          float towerH = max(input.Meta.z, 1.0);
          float partType = input.Meta.w;
-         float hNorm = saturate(wy / towerH);
-         bool isViaduct = bldId >= 499.0;
-         float isWall = step(abs(Ngeo.y), 0.55);
+         bool isViaduct = bldId >= ViaductBuildingIdMin;
+         float isWall = step(abs(Ngeo.y), WallNormalYMax);
 
-         float3 refUp = abs(Ngeo.y) < 0.92 ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+         float3 refUp = abs(Ngeo.y) < RefUpNormalYLimit ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
          float3 T = SafeNormalize(cross(refUp, Ngeo), float3(1.0, 0.0, 0.0));
          float3 B = SafeNormalize(cross(Ngeo, T), float3(0.0, 1.0, 0.0));
-         if(B.y < 0.0 && isWall > 0.5)
+         if(B.y < 0.0 && isWall > HalfScale)
          {
             B = -B;
             T = -T;
          }
 
-         float heroLoad = role > 0.5 ? GetHeroLoad(role) : 0.0;
-         float heroHot = role > 0.5 ? GetHeroBottleneck(role) : 0.0;
-         float archetype = HashInt(1, 0, bldIdU, 11u);
+         float heroLoad = role > RoleBackgroundThreshold ? GetHeroLoad(role) : 0.0;
+         float heroHot = role > RoleBackgroundThreshold ? GetHeroBottleneck(role) : 0.0;
+         float archetype = HashInt(1, 0, bldIdU, SaltArchetype);
 
          float3 N = Ngeo;
-         float3 albedo = lerp(float3(0.048, 0.056, 0.068), float3(0.074, 0.082, 0.094), archetype);
-         float metallic = 0.62;
-         float roughness = 0.36;
-         float3 F0 = float3(0.04, 0.04, 0.04);
+         float3 albedo = lerp(DefaultAlbedoDark, DefaultAlbedoLight, archetype);
+         float metallic = DefaultMetallic;
+         float roughness = DefaultRoughness;
+         float3 F0 = DielectricBaseF0;
          float surfaceAO = 1.0;
          float3 emissive = float3(0.0, 0.0, 0.0);
          float3 glassInterior = float3(0.0, 0.0, 0.0);
@@ -647,246 +1201,244 @@ internal static class MetropolisShaders
 
          if(isViaduct)
          {
-            // Sleek dark brushed-titanium & smoked-carbon suspended mainframe optical bus rail chassis
-            float seamCoord = input.Uv.x * 0.16;
-            float seamFw = max(fwidth(seamCoord), 0.008);
-            float seamFade = 1.0 - smoothstep(0.14, 0.48, seamFw);
+            // Dark brushed-titanium & smoked-carbon suspended mainframe optical bus rail chassis
+            float seamCoord = input.Uv.x * ViaductSeamScale;
+            float seamFw = max(fwidth(seamCoord), ViaductSeamMinFw);
+            float seamFade = 1.0 - smoothstep(ViaductSeamFadeStart, ViaductSeamFadeEnd, seamFw);
             float seamDist = min(frac(seamCoord), 1.0 - frac(seamCoord));
-            float jointLine = (1.0 - smoothstep(seamFw * 0.5, seamFw * 1.5 + 0.012, seamDist)) * seamFade;
+            float jointLine = (1.0 - smoothstep(seamFw * HalfScale, seamFw * ViaductSeamWidthMul + ViaductSeamWidthBias, seamDist)) * seamFade;
 
-            if(partType > 4.5)
+            if(partType > PartLouverMin)
             {
-               // Precision side guide rail: brushed dark titanium with subtle hairline metallic rim highlight
-               albedo = float3(0.032, 0.039, 0.050) * (1.0 - jointLine * 0.22);
-               metallic = 0.92;
-               roughness = 0.22;
-               float edgeGlint = exp(-pow((input.Uv.y - 0.84) * 28.0, 2.0));
-               emissive += lerp(uPrimary.rgb, float3(0.76, 0.88, 1.0), 0.55) * edgeGlint * 0.09;
+               albedo = ViaductRailAlbedo * (1.0 - jointLine * ViaductRailSeamDarken);
+               metallic = ViaductRailMetallic;
+               roughness = ViaductRailRoughness;
+               float edgeGlint = exp(-pow((input.Uv.y - ViaductGlintUvY) * ViaductGlintSharpness, 2.0));
+               emissive += lerp(uPrimary.rgb, ViaductGlintHighlight, ViaductGlintMix) * edgeGlint * ViaductGlintGain;
             }
             else
             {
-               // Ultra-slim dark anodized carbon-titanium optical channel spine
-               albedo = float3(0.016, 0.021, 0.029) * (1.0 - jointLine * 0.28);
-               metallic = 0.86;
-               roughness = 0.28;
-               surfaceAO *= (Ngeo.y < -0.25) ? 0.45 : 0.88;
+               albedo = ViaductSpineAlbedo * (1.0 - jointLine * ViaductSpineSeamDarken);
+               metallic = ViaductSpineMetallic;
+               roughness = ViaductSpineRoughness;
+               surfaceAO *= (Ngeo.y < ViaductUndersideNormalY) ? ViaductUndersideAo : ViaductTopAo;
             }
          }
-         else if(partType > 4.5)
+         else if(partType > PartLouverMin)
          {
-            // Clean dark matte anodized steel architectural louvers & chiller penthouses (ZERO red patches!)
-            float louverFreq = wy * 4.5;
+            // Dark matte anodized steel architectural louvers & chiller penthouses
+            float louverFreq = wy * LouverHeightFreq;
             float louverFw = fwidth(louverFreq);
-            float louverFade = 1.0 - smoothstep(0.18, 0.65, louverFw);
-            float louverWave = sin(louverFreq * 6.28318) * louverFade;
+            float louverFade = 1.0 - smoothstep(LouverFadeStart, LouverFadeEnd, louverFw);
+            float louverWave = sin(louverFreq * TwoPi) * louverFade;
 
-            albedo = float3(0.026, 0.031, 0.039);
-            metallic = 0.72;
-            roughness = 0.42;
-            surfaceAO *= (0.64 + 0.36 * saturate(louverWave * 0.5 + 0.5));
-            N = normalize(Ngeo + B * (louverWave * 0.16));
+            albedo = LouverAlbedo;
+            metallic = LouverMetallic;
+            roughness = LouverRoughness;
+            surfaceAO *= (LouverAoBase + LouverAoSpan * saturate(louverWave * HalfScale + HalfScale));
+            N = normalize(Ngeo + B * (louverWave * LouverNormalPerturb));
          }
-         else if(partType > 3.5)
+         else if(partType > PartLatticeMin)
          {
-            // Dark structural steel lattice mast for offline nodes
-            albedo = float3(0.050, 0.058, 0.068);
-            metallic = 0.86;
-            roughness = 0.34;
+            // Dark structural steel lattice mast for Offline Lattice nodes
+            albedo = OfflineLatticeAlbedo;
+            metallic = OfflineLatticeMetallic;
+            roughness = OfflineLatticeRoughness;
          }
-         else if(partType > 0.5 || isWall < 0.5)
+         else if(partType > PartPilasterMin || isWall < HalfScale)
          {
-            // Clean architectural corner pilasters, ledges, rooftop concrete & spires
-            float lowTone = 0.92 + 0.14 * Noise2D((isWall > 0.5 ? float2(input.Uv.x, wy) : wp.xz) * 0.22 + bldId);
-            if(isWall < 0.5)
+            // Architectural corner pilasters, ledges, rooftop concrete & spires
+            float lowTone = StructuralToneBase + StructuralToneAmp * Noise2D((isWall > HalfScale ? float2(input.Uv.x, wy) : wp.xz) * StructuralNoiseFreq + bldId);
+            if(isWall < HalfScale)
             {
-               albedo = float3(0.026, 0.030, 0.037) * lowTone;
-               metallic = 0.06;
-               roughness = lerp(0.42, 0.82, smoothstep(0.30, 0.75, lowTone));
+               albedo = RoofConcreteAlbedo * lowTone;
+               metallic = RoofConcreteMetallic;
+               roughness = lerp(RoofRoughMin, RoofRoughMax, smoothstep(RoofRoughToneLow, RoofRoughToneHigh, lowTone));
             }
             else
             {
-               bool isStoneFrame = archetype > 0.48 && archetype < 0.78 && role < 0.5;
+               bool isStoneFrame = archetype > StoneArchetypeMin && archetype < StoneArchetypeMax && role < RoleBackgroundThreshold;
                albedo = isStoneFrame
-                  ? float3(0.048, 0.052, 0.060) * lowTone
-                  : (uMetalBase.rgb * 1.45 + float3(0.024, 0.030, 0.040)) * lowTone;
-               metallic = isStoneFrame ? 0.10 : 0.78;
-               roughness = isStoneFrame ? 0.74 : 0.34;
+                  ? StoneFrameAlbedo * lowTone
+                  : (uMetalBase.rgb * MetalFrameBoost + MetalFrameBias) * lowTone;
+               metallic = isStoneFrame ? StoneMetallic : MetalFrameMetallic;
+               roughness = isStoneFrame ? StoneRoughness : MetalFrameRoughness;
             }
          }
          else
          {
-            // MAIN CURTAIN-WALL FACADE: Analytical fwidth-antialiased mullions + smooth 3D Interior Mapping + smoked glass
-            float floorH = (role > 0.5) ? 1.65 : lerp(1.55, 1.85, archetype);
-            float bayW = (role > 0.5) ? 1.25 : lerp(1.08, 1.48, HashInt(2, 0, bldIdU, 13u));
+            // Curtain-wall facade with fwidth-antialiased mullions, smoked glass, and 3D interior mapping
+            float floorH = (role > RoleBackgroundThreshold) ? HeroFloorHeight : lerp(BgFloorHeightMin, BgFloorHeightMax, archetype);
+            float bayW = (role > RoleBackgroundThreshold) ? HeroBayWidth : lerp(BgBayWidthMin, BgBayWidthMax, HashInt(2, 0, bldIdU, SaltBayWidth));
             float2 grid = float2(input.Uv.x / bayW, wy / floorH);
             float2 cell = floor(grid);
             float2 f = frac(grid);
 
-            // Analytical pixel-footprint derivatives for ZERO moire & ZERO shimmer at any distance!
-            float2 fw = max(fwidth(grid), float2(0.002, 0.002));
+            float2 fw = max(fwidth(grid), GridMinFwidth);
             float maxFw = max(fw.x, fw.y);
-            float mullionVis = 1.0 - smoothstep(0.28, 0.72, maxFw);
-            float detailFade = 1.0 - smoothstep(0.14, 0.58, maxFw);
+            float mullionVis = 1.0 - smoothstep(MullionFadeStart, MullionFadeEnd, maxFw);
+            float detailFade = 1.0 - smoothstep(DetailFadeStart, DetailFadeEnd, maxFw);
 
-            float mullionW = (archetype < 0.42) ? 0.080 : ((archetype < 0.75) ? 0.135 : 0.095);
-            float spandrelBot = (wy < 3.4) ? 0.07 : ((archetype < 0.42) ? 0.18 : 0.25);
-            float spandrelTop = (archetype < 0.42) ? 0.92 : 0.89;
+            float mullionW = (archetype < ArchetypeSleekMax) ? MullionWidthSleek : ((archetype < ArchetypeClassicMax) ? MullionWidthClassic : MullionWidthModern);
+            float spandrelBot = (wy < LobbyMaxHeight) ? SpandrelBotLobby : ((archetype < ArchetypeSleekMax) ? SpandrelBotSleek : SpandrelBotStandard);
+            float spandrelTop = (archetype < ArchetypeSleekMax) ? SpandrelTopSleek : SpandrelTopStandard;
 
-            float aaX = max(fw.x * 1.35, 0.018);
-            float aaY = max(fw.y * 1.35, 0.018);
+            float aaX = max(fw.x * MullionAaScale, MullionAaMin);
+            float aaY = max(fw.y * MullionAaScale, MullionAaMin);
             float gx = smoothstep(mullionW - aaX, mullionW + aaX, f.x)
                * smoothstep(1.0 - mullionW + aaX, 1.0 - mullionW - aaX, f.x);
             float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
                * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
-            float heightBounds = smoothstep(0.35, 0.55, wy) * smoothstep(towerH - 0.55, towerH - 0.85, wy);
+            float heightBounds = smoothstep(FacadeBaseFadeLow, FacadeBaseFadeHigh, wy) * smoothstep(towerH - FacadeTopFadeOuter, towerH - FacadeTopFadeInner, wy);
 
-            // Area-weighted average glass ratio when sub-pixel so distant skyscrapers never alias or shimmer
-            float avgGlassFrac = (1.0 - 2.0 * mullionW) * (spandrelTop - spandrelBot);
+            float avgGlassFrac = (1.0 - DoubleScale * mullionW) * (spandrelTop - spandrelBot);
             glassMask = lerp(avgGlassFrac, gx * gy, mullionVis) * heightBounds;
 
             float2 uvPane = saturate(float2(
-               (f.x - mullionW) / max(1.0 - 2.0 * mullionW, 0.1),
-               (f.y - spandrelBot) / max(spandrelTop - spandrelBot, 0.1)));
+               (f.x - mullionW) / max(1.0 - DoubleScale * mullionW, PaneDivisorFloor),
+               (f.y - spandrelBot) / max(spandrelTop - spandrelBot, PaneDivisorFloor)));
 
-            // Smooth subtle smoked-glass plate curvature faded cleanly with pixel footprint
-            float pillowX = (uvPane.x - 0.5) * 0.012 * detailFade;
-            float pillowY = (uvPane.y - 0.5) * 0.010 * detailFade;
+            float pillowX = (uvPane.x - HalfScale) * GlassPillowX * detailFade;
+            float pillowY = (uvPane.y - HalfScale) * GlassPillowY * detailFade;
             N = normalize(Ngeo + T * (pillowX * glassMask) + B * (pillowY * glassMask));
 
-            bool stonePier = archetype >= 0.42 && archetype < 0.72 && role < 0.5;
+            bool stonePier = archetype >= ArchetypeSleekMax && archetype < StonePierArchetypeMax && role < RoleBackgroundThreshold;
             float3 frameAlbedo = stonePier
-               ? float3(0.048, 0.052, 0.060)
-               : (uMetalBase.rgb * 1.35 + float3(0.022, 0.028, 0.038));
+               ? StoneFrameAlbedo
+               : (uMetalBase.rgb * FacadeMetalBoost + FacadeMetalBias);
 
-            // Clean architectural dark smoked glass (#0B121B) with geometric specular AA roughness lift
-            float3 smokedGlassAlbedo = float3(0.011, 0.018, 0.028);
-            albedo = lerp(frameAlbedo, smokedGlassAlbedo, glassMask);
-            metallic = lerp(stonePier ? 0.10 : 0.78, 0.04, glassMask);
-            roughness = clamp(lerp(stonePier ? 0.72 : 0.34, 0.12, glassMask) + (1.0 - mullionVis) * 0.18, 0.12, 0.85);
+            albedo = lerp(frameAlbedo, SmokedGlassAlbedo, glassMask);
+            metallic = lerp(stonePier ? StoneMetallic : MetalFrameMetallic, SmokedGlassMetallic, glassMask);
+            roughness = clamp(lerp(stonePier ? FacadeStoneRough : MetalFrameRoughness, SmokedGlassRough, glassMask) + (1.0 - mullionVis) * SubpixelRoughLift, SmokedGlassRough, FacadeRoughMax);
 
-            if(glassMask > 0.01)
+            if(glassMask > GlassMaskEpsilon)
             {
-               int2 roomCell = int2((int)floor(cell.x * 0.5), (int)cell.y);
-               float2 uvRoom = float2(frac(grid.x * 0.5), uvPane.y);
+               int2 roomCell = int2((int)floor(cell.x * HalfScale), (int)cell.y);
+               float2 uvRoom = float2(frac(grid.x * HalfScale), uvPane.y);
                glassInterior = EvaluateInteriorRoom(
                   uvRoom, uvPane, roomCell, bldIdU, role, wy, towerH, heroLoad, heroHot,
                   I, T, B, Ngeo, detailFade, time, spike);
             }
          }
 
-         // Hero tower refined architectural light coves & optical docking port bezels (partType == 3)
-         if(partType > 2.5 && partType < 3.5)
+         // Hero tower recessed light coves & optical docking port bezels
+         if(partType > PartCoveMin && partType < PartCoveMax)
          {
-            bool isStandbyHero = (role > 0.5) && (heroLoad <= 0.005) && (heroHot < 0.5);
-            albedo = float3(0.045, 0.054, 0.066);
-            metallic = 0.88;
-            roughness = 0.24;
+            bool isStandbyHero = (role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold);
+            albedo = CoveBezelAlbedo;
+            metallic = CoveBezelMetallic;
+            roughness = CoveBezelRoughness;
 
-            // Soft recessed cove bevel along grazing edges so strips read as architectural fixtures, not flat neon bars
-            float coveSoft = 0.55 + 0.45 * pow(max(dot(Ngeo, V), 1e-5), 0.6);
+            float coveSoft = CoveSoftBase + CoveSoftSpan * pow(max(dot(Ngeo, V), SafeDivEpsilon), CoveSoftExp);
             if(isStandbyHero)
             {
-               emissive += uPrimary.rgb * 0.08 * coveSoft;
+               emissive += uPrimary.rgb * CoveStandbyGain * coveSoft;
             }
-            else if(role < 1.5 && heroHot < 0.5)
+            else if(role < RolePrimaryHost && heroHot < HotActiveThreshold)
             {
-               float pulse = 0.92 + 0.08 * sin(time * 1.8 - wy * 0.08);
-               emissive += lerp(uPrimary.rgb, float3(0.75, 0.92, 1.0), 0.45) * 0.42 * pulse * coveSoft;
+               // Primary Host cove fixture
+               float pulse = CovePrimaryPulseBase + CovePrimaryPulseAmp * sin(time * CovePrimaryPulseSpeed - wy * CovePrimaryPulseYFreq);
+               emissive += lerp(uPrimary.rgb, CovePrimaryHighlight, CovePrimaryMix) * CovePrimaryGain * pulse * coveSoft;
             }
-            else if(role < 2.5 || heroHot > 0.5)
+            else if(role < RoleBottleneckPeer || heroHot > HotActiveThreshold)
             {
-               float pulse = 0.92 + 0.12 * sin(time * 2.8 - wy * 0.10) + spike * 0.22;
-               emissive += lerp(uCrimson.rgb, float3(1.0, 0.42, 0.16), 0.35) * 0.58 * pulse * coveSoft;
+               // Bottleneck Peer / thermal surge cove fixture
+               float pulse = CoveBottleneckPulseBase + CoveBottleneckPulseAmp * sin(time * CoveBottleneckPulseSpeed - wy * CoveBottleneckPulseYFreq) + spike * CoveBottleneckSpikeBoost;
+               emissive += lerp(uCrimson.rgb, CoveBottleneckAccent, CoveBottleneckMix) * CoveBottleneckGain * pulse * coveSoft;
             }
-            else if(role < 3.5)
+            else if(role < RoleSecondaryPeer)
             {
-               emissive += uSecondary.rgb * 0.44 * coveSoft;
+               // Secondary Peer cove fixture
+               emissive += uSecondary.rgb * CoveSecondaryGain * coveSoft;
             }
             else
             {
-               emissive += lerp(uAmber.rgb, uPrimary.rgb, 0.30) * 0.44 * coveSoft;
+               // Tertiary Peer / Offline Lattice cove fixture
+               emissive += lerp(uAmber.rgb, uPrimary.rgb, CoveTertiaryMix) * CoveTertiaryGain * coveSoft;
             }
          }
-         else if(partType > 1.5 && partType < 2.5)
+         else if(partType > PartMastMin && partType < PartMastMax)
          {
-            // Dark structural steel aviation mast with crisp red beacon ONLY at the top tip
-            albedo = float3(0.032, 0.038, 0.046);
-            metallic = 0.88;
-            roughness = 0.30;
-            float topTip = smoothstep(0.94, 1.0, saturate(wy / (towerH + 14.0)));
-            float beaconPulse = 0.50 + 0.50 * sin(time * 2.2 + bldId * 1.7);
-            emissive += float3(1.0, 0.14, 0.06) * topTip * 1.35 * beaconPulse;
+            // Dark structural steel aviation mast with crisp red beacon at the top tip
+            albedo = MastAlbedo;
+            metallic = MastMetallic;
+            roughness = MastRoughness;
+            float topTip = smoothstep(MastTipSmoothStart, 1.0, saturate(wy / (towerH + MastTipExtraHeight)));
+            float beaconPulse = HalfScale + HalfScale * sin(time * MastBeaconPulseSpeed + bldId * MastBeaconPhaseMul);
+            emissive += MastBeaconColor * topTip * MastBeaconGain * beaconPulse;
          }
 
-         float canyonAO = lerp(0.32, 1.0, smoothstep(0.0, 24.0, wy));
+         float canyonAO = lerp(CanyonAoMin, 1.0, smoothstep(0.0, CanyonAoHeight, wy));
          float totalAO = surfaceAO * canyonAO;
 
-         float3 dielectricF0 = lerp(float3(0.04, 0.04, 0.04), float3(0.06, 0.068, 0.078), glassMask);
+         float3 dielectricF0 = lerp(DielectricBaseF0, GlassDielectricF0, glassMask);
          F0 = lerp(dielectricF0, albedo, metallic);
 
-         float NdotV = max(dot(N, V), 0.001);
+         float NdotV = max(dot(N, V), MinNdotV);
          float3 R = reflect(-V, N);
 
          float3 F_env = FresnelSchlickRoughness(NdotV, F0, roughness);
-         float specAtten = (1.0 - roughness * 0.76);
-         float3 envSpec = SampleNightEnv(R, roughness, time) * F_env * specAtten * lerp(0.78, 1.42, glassMask);
-         float3 envDiff = SampleNightEnv(N, 0.94, time) * (1.0 - F_env) * (1.0 - metallic) * albedo;
+         float specAtten = (1.0 - roughness * EnvSpecRoughAtten);
+         float3 envSpec = SampleNightEnv(R, roughness, time) * F_env * specAtten * lerp(EnvSpecOpaqueGain, EnvSpecGlassGain, glassMask);
+         float3 envDiff = SampleNightEnv(N, EnvDiffRoughness, time) * (1.0 - F_env) * (1.0 - metallic) * albedo;
 
-         float3 col = (envDiff * 0.65 + envSpec) * totalAO;
+         float3 col = (envDiff * EnvDiffWeight + envSpec) * totalAO;
 
-         float3 keyDir = normalize(float3(0.32, 0.72, 0.62));
-         float3 rimDir = normalize(float3(-0.62, 0.38, -0.58));
-         col += EvalPbrDirect(N, V, keyDir, float3(0.44, 0.54, 0.74) * 1.05, albedo, metallic, roughness, F0) * totalAO;
-         col += EvalPbrDirect(N, V, rimDir, float3(0.14, 0.22, 0.34) * 0.72, albedo, metallic, roughness, F0) * totalAO;
+         float3 keyDir = normalize(KeyMoonDir);
+         float3 rimDir = normalize(RimLightDir);
+         col += EvalPbrDirect(N, V, keyDir, KeyLightRadiance, albedo, metallic, roughness, F0) * totalAO;
+         col += EvalPbrDirect(N, V, rimDir, RimLightRadiance, albedo, metallic, roughness, F0) * totalAO;
 
-         float bounceAtten = exp(-wy * 0.038);
-         col += EvalPbrDirect(N, V, float3(0.0, -1.0, 0.0), float3(0.16, 0.15, 0.18) * bounceAtten, albedo, metallic, roughness, F0);
+         float bounceAtten = exp(-wy * BounceDecay);
+         col += EvalPbrDirect(N, V, float3(0.0, -1.0, 0.0), BounceLightColor * bounceAtten, albedo, metallic, roughness, F0);
 
-         // Subtle physically-shaded hero spire point-light spill
-         float spillScale = isViaduct ? 0.28 : 0.72;
+         // Physically shaded hero spire point-light spill for Primary Host, Bottleneck Peer, and Secondary Peer
+         float spillScale = isViaduct ? ViaductSpillScale : BuildingSpillScale;
 
-         float3 dWS = float3(0.0, 32.0, 0.0) - pEval;
-         float attWS = 1.0 / (1.0 + dot(dWS, dWS) * 0.00072);
-         col += EvalPbrDirect(N, V, SafeNormalize(dWS, float3(0.0, 1.0, 0.0)), uPrimary.rgb * (1.25 * attWS * spillScale), albedo, metallic, roughness, F0);
+         float3 dPrimaryHost = PrimaryHostLightPos - pEval;
+         float attPrimaryHost = 1.0 / (1.0 + dot(dPrimaryHost, dPrimaryHost) * PrimaryHostLightFalloff);
+         col += EvalPbrDirect(N, V, SafeNormalize(dPrimaryHost, float3(0.0, 1.0, 0.0)), uPrimary.rgb * (PrimaryHostLightGain * attPrimaryHost * spillScale), albedo, metallic, roughness, F0);
 
-         float3 dDH = float3(-66.0, 34.0, -18.0) - pEval;
-         float attDH = 1.0 / (1.0 + dot(dDH, dDH) * 0.00050);
-         float dhIntensity = max(0.08, uHeroLoads0.y * 0.70 + uHeroLoads1.z * 0.75);
-         float dhPulse = (1.0 + 0.08 * sin(time * 2.8) + spike * 0.24) * dhIntensity;
-         col += EvalPbrDirect(N, V, SafeNormalize(dDH, float3(0.0, 1.0, 0.0)), uCrimson.rgb * (1.65 * attDH * dhPulse), albedo, metallic, roughness, F0);
+         float3 dBottleneckPeer = BottleneckPeerLightPos - pEval;
+         float attBottleneckPeer = 1.0 / (1.0 + dot(dBottleneckPeer, dBottleneckPeer) * BottleneckPeerLightFalloff);
+         float bottleneckIntensity = max(BottleneckPeerMinIntensity, uHeroLoads0.y * BottleneckPeerLoadWeight + uHeroLoads1.z * BottleneckPeerHotWeight);
+         float bottleneckPulse = (1.0 + BottleneckPeerPulseAmp * sin(time * BottleneckPeerPulseSpeed) + spike * BottleneckPeerSpikeBoost) * bottleneckIntensity;
+         col += EvalPbrDirect(N, V, SafeNormalize(dBottleneckPeer, float3(0.0, 1.0, 0.0)), uCrimson.rgb * (BottleneckPeerLightGain * attBottleneckPeer * bottleneckPulse), albedo, metallic, roughness, F0);
 
-         float3 dGR = float3(64.0, 28.0, -16.0) - pEval;
-         float attGR = 1.0 / (1.0 + dot(dGR, dGR) * 0.00078);
-         float grIntensity = max(0.08, uHeroLoads0.z * 0.75);
-         col += EvalPbrDirect(N, V, SafeNormalize(dGR, float3(0.0, 1.0, 0.0)), uSecondary.rgb * (1.20 * attGR * grIntensity), albedo, metallic, roughness, F0);
+         float3 dSecondaryPeer = SecondaryPeerLightPos - pEval;
+         float attSecondaryPeer = 1.0 / (1.0 + dot(dSecondaryPeer, dSecondaryPeer) * SecondaryPeerLightFalloff);
+         float secondaryIntensity = max(SecondaryPeerMinIntensity, uHeroLoads0.z * SecondaryPeerLoadWeight);
+         col += EvalPbrDirect(N, V, SafeNormalize(dSecondaryPeer, float3(0.0, 1.0, 0.0)), uSecondary.rgb * (SecondaryPeerLightGain * attSecondaryPeer * secondaryIntensity), albedo, metallic, roughness, F0);
 
-         // Physically composite 3D interior room behind dark smoked architectural glass
-         if(glassMask > 0.01)
+         // Composite 3D interior room behind dark smoked architectural glass
+         if(glassMask > GlassMaskEpsilon)
          {
-            float3 glassTint = float3(0.84, 0.86, 0.90);
-            float3 glassTrans = (1.0 - F_env) * glassTint;
-            col += glassInterior * glassTrans * glassMask * (1.0 - night * 0.16);
+            float3 glassTrans = (1.0 - F_env) * GlassInteriorTint;
+            col += glassInterior * glassTrans * glassMask * (1.0 - night * NightInteriorDim);
          }
 
-         col += emissive * (1.0 - night * 0.15);
+         col += emissive * (1.0 - night * NightEmissiveDim);
 
          // Smooth aerial perspective night haze
          float dist = length(camPos - wp);
-         float distFog = 1.0 - exp(-pow(max(dist * 0.0030, 1e-5), 1.70));
-         float heightFog = exp(-wy * 0.068) * (1.0 - exp(-dist * 0.0058)) * 0.32;
-         float fogAmt = min(saturate(distFog + heightFog), 0.94);
+         float distFog = 1.0 - exp(-pow(max(dist * DistFogDensity, SafeDivEpsilon), DistFogExp));
+         float heightFog = exp(-wy * HeightFogDecay) * (1.0 - exp(-dist * HeightFogDistDensity)) * HeightFogWeight;
+         float fogAmt = min(saturate(distFog + heightFog), FogMaxAmt);
 
-         float3 fogCol = uFogColor.rgb * 1.12;
-         fogCol += uCrimson.rgb * 0.045 * exp(-length(wp.xz - float2(-66.0, -18.0)) * 0.028) * dhIntensity * (1.0 + spike * 0.26);
-         fogCol += uPrimary.rgb * 0.028 * exp(-length(wp.xz) * 0.028);
-         fogCol += uSecondary.rgb * 0.022 * exp(-length(wp.xz - float2(64.0, -16.0)) * 0.032) * grIntensity;
-         fogCol *= (1.0 - night * 0.24);
+         float3 fogCol = uFogColor.rgb * FogBaseBoost;
+         fogCol += uCrimson.rgb * FogBottleneckGain * exp(-length(wp.xz - BottleneckPeerLightPos.xz) * FogBottleneckDecay) * bottleneckIntensity * (1.0 + spike * FogBottleneckSpikeBoost);
+         fogCol += uPrimary.rgb * FogPrimaryGain * exp(-length(wp.xz) * FogPrimaryDecay);
+         fogCol += uSecondary.rgb * FogSecondaryGain * exp(-length(wp.xz - SecondaryPeerLightPos.xz) * FogSecondaryDecay) * secondaryIntensity;
+         fogCol *= (1.0 - night * NightFogDim);
 
          col = lerp(col, fogCol, fogAmt);
-         return float4(SanitizeHdr(col, 2.2), 1.0);
+         return float4(SanitizeHdr(col, BuildingHdrMaxClamp), 1.0);
       }
       """;
 
+   /// <summary>
+   /// Vertex shader for the rain-slicked obsidian ground plane.
+   /// </summary>
    public const string FloorVertexSource = """
       cbuffer FloorConstants : register(b0)
       {
@@ -915,6 +1467,9 @@ internal static class MetropolisShaders
          float4 ClipPos  : TEXCOORD1;
       };
 
+      // Projects ground plane vertices into clip space while preserving world and clip coordinates for planar reflection UVs.
+      // Inputs: input - ground plane world position.
+      // Output: clip position, world position, and duplicated clip position for perspective division in MainPS.
       VSOut MainVS(VSIn input)
       {
          VSOut o;
@@ -925,7 +1480,115 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Pixel shader for the rain-slicked basalt floor with blurred planar reflections, puddle roughness, and illuminated PCB traces.
+   /// </summary>
    public const string FloorPixelSource = """
+      static const float2 FloorHashScale = float2(234.34, 435.345);
+      static const float FloorHashDotBias = 34.23;
+      static const float SmoothstepCubicA = 3.0;
+      static const float SmoothstepCubicB = 2.0;
+      static const float HalfScale = 0.5;
+      static const float InvSqrt2 = 0.7071;
+      static const float SafeDivEpsilon = 1e-5;
+      static const float MinNdotV = 0.001;
+
+      static const float PcbFadeStart = 0.18;
+      static const float PcbFadeEnd = 0.65;
+      static const float PcbBranchOrthoMax = 0.34;
+      static const float PcbBranchDiagMax = 0.68;
+      static const float PcbAaScale = 1.2;
+      static const float PcbAaMin = 0.025;
+      static const float PcbLineOuter = 0.045;
+      static const float PcbLineInner = 0.012;
+      static const float PcbPadOuter = 0.10;
+      static const float PcbPadInner = 0.05;
+      static const float PcbPadSeedThresh = 0.74;
+
+      static const float PuddleNoise1Freq = 0.14;
+      static const float PuddleNoise2Freq = 0.42;
+      static const float2 PuddleNoise2Offset = float2(14.3, -9.1);
+      static const float PuddleNoise1Weight = 0.68;
+      static const float PuddleNoise2Weight = 0.32;
+      static const float PuddleMaskMin = 0.32;
+      static const float PuddleMaskMax = 0.74;
+
+      static const float NormalSampleEps = 0.32;
+      static const float NormalNoiseFreq = 0.65;
+      static const float DampAmpDry = 0.11;
+      static const float DampAmpWet = 0.015;
+      static const float RippleDistDecay = 0.012;
+      static const float RippleStrengthDry = 0.0065;
+      static const float RippleStrengthWet = 0.0020;
+      static const float BlurOffsetDry = 0.0095;
+      static const float BlurOffsetWet = 0.0038;
+      static const float ReflUvClampMin = 0.002;
+      static const float ReflUvClampMax = 0.998;
+      static const float ReflWeightCenter = 0.24;
+      static const float ReflWeightAxis = 0.11;
+      static const float ReflWeightDiag = 0.08;
+      static const float ReflMaxClamp = 1.25;
+
+      static const float FresnelF0Dry = 0.020;
+      static const float FresnelF0Wet = 0.040;
+      static const float FresnelExp = 4.0;
+      static const float ReflGainDry = 0.16;
+      static const float ReflGainWet = 0.38;
+      static const float ReflDistDecay = 0.0032;
+      static const float FloorBaseAtten = 0.72;
+      static const float FloorBaseNoiseMin = 0.90;
+      static const float FloorBaseNoiseAmp = 0.18;
+      static const float FresnelReflScale = 1.15;
+      static const float PuddleReflBias = 0.10;
+
+      static const float3 MoonLightDir = float3(0.32, 0.72, 0.62);
+      static const float WetSpecExpDry = 24.0;
+      static const float WetSpecExpWet = 90.0;
+      static const float WetSpecGainDry = 0.06;
+      static const float WetSpecGainWet = 0.22;
+      static const float3 WetSpecColor = float3(0.24, 0.32, 0.44);
+
+      static const float TraceDetailDecay = 0.0110;
+      static const float TraceGridFreq = 0.28;
+      static const float BusPulseBase = 0.68;
+      static const float BusPulseAmp = 0.32;
+      static const float BusPulseFreqZ = 0.18;
+      static const float BusPulseSpeed = 2.2;
+      static const float BusPulseFreqX = 0.09;
+      static const float2 BottleneckPeerXZ = float2(-66.0, -18.0);
+      static const float2 SecondaryPeerXZ = float2(64.0, -16.0);
+      static const float BottleneckTraceNearDecay = 0.024;
+      static const float SecondaryTraceNearDecay = 0.026;
+      static const float TracePrimaryGain = 0.48;
+      static const float TraceAmberGain = 0.50;
+      static const float TraceAmberSeedThresh = 0.62;
+      static const float TraceAmberCellFreq = 0.14;
+      static const float TraceBottleneckGain = 0.75;
+      static const float TraceBottleneckMix = 0.65;
+      static const float TraceSecondaryGain = 0.65;
+      static const float TraceSecondaryMix = 0.55;
+      static const float TraceOverallGain = 0.15;
+      static const float TraceDryWeight = 0.45;
+      static const float TraceWetWeight = 0.55;
+
+      static const float BottleneckPoolDecay = 0.036;
+      static const float BottleneckPoolBase = 0.11;
+      static const float BottleneckPoolSpike = 0.08;
+      static const float PrimaryPoolDecay = 0.044;
+      static const float PrimaryPoolGain = 0.10;
+      static const float SecondaryPoolDecay = 0.048;
+      static const float SecondaryPoolGain = 0.07;
+      static const float PoolDryWeight = 0.35;
+      static const float PoolWetWeight = 0.65;
+
+      static const float FloorFogDensity = 0.0044;
+      static const float FloorFogExp = 1.55;
+      static const float FloorFogRadiusStart = 300.0;
+      static const float FloorFogRadiusEnd = 580.0;
+      static const float FloorFogHorizonBoost = 1.32;
+      static const float NightFogDim = 0.28;
+      static const float FloorHdrMaxClamp = 1.8;
+
       cbuffer FloorConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -951,50 +1614,62 @@ internal static class MetropolisShaders
          float4 ClipPos  : TEXCOORD1;
       };
 
+      // Computes a deterministic 2D-to-1D pseudo-random hash for floor noise and PCB cells.
+      // Inputs: p - 2D integer cell coordinates.
+      // Output: pseudo-random scalar in [0, 1).
       float Hash21(float2 p)
       {
-         p = frac(p * float2(234.34, 435.345));
-         p += dot(p, p + 34.23);
+         p = frac(p * FloorHashScale);
+         p += dot(p, p + FloorHashDotBias);
          return frac(p.x * p.y);
       }
 
+      // Evaluates smooth 2D value noise for puddle distribution and wet micro-ripples.
+      // Inputs: p - continuous 2D floor coordinates.
+      // Output: smoothly interpolated noise value in [0, 1].
       float VNoise(float2 p)
       {
          float2 i = floor(p);
          float2 f = frac(p);
-         f = f * f * (3.0 - 2.0 * f);
+         f = f * f * (SmoothstepCubicA - SmoothstepCubicB * f);
          return lerp(
             lerp(Hash21(i), Hash21(i + float2(1.0, 0.0)), f.x),
             lerp(Hash21(i + float2(0.0, 1.0)), Hash21(i + float2(1.0, 1.0)), f.x),
             f.y);
       }
 
+      // Generates fwidth-antialiased Manhattan/diagonal circuit traces and solder pads on the ground plane.
+      // Inputs: p - scaled world XZ coordinates.
+      // Output: anti-aliased trace mask in [0, 1].
       float PcbTrace(float2 p)
       {
          float2 fw = fwidth(p);
-         float fade = 1.0 - smoothstep(0.18, 0.65, max(fw.x, fw.y));
+         float fade = 1.0 - smoothstep(PcbFadeStart, PcbFadeEnd, max(fw.x, fw.y));
          float2 cell = floor(p);
-         float2 f = frac(p) - 0.5;
+         float2 f = frac(p) - HalfScale;
          float r = Hash21(cell);
          float d = 1.0;
-         if(r < 0.34)
+         if(r < PcbBranchOrthoMax)
          {
             d = min(abs(f.x), abs(f.y));
          }
-         else if(r < 0.68)
+         else if(r < PcbBranchDiagMax)
          {
-            d = abs(f.x + f.y) * 0.7071;
+            d = abs(f.x + f.y) * InvSqrt2;
          }
          else
          {
-            d = abs(f.x - f.y) * 0.7071;
+            d = abs(f.x - f.y) * InvSqrt2;
          }
-         float aa = max(max(fw.x, fw.y) * 1.2, 0.025);
-         float lineVal = smoothstep(0.045 + aa, 0.012, d);
-         float padVal = smoothstep(0.10 + aa, 0.05, length(f)) * step(0.74, r);
+         float aa = max(max(fw.x, fw.y) * PcbAaScale, PcbAaMin);
+         float lineVal = smoothstep(PcbLineOuter + aa, PcbLineInner, d);
+         float padVal = smoothstep(PcbPadOuter + aa, PcbPadInner, length(f)) * step(PcbPadSeedThresh, r);
          return max(lineVal, padVal) * fade;
       }
 
+      // Shades the wet obsidian ground plane with 9-tap blurred planar reflections, moon specular, PCB traces, and horizon fog.
+      // Inputs: input - interpolated world and clip positions.
+      // Output: clamped linear HDR floor radiance with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float2 xz = input.WorldPos.xz;
@@ -1006,78 +1681,82 @@ internal static class MetropolisShaders
          float3 V = normalize(camPos - input.WorldPos);
          float dist = length(camPos - input.WorldPos);
 
-         // Smooth rain-slicked dark basalt / wet obsidian slate normal & puddle mask
-         float n1 = VNoise(xz * 0.14);
-         float n2 = VNoise(xz * 0.42 + float2(14.3, -9.1));
-         float puddle = smoothstep(0.32, 0.74, n1 * 0.68 + n2 * 0.32);
+         // Rain-slicked dark basalt / wet obsidian slate normal & puddle mask
+         float n1 = VNoise(xz * PuddleNoise1Freq);
+         float n2 = VNoise(xz * PuddleNoise2Freq + PuddleNoise2Offset);
+         float puddle = smoothstep(PuddleMaskMin, PuddleMaskMax, n1 * PuddleNoise1Weight + n2 * PuddleNoise2Weight);
 
-         float eps = 0.32;
-         float hL = VNoise((xz + float2(-eps, 0.0)) * 0.65);
-         float hR = VNoise((xz + float2(eps, 0.0)) * 0.65);
-         float hD = VNoise((xz + float2(0.0, -eps)) * 0.65);
-         float hU = VNoise((xz + float2(0.0, eps)) * 0.65);
-         float dampAmp = lerp(0.11, 0.015, puddle);
+         float hL = VNoise((xz + float2(-NormalSampleEps, 0.0)) * NormalNoiseFreq);
+         float hR = VNoise((xz + float2(NormalSampleEps, 0.0)) * NormalNoiseFreq);
+         float hD = VNoise((xz + float2(0.0, -NormalSampleEps)) * NormalNoiseFreq);
+         float hU = VNoise((xz + float2(0.0, NormalSampleEps)) * NormalNoiseFreq);
+         float dampAmp = lerp(DampAmpDry, DampAmpWet, puddle);
          float3 N = normalize(float3((hL - hR) * dampAmp, 1.0, (hD - hU) * dampAmp));
-         float NdotV = max(dot(N, V), 0.001);
+         float NdotV = max(dot(N, V), MinNdotV);
 
-         float2 ndc = input.ClipPos.xy / max(input.ClipPos.w, 1e-5);
-         float2 screenUv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-         float rippleFade = exp(-dist * 0.012);
-         float2 ripple = float2(N.x, N.z) * lerp(0.0065, 0.0020, puddle) * rippleFade;
-         float blurOff = lerp(0.0095, 0.0038, puddle);
-         float diagOff = blurOff * 0.7071;
+         float2 ndc = input.ClipPos.xy / max(input.ClipPos.w, SafeDivEpsilon);
+         float2 screenUv = float2(ndc.x * HalfScale + HalfScale, HalfScale - ndc.y * HalfScale);
+         float rippleFade = exp(-dist * RippleDistDecay);
+         float2 ripple = float2(N.x, N.z) * lerp(RippleStrengthDry, RippleStrengthWet, puddle) * rippleFade;
+         float blurOff = lerp(BlurOffsetDry, BlurOffsetWet, puddle);
+         float diagOff = blurOff * InvSqrt2;
 
-         float3 refl = uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple, 0.002, 0.998)).rgb * 0.24
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(blurOff, 0.0), 0.002, 0.998)).rgb * 0.11
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple - float2(blurOff, 0.0), 0.002, 0.998)).rgb * 0.11
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(0.0, blurOff), 0.002, 0.998)).rgb * 0.11
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple - float2(0.0, blurOff), 0.002, 0.998)).rgb * 0.11
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, diagOff), 0.002, 0.998)).rgb * 0.08
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, diagOff), 0.002, 0.998)).rgb * 0.08
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, -diagOff), 0.002, 0.998)).rgb * 0.08
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, -diagOff), 0.002, 0.998)).rgb * 0.08;
+         float3 refl = uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple, ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightCenter
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(blurOff, 0.0), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightAxis
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple - float2(blurOff, 0.0), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightAxis
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(0.0, blurOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightAxis
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple - float2(0.0, blurOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightAxis
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag;
          if(any(isnan(refl)) || any(isinf(refl)))
          {
             refl = float3(0.0, 0.0, 0.0);
          }
-         refl = min(max(refl, 0.0), 1.25);
+         refl = min(max(refl, 0.0), ReflMaxClamp);
 
-         // Soft dark wet-obsidian sheen (restrained reflection gain so upside-down mirror towers stay subtle and realistic)
-         float f0 = lerp(0.020, 0.040, puddle);
-         float fresnel = f0 + (1.0 - f0) * pow(max(1.0 - NdotV, 1e-5), 4.0);
-         float reflGain = lerp(0.16, 0.38, puddle) * exp(-dist * 0.0032);
-         float3 baseSlate = uFloorBase.rgb * 0.72 * (0.90 + 0.18 * n2);
-         float3 col = baseSlate + refl * saturate(fresnel * 1.15 + puddle * 0.10) * reflGain;
+         // Wet-obsidian sheen with restrained planar reflection gain
+         float f0 = lerp(FresnelF0Dry, FresnelF0Wet, puddle);
+         float fresnel = f0 + (1.0 - f0) * pow(max(1.0 - NdotV, SafeDivEpsilon), FresnelExp);
+         float reflGain = lerp(ReflGainDry, ReflGainWet, puddle) * exp(-dist * ReflDistDecay);
+         float3 baseSlate = uFloorBase.rgb * FloorBaseAtten * (FloorBaseNoiseMin + FloorBaseNoiseAmp * n2);
+         float3 col = baseSlate + refl * saturate(fresnel * FresnelReflScale + puddle * PuddleReflBias) * reflGain;
 
-         float3 moonDir = normalize(float3(0.32, 0.72, 0.62));
+         float3 moonDir = normalize(MoonLightDir);
          float3 H = normalize(moonDir + V);
-         float wetSpec = pow(max(dot(N, H), 1e-5), lerp(24.0, 90.0, puddle)) * lerp(0.06, 0.22, puddle);
-         col += float3(0.24, 0.32, 0.44) * wetSpec;
+         float wetSpec = pow(max(dot(N, H), SafeDivEpsilon), lerp(WetSpecExpDry, WetSpecExpWet, puddle)) * lerp(WetSpecGainDry, WetSpecGainWet, puddle);
+         col += WetSpecColor * wetSpec;
 
-         float detailFade = exp(-dist * 0.0110);
-         float traceA = PcbTrace(xz * 0.28);
-         float busPulse = 0.68 + 0.32 * sin(xz.y * 0.18 - time * 2.2 + xz.x * 0.09);
-         float dhNear = exp(-length(xz - float2(-66.0, -18.0)) * 0.024);
-         float grNear = exp(-length(xz - float2(64.0, -16.0)) * 0.026);
-         float3 traceCol = lerp(uPrimary.rgb * 0.48, uAmber.rgb * 0.50, step(0.62, Hash21(floor(xz * 0.14))));
-         traceCol = lerp(traceCol, uCrimson.rgb * 0.75, dhNear * 0.65);
-         traceCol = lerp(traceCol, uSecondary.rgb * 0.65, grNear * 0.55);
+         float detailFade = exp(-dist * TraceDetailDecay);
+         float traceA = PcbTrace(xz * TraceGridFreq);
+         float busPulse = BusPulseBase + BusPulseAmp * sin(xz.y * BusPulseFreqZ - time * BusPulseSpeed + xz.x * BusPulseFreqX);
+         float bottleneckPeerNear = exp(-length(xz - BottleneckPeerXZ) * BottleneckTraceNearDecay);
+         float secondaryPeerNear = exp(-length(xz - SecondaryPeerXZ) * SecondaryTraceNearDecay);
+         float3 traceCol = lerp(uPrimary.rgb * TracePrimaryGain, uAmber.rgb * TraceAmberGain, step(TraceAmberSeedThresh, Hash21(floor(xz * TraceAmberCellFreq))));
+         traceCol = lerp(traceCol, uCrimson.rgb * TraceBottleneckGain, bottleneckPeerNear * TraceBottleneckMix);
+         traceCol = lerp(traceCol, uSecondary.rgb * TraceSecondaryGain, secondaryPeerNear * TraceSecondaryMix);
 
-         col += traceCol * traceA * 0.15 * busPulse * detailFade * (0.45 + puddle * 0.55);
+         col += traceCol * traceA * TraceOverallGain * busPulse * detailFade * (TraceDryWeight + puddle * TraceWetWeight);
 
-         col += uCrimson.rgb * exp(-length(xz - float2(-66.0, -18.0)) * 0.036) * (0.11 + spike * 0.08) * (0.35 + 0.65 * puddle);
-         col += uBright.rgb * exp(-length(xz) * 0.044) * 0.10 * (0.35 + 0.65 * puddle);
-         col += uSecondary.rgb * exp(-length(xz - float2(64.0, -16.0)) * 0.048) * 0.07 * (0.35 + 0.65 * puddle);
+         // Ground reflection light pools beneath Bottleneck Peer, Primary Host, and Secondary Peer
+         float wetPoolFactor = PoolDryWeight + PoolWetWeight * puddle;
+         col += uCrimson.rgb * exp(-length(xz - BottleneckPeerXZ) * BottleneckPoolDecay) * (BottleneckPoolBase + spike * BottleneckPoolSpike) * wetPoolFactor;
+         col += uBright.rgb * exp(-length(xz) * PrimaryPoolDecay) * PrimaryPoolGain * wetPoolFactor;
+         col += uSecondary.rgb * exp(-length(xz - SecondaryPeerXZ) * SecondaryPoolDecay) * SecondaryPoolGain * wetPoolFactor;
 
-         float fogAmt = saturate(1.0 - exp(-pow(max(dist * 0.0044, 1e-5), 1.55)));
-         fogAmt = max(fogAmt, smoothstep(300.0, 580.0, length(xz)));
-         float3 fogCol = uSkyHorizon.rgb * 1.32 * (1.0 - night * 0.28);
+         float fogAmt = saturate(1.0 - exp(-pow(max(dist * FloorFogDensity, SafeDivEpsilon), FloorFogExp)));
+         fogAmt = max(fogAmt, smoothstep(FloorFogRadiusStart, FloorFogRadiusEnd, length(xz)));
+         float3 fogCol = uSkyHorizon.rgb * FloorFogHorizonBoost * (1.0 - night * NightFogDim);
          col = lerp(col, fogCol, fogAmt);
 
-         return float4(min(max(col, 0.0), 1.8), 1.0);
+         return float4(min(max(col, 0.0), FloorHdrMaxClamp), 1.0);
       }
       """;
 
+   /// <summary>
+   /// Vertex shader for translucent inter-node optical link ribbons.
+   /// </summary>
    public const string HighwayVertexSource = """
       cbuffer HighwayConstants : register(b0)
       {
@@ -1110,6 +1789,9 @@ internal static class MetropolisShaders
          float4 RibbonInfo: TEXCOORD2; // x=routeU, y=laneType, z=congested, w=isConduit
       };
 
+      // Projects optical ribbon vertices into clip space, mirroring Y during reflection passes.
+      // Inputs: input - ribbon world position, cross/along UV, and route/lane telemetry metadata.
+      // Output: clip position, world position, UV, and packed ribbon metadata.
       VSOut MainVS(VSIn input)
       {
          float3 p = input.Pos;
@@ -1127,7 +1809,69 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Pixel shader rendering delicate translucent gossamer optical energy links between fleet nodes.
+   /// </summary>
    public const string HighwayPixelSource = """
+      static const float2 StreamHashScale = float2(127.1, 311.7);
+      static const float StreamHashDotBias = 34.5;
+      static const float SmoothstepCubicA = 3.0;
+      static const float SmoothstepCubicB = 2.0;
+      static const float HalfScale = 0.5;
+      static const float DoubleScale = 2.0;
+
+      static const float CongestedSmoothMin = 0.38;
+      static const float CongestedSmoothMax = 0.94;
+      static const float DistFadeDecay = 0.0034;
+      static const float TerminalFadeLength = 0.14;
+      static const float SoftEdgeInner = 0.12;
+      static const float VeilGaussianExp = 3.8;
+      static const float CoreWhisperExp = 14.0;
+      static const float CoreWhisperWeight = 0.36;
+
+      static const float ConduitThreshold = 0.5;
+      static const float ConduitFlowSpeed = 2.4;
+      static const float StandardFlowSpeed = 1.8;
+      static const float CongestionSlowdown = 0.45;
+      static const float WispAFreqX = 1.45;
+      static const float WispAWaveFreqS = 0.035;
+      static const float WispAWaveSpeed = 0.55;
+      static const float WispAWaveAmp = 0.35;
+      static const float WispAFreqS = 0.055;
+      static const float WispBFreqX = 2.40;
+      static const float WispBWaveFreqS = 0.048;
+      static const float WispBWaveSpeed = 0.42;
+      static const float WispBWaveAmp = 0.30;
+      static const float WispBFreqS = 0.110;
+      static const float WispBSpeedMul = 1.45;
+      static const float WispBPhaseOffset = 7.3;
+      static const float WispAWeight = 0.62;
+      static const float WispBWeight = 0.38;
+      static const float OrganicModMin = 0.18;
+      static const float OrganicModMax = 0.88;
+
+      static const float3 PrimaryStreamHighlight = float3(0.76, 0.90, 1.0);
+      static const float PrimaryStreamHighlightMix = 0.30;
+      static const float LaneTypeSecondaryMin = 0.5;
+      static const float LaneTypeSecondaryMax = 1.5;
+      static const float SecondaryStreamPrimaryMix = 0.42;
+      static const float CongestedAmberGain = 0.88;
+      static const float CongestedCrimsonGain = 1.10;
+
+      static const float MirrorReflectionScale = 0.36;
+      static const float VeilOrganicBase = 0.30;
+      static const float VeilOrganicAmp = 0.60;
+      static const float CoreOrganicBase = 0.38;
+      static const float CoreOrganicAmp = 0.62;
+      static const float ConduitAlphaGain = 0.28;
+      static const float StandardAlphaGain = 0.20;
+      static const float AlphaDiscardThresh = 0.003;
+      static const float ConduitColorGain = 0.38;
+      static const float StandardColorGain = 0.26;
+      static const float SpikeBrightnessBoost = 0.14;
+      static const float NightDimFactor = 0.22;
+      static const float RibbonHdrMaxClamp = 0.65;
+
       cbuffer HighwayConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -1149,24 +1893,33 @@ internal static class MetropolisShaders
          float4 RibbonInfo: TEXCOORD2;
       };
 
+      // Computes a deterministic 2D-to-1D pseudo-random hash for flowing stream wisps.
+      // Inputs: p - 2D integer lattice coordinates.
+      // Output: scalar pseudo-random value in [0, 1).
       float Hash21Stream(float2 p)
       {
-         p = frac(p * float2(127.1, 311.7));
-         p += dot(p, p + 34.5);
+         p = frac(p * StreamHashScale);
+         p += dot(p, p + StreamHashDotBias);
          return frac(p.x * p.y);
       }
 
+      // Evaluates smooth 2D value noise for organic ribbon modulation.
+      // Inputs: p - continuous 2D stream coordinates.
+      // Output: smoothly interpolated noise scalar in [0, 1].
       float StreamNoise(float2 p)
       {
          float2 i = floor(p);
          float2 f = frac(p);
-         f = f * f * (3.0 - 2.0 * f);
+         f = f * f * (SmoothstepCubicA - SmoothstepCubicB * f);
          return lerp(
             lerp(Hash21Stream(i), Hash21Stream(i + float2(1.0, 0.0)), f.x),
             lerp(Hash21Stream(i + float2(0.0, 1.0)), Hash21Stream(i + float2(1.0, 1.0)), f.x),
             f.y);
       }
 
+      // Shades translucent gossamer optical energy links with flowing drift wisps and congestion tinting.
+      // Inputs: input - world position, cross/along UVs, and route/lane/congestion attributes.
+      // Output: premultiplied-style additive HDR stream color and soft alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float x = input.Uv.x;
@@ -1182,49 +1935,56 @@ internal static class MetropolisShaders
          float night = uParams.z;
          float bottleneckBoost = uParams.w;
 
-         float congFactor = saturate(congested * bottleneckBoost) * smoothstep(0.38, 0.94, u);
+         float congFactor = saturate(congested * bottleneckBoost) * smoothstep(CongestedSmoothMin, CongestedSmoothMax, u);
          float dist = length(uCamPosTime.xyz - input.WorldPos);
-         float distFade = exp(-dist * 0.0034);
-         float termFade = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
+         float distFade = exp(-dist * DistFadeDecay);
+         float termFade = smoothstep(0.0, TerminalFadeLength, u) * smoothstep(1.0, 1.0 - TerminalFadeLength, u);
 
-         // Whisper-delicate, semi-transparent, unstructured gossamer energy stream (ZERO rigid lanes, ZERO solid rails!)
-         float d = (x - 0.5) * 2.0; // -1..+1 across soft translucent ribbon
-         float softEdge = smoothstep(1.0, 0.12, abs(d));
-         float veil = exp(-d * d * 3.8) * softEdge;
-         float coreWhisper = exp(-d * d * 14.0) * 0.36 * softEdge;
+         // Semi-transparent unstructured gossamer energy stream
+         float d = (x - HalfScale) * DoubleScale;
+         float softEdge = smoothstep(1.0, SoftEdgeInner, abs(d));
+         float veil = exp(-d * d * VeilGaussianExp) * softEdge;
+         float coreWhisper = exp(-d * d * CoreWhisperExp) * CoreWhisperWeight * softEdge;
 
-         // Organic, unstructured flowing drift wisps along the connection
-         float flowSpeed = (isConduit > 0.5 ? 2.4 : 1.8) * (1.0 - congFactor * 0.45);
-         float wispA = StreamNoise(float2(d * 1.45 + sin(s * 0.035 - time * 0.55) * 0.35, s * 0.055 - time * flowSpeed));
-         float wispB = StreamNoise(float2(d * 2.40 - cos(s * 0.048 + time * 0.42) * 0.30, s * 0.110 - time * (flowSpeed * 1.45) + 7.3));
-         float organicMod = smoothstep(0.18, 0.88, wispA * 0.62 + wispB * 0.38);
+         // Organic flowing drift wisps along the optical link
+         float flowSpeed = (isConduit > ConduitThreshold ? ConduitFlowSpeed : StandardFlowSpeed) * (1.0 - congFactor * CongestionSlowdown);
+         float wispA = StreamNoise(float2(d * WispAFreqX + sin(s * WispAWaveFreqS - time * WispAWaveSpeed) * WispAWaveAmp, s * WispAFreqS - time * flowSpeed));
+         float wispB = StreamNoise(float2(d * WispBFreqX - cos(s * WispBWaveFreqS + time * WispBWaveSpeed) * WispBWaveAmp, s * WispBFreqS - time * (flowSpeed * WispBSpeedMul) + WispBPhaseOffset));
+         float organicMod = smoothstep(OrganicModMin, OrganicModMax, wispA * WispAWeight + wispB * WispBWeight);
 
-         float3 streamCol = lerp(uPrimary.rgb, float3(0.76, 0.90, 1.0), 0.30);
-         if(laneType > 0.5 && laneType < 1.5)
+         float3 streamCol = lerp(uPrimary.rgb, PrimaryStreamHighlight, PrimaryStreamHighlightMix);
+         if(laneType > LaneTypeSecondaryMin && laneType < LaneTypeSecondaryMax)
          {
-            streamCol = lerp(uSecondary.rgb, uPrimary.rgb, 0.42);
+            streamCol = lerp(uSecondary.rgb, uPrimary.rgb, SecondaryStreamPrimaryMix);
          }
-         else if(laneType > 1.5)
+         else if(laneType > LaneTypeSecondaryMax)
          {
-            streamCol = lerp(uAmber.rgb * 0.88, uCrimson.rgb * 1.10, congFactor);
+            streamCol = lerp(uAmber.rgb * CongestedAmberGain, uCrimson.rgb * CongestedCrimsonGain, congFactor);
          }
 
-         float mirrorScale = mirrorY < 0.0 ? 0.36 : 1.0;
-         float profile = (veil * (0.30 + 0.60 * organicMod) + coreWhisper * (0.38 + 0.62 * organicMod));
-         float alpha = saturate(profile * termFade * distFade * (isConduit > 0.5 ? 0.28 : 0.20) * mirrorScale);
-         if(alpha < 0.003)
+         float mirrorScale = mirrorY < 0.0 ? MirrorReflectionScale : 1.0;
+         float profile = (veil * (VeilOrganicBase + VeilOrganicAmp * organicMod) + coreWhisper * (CoreOrganicBase + CoreOrganicAmp * organicMod));
+         float alpha = saturate(profile * termFade * distFade * (isConduit > ConduitThreshold ? ConduitAlphaGain : StandardAlphaGain) * mirrorScale);
+         if(alpha < AlphaDiscardThresh)
          {
             discard;
          }
 
-         float3 col = streamCol * profile * (isConduit > 0.5 ? 0.38 : 0.26) * termFade * distFade * mirrorScale;
-         col *= (1.0 + spike * 0.14) * (1.0 - night * 0.22);
-         col = min(max(col, 0.0), 0.65);
+         float3 col = streamCol * profile * (isConduit > ConduitThreshold ? ConduitColorGain : StandardColorGain) * termFade * distFade * mirrorScale;
+         col *= (1.0 + spike * SpikeBrightnessBoost) * (1.0 - night * NightDimFactor);
+         col = min(max(col, 0.0), RibbonHdrMaxClamp);
          return float4(col, alpha);
       }
       """;
 
+   /// <summary>
+   /// Instanced vertex shader orienting camera-facing tangent-aligned quads for drifting optical data packets.
+   /// </summary>
    public const string PacketVertexSource = """
+      static const float SideLengthEpsilon = 1e-4;
+      static const float3 FallbackSideAxis = float3(1.0, 0.0, 0.0);
+      static const float HalfLengthScale = 0.5;
+
       cbuffer PacketConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -1248,6 +2008,9 @@ internal static class MetropolisShaders
          float  Dist  : TEXCOORD2;
       };
 
+      // Expands each instanced packet into a velocity-aligned camera-facing billboard quad.
+      // Inputs: input - local quad corner and per-instance position, tangent, size, and color.
+      // Output: clip position, local [-1..1] coordinates, instance color, and camera distance.
       VSOut MainVS(VSIn input)
       {
          float3 p = input.IPos;
@@ -1262,9 +2025,9 @@ internal static class MetropolisShaders
          float3 toCam = normalize(camPos - p);
          float3 side = cross(t, toCam);
          float sl = length(side);
-         side = sl > 1e-4 ? (side / sl) : float3(1.0, 0.0, 0.0);
+         side = sl > SideLengthEpsilon ? (side / sl) : FallbackSideAxis;
 
-         float3 wp = p + t * (input.Quad.y * input.ISize.x * 0.5) + side * (input.Quad.x * input.ISize.y);
+         float3 wp = p + t * (input.Quad.y * input.ISize.x * HalfLengthScale) + side * (input.Quad.x * input.ISize.y);
          VSOut o;
          o.Local = input.Quad;
          o.Color = input.IColor;
@@ -1274,7 +2037,31 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Pixel shader shaping instanced optical data packet motes with a bright head and feathered comet tail.
+   /// </summary>
    public const string PacketPixelSource = """
+      static const float HalfScale = 0.5;
+      static const float SafeDivEpsilon = 1e-5;
+      static const float TailRiseEnd = 0.88;
+      static const float TailExponent = 2.1;
+      static const float TailTipCut = 0.86;
+      static const float HeadCenterU = 0.86;
+      static const float HeadSharpness = 8.5;
+      static const float AcrossCoreSharpness = 3.4;
+      static const float AcrossHaloSharpness = 1.8;
+      static const float EdgeFeatherX = 0.45;
+      static const float EdgeFeatherY = 0.72;
+      static const float TailIntensityWeight = 0.48;
+      static const float HeadIntensityWeight = 0.76;
+      static const float DistFadeDecay = 0.0028;
+      static const float3 HeadHighlightColor = float3(0.92, 0.96, 1.0);
+      static const float HeadHighlightMix = 0.42;
+      static const float ColorOverallGain = 0.56;
+      static const float PacketHdrMaxClamp = 1.05;
+      static const float AlphaOverallGain = 0.46;
+      static const float AlphaDiscardThresh = 0.004;
+
       struct PSIn
       {
          float4 Pos   : SV_POSITION;
@@ -1283,22 +2070,24 @@ internal static class MetropolisShaders
          float  Dist  : TEXCOORD2;
       };
 
+      // Shades a semi-transparent optical data packet mote with soft feathered tail and luminous head.
+      // Inputs: input - local quad coordinates, instance RGBA color, and distance to camera.
+      // Output: additive HDR packet color and alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
-         // Delicate, semi-transparent drifting optical data pulse mote (soft feathered tail, never blinding!)
-         float u = input.Local.y * 0.5 + 0.5;
-         float tail = pow(max(smoothstep(0.0, 0.88, u), 1e-5), 2.1) * smoothstep(1.0, 0.86, u);
-         float head = exp(-pow((u - 0.86) * 8.5, 2.0));
-         float acrossCore = exp(-pow(input.Local.x * 3.4, 2.0));
-         float acrossHalo = exp(-pow(input.Local.x * 1.8, 2.0));
-         float edgeFeather = smoothstep(1.0, 0.45, abs(input.Local.x)) * smoothstep(1.0, 0.72, abs(input.Local.y));
+         float u = input.Local.y * HalfScale + HalfScale;
+         float tail = pow(max(smoothstep(0.0, TailRiseEnd, u), SafeDivEpsilon), TailExponent) * smoothstep(1.0, TailTipCut, u);
+         float head = exp(-pow((u - HeadCenterU) * HeadSharpness, 2.0));
+         float acrossCore = exp(-pow(input.Local.x * AcrossCoreSharpness, 2.0));
+         float acrossHalo = exp(-pow(input.Local.x * AcrossHaloSharpness, 2.0));
+         float edgeFeather = smoothstep(1.0, EdgeFeatherX, abs(input.Local.x)) * smoothstep(1.0, EdgeFeatherY, abs(input.Local.y));
 
-         float core = (tail * 0.48 * acrossCore + head * 0.76 * acrossHalo) * edgeFeather;
-         float distFade = exp(-input.Dist * 0.0028);
-         float3 col = lerp(input.Color.rgb, float3(0.92, 0.96, 1.0), head * acrossCore * 0.42) * input.Color.a * core * distFade * 0.56;
-         col = min(max(col, 0.0), 1.05);
-         float alpha = saturate(core * distFade * 0.46);
-         if(alpha < 0.004)
+         float core = (tail * TailIntensityWeight * acrossCore + head * HeadIntensityWeight * acrossHalo) * edgeFeather;
+         float distFade = exp(-input.Dist * DistFadeDecay);
+         float3 col = lerp(input.Color.rgb, HeadHighlightColor, head * acrossCore * HeadHighlightMix) * input.Color.a * core * distFade * ColorOverallGain;
+         col = min(max(col, 0.0), PacketHdrMaxClamp);
+         float alpha = saturate(core * distFade * AlphaOverallGain);
+         if(alpha < AlphaDiscardThresh)
          {
             discard;
          }
@@ -1306,6 +2095,9 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Vertex shader transforming unit quads for holographic shockwaves, orbital rings, god-rays, mist plumes, and beacons.
+   /// </summary>
    public const string FxVertexSource = """
       cbuffer FxConstants : register(b0)
       {
@@ -1330,6 +2122,9 @@ internal static class MetropolisShaders
          float3 WorldPos : TEXCOORD1;
       };
 
+      // Transforms an FX billboard or ring quad vertex by its model and view-projection matrices.
+      // Inputs: input - local quad position and UV.
+      // Output: clip position, UV, and world-space coordinates (mirrored on Y during reflection passes).
       VSOut MainVS(VSIn input)
       {
          float4 wp = mul(float4(input.Pos, 1.0), uModel);
@@ -1346,7 +2141,140 @@ internal static class MetropolisShaders
       }
       """;
 
+   /// <summary>
+   /// Multi-effect pixel shader supporting shockwave rings, orbital rings, volumetric god-rays, mist plumes, and offline beacons.
+   /// </summary>
    public const string FxPixelSource = """
+      static const float2 FxHashScale = float2(127.1, 311.7);
+      static const float FxHashDotBias = 34.5;
+      static const float SmoothstepCubicA = 3.0;
+      static const float SmoothstepCubicB = 2.0;
+      static const int FbmOctaveCount = 4;
+      static const float FbmInitialAmplitude = 0.5;
+      static const float FbmLacunarity = 2.05;
+      static const float FbmAmplitudeDecay = 0.5;
+
+      static const float DoubleScale = 2.0;
+      static const float RoundHalfBias = 0.5;
+      static const float SafeDivEpsilon = 1e-5;
+      static const int FxTypeShockwave = 0;
+      static const int FxTypeOrbitalRing = 1;
+      static const int FxTypeGodRay = 2;
+      static const int FxTypeMistPlume = 3;
+
+      // Shockwave ring parameters (fxType == 0)
+      static const float ShockwaveInnerRadius = 0.16;
+      static const float ShockwaveSpinBase = 0.95;
+      static const float ShockwaveSpinSpike = 0.55;
+      static const float ShockwaveSpinPhaseMul = 2.1;
+      static const float ShockwaveSwirl1AngFreq = 2.5;
+      static const float ShockwaveSwirl1RadTwist = 4.5;
+      static const float ShockwaveSwirl1RadFreq = 6.0;
+      static const float ShockwaveSwirl1TimeSpeed = 1.1;
+      static const float ShockwaveSwirl2AngFreq = 5.0;
+      static const float ShockwaveSwirl2SpinMul = 1.4;
+      static const float ShockwaveSwirl2RadTwist = 3.0;
+      static const float ShockwaveSwirl2RadFreq = 9.0;
+      static const float ShockwaveSwirl2TimeSpeed = 0.8;
+      static const float ShockwaveRing1Center = 0.34;
+      static const float ShockwaveRing1Sharp = 18.0;
+      static const float ShockwaveRing1Weight = 1.20;
+      static const float ShockwaveRing2Center = 0.62;
+      static const float ShockwaveRing2Sharp = 14.0;
+      static const float ShockwaveRing2Weight = 1.00;
+      static const float ShockwaveRing3Center = 0.86;
+      static const float ShockwaveRing3Sharp = 13.0;
+      static const float ShockwaveRing3Weight = 0.72;
+      static const float ShockwaveWaveSpeedBase = 0.28;
+      static const float ShockwaveWaveSpeedSpike = 0.14;
+      static const float ShockwaveWavePhaseStep = 0.33;
+      static const float ShockwavePulseStartR = 0.24;
+      static const float ShockwavePulseSpanR = 0.72;
+      static const float ShockwavePulseSharp = 22.0;
+      static const float ShockwavePulseWeight = 1.25;
+      static const float ShockwaveArcSwirl1Weight = 0.68;
+      static const float ShockwaveArcSwirl2Weight = 0.42;
+      static const float ShockwaveArcMin = 0.28;
+      static const float ShockwaveArcMax = 0.82;
+      static const float ShockwaveBodyArcBase = 0.50;
+      static const float ShockwaveBodyArcAmp = 0.80;
+      static const float ShockwaveHaloOuter = 0.28;
+      static const float ShockwaveHaloInnerEnd = 0.35;
+      static const float ShockwaveHaloGain = 0.36;
+      static const float ShockwaveIntensityBase = 0.72;
+      static const float ShockwaveIntensitySpike = 0.30;
+      static const float ShockwaveBlendRing1 = 0.40;
+      static const float ShockwaveBlendPulse = 0.55;
+      static const float ShockwaveBlendSwirl2 = 0.22;
+      static const float ShockwaveColorGain = 0.92;
+      static const float ShockwaveColorMax = 1.55;
+      static const float ShockwaveAlphaGain = 0.62;
+      static const float ShockwaveAlphaDiscard = 0.004;
+
+      // Primary-host orbital ring parameters (fxType == 1)
+      static const float OrbitalInnerRadius = 0.42;
+      static const float OrbitalSpeedBase = 0.42;
+      static const float OrbitalSpeedParam = 0.22;
+      static const float OrbitalMainRadius = 0.82;
+      static const float OrbitalMainSharp = 42.0;
+      static const float OrbitalSubRadius = 0.68;
+      static const float OrbitalSubSharp = 55.0;
+      static const float OrbitalSubWeight = 0.58;
+      static const float OrbitalSegFreq = 3.0;
+      static const float OrbitalSegPhaseMul = 2.0;
+      static const float OrbitalSegSmoothMin = -0.3;
+      static const float OrbitalSegSmoothMax = 0.6;
+      static const float OrbitalSegAmp = 0.65;
+      static const float OrbitalSegBase = 0.35;
+      static const float OrbitalColorGain = 1.15;
+      static const float OrbitalColorMax = 1.45;
+      static const float OrbitalValDiscard = 0.015;
+      static const float OrbitalAlphaGain = 0.78;
+
+      // Volumetric god-ray parameters (fxType == 2)
+      static const float GodRayHorizExp = 2.2;
+      static const float GodRayVertBottomFade = 0.28;
+      static const float GodRayVertTopExp = 1.35;
+      static const float GodRayTexBase = 0.72;
+      static const float GodRayTexAmp = 0.28;
+      static const float GodRayNoiseFreqX = 4.5;
+      static const float GodRayNoisePhaseMul = 3.1;
+      static const float GodRayNoiseFreqY = 2.2;
+      static const float GodRayNoiseSpeed = 0.05;
+      static const float GodRayDiscardThresh = 0.003;
+      static const float GodRayGain = 0.30;
+      static const float GodRayColorMax = 0.8;
+
+      // Mist plume parameters (fxType == 3)
+      static const float MistCamFadeNear = 38.0;
+      static const float MistCamFadeFar = 90.0;
+      static const float MistRadialExp = 2.4;
+      static const float MistWispUvScale = 3.0;
+      static const float MistWispSpeedX = 0.022;
+      static const float MistWispPhaseMul = 4.7;
+      static const float MistWispSpeedY = -0.012;
+      static const float MistWispMin = 0.24;
+      static const float MistWispMax = 0.86;
+      static const float MistDensityGain = 0.11;
+      static const float MistDiscardThresh = 0.003;
+      static const float MistColorMax = 0.6;
+
+      // Offline lattice beacon parameters (fxType == 4)
+      static const float BeaconPulseBase = 0.65;
+      static const float BeaconPulseAmp = 0.35;
+      static const float BeaconPulseSpeed = 2.6;
+      static const float BeaconCoreExp = 72.0;
+      static const float BeaconCoreGain = 1.15;
+      static const float BeaconHaloExp = 6.5;
+      static const float BeaconHaloGain = 0.42;
+      static const float BeaconStreakExpY = 32.0;
+      static const float BeaconStreakExpX = 4.2;
+      static const float BeaconStreakGain = 0.28;
+      static const float3 BeaconHotTint = float3(1.0, 0.62, 0.54);
+      static const float BeaconCoreTintWeight = 0.35;
+      static const float BeaconColorMax = 1.45;
+      static const float BeaconAlphaGain = 0.85;
+
       cbuffer FxConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -1364,145 +2292,169 @@ internal static class MetropolisShaders
          float3 WorldPos : TEXCOORD1;
       };
 
+      // Computes a deterministic 2D-to-1D pseudo-random hash for holographic FX noise.
+      // Inputs: p - 2D integer lattice coordinates.
+      // Output: scalar pseudo-random value in [0, 1).
       float Hash21(float2 p)
       {
-         p = frac(p * float2(127.1, 311.7));
-         p += dot(p, p + 34.5);
+         p = frac(p * FxHashScale);
+         p += dot(p, p + FxHashDotBias);
          return frac(p.x * p.y);
       }
 
+      // Evaluates smooth 2D value noise for shockwaves, god-rays, and mist plumes.
+      // Inputs: p - continuous 2D coordinates.
+      // Output: smoothly interpolated noise value in [0, 1].
       float Noise2D(float2 p)
       {
          float2 i = floor(p);
          float2 f = frac(p);
-         f = f * f * (3.0 - 2.0 * f);
+         f = f * f * (SmoothstepCubicA - SmoothstepCubicB * f);
          return lerp(
             lerp(Hash21(i), Hash21(i + float2(1.0, 0.0)), f.x),
             lerp(Hash21(i + float2(0.0, 1.0)), Hash21(i + float2(1.0, 1.0)), f.x),
             f.y);
       }
 
+      // Accumulates four octaves of 2D fractional Brownian motion for swirling arcs and mist.
+      // Inputs: p - base 2D domain coordinates.
+      // Output: accumulated fBM scalar density.
       float Fbm4(float2 p)
       {
          float v = 0.0;
-         float a = 0.5;
+         float a = FbmInitialAmplitude;
          [unroll]
-         for(int i = 0; i < 4; i++)
+         for(int i = 0; i < FbmOctaveCount; i++)
          {
             v += a * Noise2D(p);
-            p *= 2.05;
-            a *= 0.5;
+            p *= FbmLacunarity;
+            a *= FbmAmplitudeDecay;
          }
          return v;
       }
 
+      // Dispatches procedural additive shading by fxType (shockwave, orbital ring, god-ray, mist plume, or offline beacon).
+      // Inputs: input - billboard UV and world position.
+      // Output: additive linear HDR effect color and opacity.
       float4 MainPS(PSIn input) : SV_TARGET
       {
-         float2 p = input.Uv * 2.0 - 1.0;
+         float2 p = input.Uv * DoubleScale - 1.0;
          float r = length(p);
          float ang = atan2(p.y, p.x);
          float time = uParams.y;
          float spike = uParams.z;
          float param = uParams.w;
-         int fxType = (int)(uColorA.w + 0.5);
+         int fxType = (int)(uColorA.w + RoundHalfBias);
 
-         if(fxType == 0)
+         if(fxType == FxTypeShockwave)
          {
-            if(r > 1.0 || r < 0.16)
+            if(r > 1.0 || r < ShockwaveInnerRadius)
             {
                discard;
             }
-            float spin = time * (0.95 + spike * 0.55) + param * 2.1;
-            float sw = Fbm4(float2(ang * 2.5 - spin + r * 4.5, r * 6.0 - time * 1.1));
-            float sw2 = Fbm4(float2(ang * 5.0 + spin * 1.4 - r * 3.0, r * 9.0 + time * 0.8));
+            float spin = time * (ShockwaveSpinBase + spike * ShockwaveSpinSpike) + param * ShockwaveSpinPhaseMul;
+            float sw = Fbm4(float2(ang * ShockwaveSwirl1AngFreq - spin + r * ShockwaveSwirl1RadTwist, r * ShockwaveSwirl1RadFreq - time * ShockwaveSwirl1TimeSpeed));
+            float sw2 = Fbm4(float2(ang * ShockwaveSwirl2AngFreq + spin * ShockwaveSwirl2SpinMul - r * ShockwaveSwirl2RadTwist, r * ShockwaveSwirl2RadFreq + time * ShockwaveSwirl2TimeSpeed));
 
-            float ring1 = exp(-pow((r - 0.34) * 18.0, 2.0));
-            float ring2 = exp(-pow((r - 0.62) * 14.0, 2.0));
-            float ring3 = exp(-pow((r - 0.86) * 13.0, 2.0));
-            float waveR = frac(time * (0.28 + spike * 0.14) + param * 0.33);
-            float pulseRing = exp(-pow((r - (0.24 + waveR * 0.72)) * 22.0, 2.0)) * (1.0 - waveR);
+            float ring1 = exp(-pow((r - ShockwaveRing1Center) * ShockwaveRing1Sharp, 2.0));
+            float ring2 = exp(-pow((r - ShockwaveRing2Center) * ShockwaveRing2Sharp, 2.0));
+            float ring3 = exp(-pow((r - ShockwaveRing3Center) * ShockwaveRing3Sharp, 2.0));
+            float waveR = frac(time * (ShockwaveWaveSpeedBase + spike * ShockwaveWaveSpeedSpike) + param * ShockwaveWavePhaseStep);
+            float pulseRing = exp(-pow((r - (ShockwavePulseStartR + waveR * ShockwavePulseSpanR)) * ShockwavePulseSharp, 2.0)) * (1.0 - waveR);
 
-            float arcs = smoothstep(0.28, 0.82, sw * 0.68 + sw2 * 0.42);
-            float body = (ring1 * 1.20 + ring2 * 1.00 + ring3 * 0.72 + pulseRing * 1.25) * (0.50 + 0.80 * arcs);
-            float halo = smoothstep(1.0, 0.28, r) * smoothstep(0.16, 0.35, r) * sw * 0.36;
+            float arcs = smoothstep(ShockwaveArcMin, ShockwaveArcMax, sw * ShockwaveArcSwirl1Weight + sw2 * ShockwaveArcSwirl2Weight);
+            float body = (ring1 * ShockwaveRing1Weight + ring2 * ShockwaveRing2Weight + ring3 * ShockwaveRing3Weight + pulseRing * ShockwavePulseWeight) * (ShockwaveBodyArcBase + ShockwaveBodyArcAmp * arcs);
+            float halo = smoothstep(1.0, ShockwaveHaloOuter, r) * smoothstep(ShockwaveInnerRadius, ShockwaveHaloInnerEnd, r) * sw * ShockwaveHaloGain;
 
             float fade = saturate(uColorB.w);
-            float smoothFade = fade * fade * (3.0 - 2.0 * fade);
-            float intensity = (body + halo) * (0.72 + spike * 0.30) * smoothFade;
-            float3 col = min(lerp(uColorA.rgb, uColorB.rgb, saturate(ring1 * 0.40 + pulseRing * 0.55 + sw2 * 0.22)) * intensity * 0.92, 1.55);
-            float alpha = saturate(intensity * 0.62);
-            if(alpha < 0.004)
+            float smoothFade = fade * fade * (SmoothstepCubicA - SmoothstepCubicB * fade);
+            float intensity = (body + halo) * (ShockwaveIntensityBase + spike * ShockwaveIntensitySpike) * smoothFade;
+            float3 col = min(lerp(uColorA.rgb, uColorB.rgb, saturate(ring1 * ShockwaveBlendRing1 + pulseRing * ShockwaveBlendPulse + sw2 * ShockwaveBlendSwirl2)) * intensity * ShockwaveColorGain, ShockwaveColorMax);
+            float alpha = saturate(intensity * ShockwaveAlphaGain);
+            if(alpha < ShockwaveAlphaDiscard)
             {
                discard;
             }
             return float4(col, alpha);
          }
 
-         if(fxType == 1)
+         if(fxType == FxTypeOrbitalRing)
          {
-            if(r > 1.0 || r < 0.42)
+            if(r > 1.0 || r < OrbitalInnerRadius)
             {
                discard;
             }
-            float a = ang + time * (0.42 + param * 0.22);
-            float rMain = exp(-pow((r - 0.82) * 42.0, 2.0));
-            float rSub = exp(-pow((r - 0.68) * 55.0, 2.0)) * 0.58;
-            float segMask = smoothstep(-0.3, 0.6, sin(a * 3.0 + param * 2.0)) * 0.65 + 0.35;
+            float a = ang + time * (OrbitalSpeedBase + param * OrbitalSpeedParam);
+            float rMain = exp(-pow((r - OrbitalMainRadius) * OrbitalMainSharp, 2.0));
+            float rSub = exp(-pow((r - OrbitalSubRadius) * OrbitalSubSharp, 2.0)) * OrbitalSubWeight;
+            float segMask = smoothstep(OrbitalSegSmoothMin, OrbitalSegSmoothMax, sin(a * OrbitalSegFreq + param * OrbitalSegPhaseMul)) * OrbitalSegAmp + OrbitalSegBase;
             float val = (rMain + rSub) * segMask;
-            float3 col = min(lerp(uColorA.rgb, uColorB.rgb, rMain) * val * 1.15, 1.45);
-            if(val < 0.015)
+            float3 col = min(lerp(uColorA.rgb, uColorB.rgb, rMain) * val * OrbitalColorGain, OrbitalColorMax);
+            if(val < OrbitalValDiscard)
             {
                discard;
             }
-            return float4(col, saturate(val * 0.78));
+            return float4(col, saturate(val * OrbitalAlphaGain));
          }
 
-         if(fxType == 2)
+         if(fxType == FxTypeGodRay)
          {
-            float horizFade = pow(max(1e-5, 1.0 - abs(p.x)), 2.2);
-            float vertFade = smoothstep(0.0, 0.28, input.Uv.y) * pow(max(1e-5, 1.0 - input.Uv.y), 1.35);
-            float rayTex = 0.72 + 0.28 * Noise2D(float2(input.Uv.x * 4.5 + param * 3.1, input.Uv.y * 2.2 - time * 0.05));
+            float horizFade = pow(max(SafeDivEpsilon, 1.0 - abs(p.x)), GodRayHorizExp);
+            float vertFade = smoothstep(0.0, GodRayVertBottomFade, input.Uv.y) * pow(max(SafeDivEpsilon, 1.0 - input.Uv.y), GodRayVertTopExp);
+            float rayTex = GodRayTexBase + GodRayTexAmp * Noise2D(float2(input.Uv.x * GodRayNoiseFreqX + param * GodRayNoisePhaseMul, input.Uv.y * GodRayNoiseFreqY - time * GodRayNoiseSpeed));
             float val = horizFade * vertFade * rayTex * param;
-            if(val < 0.003)
+            if(val < GodRayDiscardThresh)
             {
                discard;
             }
-            return float4(min(uColorA.rgb * val * 0.30, 0.8), saturate(val * 0.30));
+            return float4(min(uColorA.rgb * val * GodRayGain, GodRayColorMax), saturate(val * GodRayGain));
          }
 
-         if(fxType == 3)
+         if(fxType == FxTypeMistPlume)
          {
             if(r > 1.0)
             {
                discard;
             }
             float distToCam = length(input.WorldPos - uCamPos.xyz);
-            float camFade = smoothstep(38.0, 90.0, distToCam);
-            float radFade = pow(max(1e-5, 1.0 - r), 2.4);
-            float wisp = Fbm4(input.Uv * 3.0 + float2(time * 0.022 + param * 4.7, -time * 0.012));
-            float density = radFade * smoothstep(0.24, 0.86, wisp) * 0.11 * camFade;
-            if(density < 0.003)
+            float camFade = smoothstep(MistCamFadeNear, MistCamFadeFar, distToCam);
+            float radFade = pow(max(SafeDivEpsilon, 1.0 - r), MistRadialExp);
+            float wisp = Fbm4(input.Uv * MistWispUvScale + float2(time * MistWispSpeedX + param * MistWispPhaseMul, time * MistWispSpeedY));
+            float density = radFade * smoothstep(MistWispMin, MistWispMax, wisp) * MistDensityGain * camFade;
+            if(density < MistDiscardThresh)
             {
                discard;
             }
-            return float4(min(uColorA.rgb * density, 0.6), density);
+            return float4(min(uColorA.rgb * density, MistColorMax), density);
          }
 
          if(r > 1.0)
          {
             discard;
          }
-         float pulse = 0.65 + 0.35 * sin(time * 2.6);
-         float core = exp(-r * r * 72.0) * 1.15;
-         float haloB = exp(-r * 6.5) * 0.42;
-         float streak = exp(-abs(p.y) * 32.0) * exp(-abs(p.x) * 4.2) * 0.28;
+         float pulse = BeaconPulseBase + BeaconPulseAmp * sin(time * BeaconPulseSpeed);
+         float core = exp(-r * r * BeaconCoreExp) * BeaconCoreGain;
+         float haloB = exp(-r * BeaconHaloExp) * BeaconHaloGain;
+         float streak = exp(-abs(p.y) * BeaconStreakExpY) * exp(-abs(p.x) * BeaconStreakExpX) * BeaconStreakGain;
          float beaconVal = (core + haloB + streak) * pulse;
-         float3 beaconCol = min(lerp(uColorA.rgb, float3(1.0, 0.62, 0.54), saturate(core * 0.35)) * beaconVal, 1.45);
-         return float4(beaconCol, saturate(beaconVal * 0.85));
+         float3 beaconCol = min(lerp(uColorA.rgb, BeaconHotTint, saturate(core * BeaconCoreTintWeight)) * beaconVal, BeaconColorMax);
+         return float4(beaconCol, saturate(beaconVal * BeaconAlphaGain));
       }
       """;
 
+   /// <summary>
+   /// Pixel shader extracting soft-knee high-luminance highlights for the dual-scale bloom pyramid.
+   /// </summary>
    public const string BrightPassPixelSource = """
+      static const float SceneInputMaxClamp = 2.2;
+      static const float3 Rec709LumaWeights = float3(0.2126, 0.7152, 0.0722);
+      static const float BloomSoftKnee = 0.22;
+      static const float BloomThreshold = 0.88;
+      static const float KneeDoubleScale = 2.0;
+      static const float KneeQuadScale = 4.0;
+      static const float SafeDivEpsilon = 1e-4;
+      static const float BrightOutputMaxClamp = 1.4;
+
       Texture2D uScene : register(t0);
       SamplerState uLinearClamp : register(s0);
 
@@ -1512,6 +2464,9 @@ internal static class MetropolisShaders
          float2 Uv  : TEXCOORD0;
       };
 
+      // Extracts above-threshold HDR highlights using a smooth quadratic soft-knee response curve.
+      // Inputs: input - fullscreen pixel UV.
+      // Output: clamped bloom prefilter RGB radiance with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float3 c = uScene.Sample(uLinearClamp, input.Uv).rgb;
@@ -1519,18 +2474,22 @@ internal static class MetropolisShaders
          {
             return float4(0.0, 0.0, 0.0, 1.0);
          }
-         c = min(max(c, 0.0), 2.2);
-         float lum = dot(c, float3(0.2126, 0.7152, 0.0722));
-         float knee = 0.22;
-         float thresh = 0.88;
-         float rq = clamp(lum - thresh + knee, 0.0, 2.0 * knee);
-         rq = (rq * rq) / (4.0 * knee + 1e-4);
-         float w = max(rq, lum - thresh) / max(lum, 1e-4);
-         return float4(min(c * max(w, 0.0), 1.4), 1.0);
+         c = min(max(c, 0.0), SceneInputMaxClamp);
+         float lum = dot(c, Rec709LumaWeights);
+         float rq = clamp(lum - BloomThreshold + BloomSoftKnee, 0.0, KneeDoubleScale * BloomSoftKnee);
+         rq = (rq * rq) / (KneeQuadScale * BloomSoftKnee + SafeDivEpsilon);
+         float w = max(rq, lum - BloomThreshold) / max(lum, SafeDivEpsilon);
+         return float4(min(c * max(w, 0.0), BrightOutputMaxClamp), 1.0);
       }
       """;
 
+   /// <summary>
+   /// Pixel shader performing a 9-tap separable Gaussian blur along the direction vector in <c>BlurConstants</c>.
+   /// </summary>
    public const string BlurPixelSource = """
+      static const int GaussianTapCount = 5;
+      static const float GaussianWeights[GaussianTapCount] = { 0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216 };
+
       cbuffer BlurConstants : register(b0)
       {
          float4 uDir; // xy = blur step direction
@@ -1545,22 +2504,59 @@ internal static class MetropolisShaders
          float2 Uv  : TEXCOORD0;
       };
 
+      // Convolves the bound texture with a symmetric 9-tap separable Gaussian kernel.
+      // Inputs: input - fullscreen pixel UV.
+      // Output: blurred linear RGB color with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
-         static const float w[5] = { 0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216 };
-         float3 sum = uTex.Sample(uLinearClamp, input.Uv).rgb * w[0];
+         float3 sum = uTex.Sample(uLinearClamp, input.Uv).rgb * GaussianWeights[0];
          [unroll]
-         for(int i = 1; i < 5; i++)
+         for(int i = 1; i < GaussianTapCount; i++)
          {
             float2 off = uDir.xy * (float)i;
-            sum += uTex.Sample(uLinearClamp, input.Uv + off).rgb * w[i];
-            sum += uTex.Sample(uLinearClamp, input.Uv - off).rgb * w[i];
+            sum += uTex.Sample(uLinearClamp, input.Uv + off).rgb * GaussianWeights[i];
+            sum += uTex.Sample(uLinearClamp, input.Uv - off).rgb * GaussianWeights[i];
          }
          return float4(sum, 1.0);
       }
       """;
 
+   /// <summary>
+   /// Final post-processing pixel shader combining chromatic aberration, dual-scale bloom, ACES/HDR tone mapping, vignette, and dithering.
+   /// </summary>
    public const string CompositePixelSource = """
+      static const float AcesA = 2.51;
+      static const float AcesB = 0.03;
+      static const float AcesC = 2.43;
+      static const float AcesD = 0.59;
+      static const float AcesE = 0.14;
+
+      static const float3 Rec709LumaWeights = float3(0.2126, 0.7152, 0.0722);
+      static const float HdrHighlightKnee = 0.85;
+      static const float HdrHighlightRolloff = 0.45;
+      static const float SafeDivEpsilon = 1e-4;
+      static const float GammaEpsilon = 1e-5;
+
+      static const float3 InterleavedDitherMagic = float3(0.06711056, 0.00583715, 52.9829189);
+      static const float HalfScale = 0.5;
+      static const float ChromaticAberrationStrength = 0.0014;
+      static const float BloomTightWeight = 0.16;
+      static const float BloomWideWeight = 0.18;
+      static const float HdrActiveThreshold = 0.5;
+      static const float HdrSceneClamp = 6.0;
+      static const float SdrSceneClamp = 3.0;
+      static const float HdrBloomClamp = 2.4;
+      static const float SdrBloomClamp = 1.2;
+      static const float ExposureBase = 1.10;
+      static const float ExposureNightAtten = 0.14;
+      static const float VignetteInner = 0.30;
+      static const float VignetteOuter = 1.08;
+      static const float2 VignetteAspectScale = float2(1.16, 1.04);
+      static const float HdrVignetteFloor = 0.54;
+      static const float SdrVignetteFloor = 0.66;
+      static const float SrgbInvGamma = 1.0 / 2.2;
+      static const float SdrDitherAmplitude = 0.003;
+
       cbuffer CompositeConstants : register(b0)
       {
          float4 uParams;        // x = time, y = night, z = luminanceScale, w = hdrPeakScale (0 = SDR, >0 = scRGB linear HDR peak)
@@ -1579,48 +2575,52 @@ internal static class MetropolisShaders
          float2 Uv  : TEXCOORD0;
       };
 
+      // Applies the fitted ACES filmic tone-mapping curve to linear HDR radiance.
+      // Inputs: x - linear HDR RGB color.
+      // Output: tone-mapped RGB color in [0, 1].
       float3 AcesFilm(float3 x)
       {
-         const float a = 2.51;
-         const float b = 0.03;
-         const float c = 2.43;
-         const float d = 0.59;
-         const float e = 0.14;
-         return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+         return saturate((x * (AcesA * x + AcesB)) / (x * (AcesC * x + AcesD) + AcesE));
       }
 
-      // Extended-range HDR filmic tone mapper preserving exact linear midtones and specular highlights up to peakNits/80
+      // Extended-range HDR filmic tone mapper preserving linear midtones and specular highlights up to peakNits/80.
+      // Inputs: x - linear HDR RGB color; paperWhite - scRGB paper-white multiplier; peak - scRGB peak ceiling.
+      // Output: linear scRGB HDR color clamped at peak.
       float3 HdrFilmicToneMap(float3 x, float paperWhite, float peak)
       {
          float3 baseLinear = AcesFilm(x) * paperWhite;
-         float lum = dot(x, float3(0.2126, 0.7152, 0.0722));
-         float excess = max(0.0, lum - 0.85);
-         float boost = (excess / (1.0 + excess * 0.45)) * max(0.0, peak - paperWhite);
-         float3 chroma = x / max(lum, 1e-4);
+         float lum = dot(x, Rec709LumaWeights);
+         float excess = max(0.0, lum - HdrHighlightKnee);
+         float boost = (excess / (1.0 + excess * HdrHighlightRolloff)) * max(0.0, peak - paperWhite);
+         float3 chroma = x / max(lum, SafeDivEpsilon);
          return min(baseLinear + chroma * boost, float3(peak, peak, peak));
       }
 
-      // Temporal-free interleaved gradient noise purely to eliminate 8-bit banding with ZERO static flicker
+      // Evaluates temporal-free interleaved gradient noise to eliminate 8-bit SDR banding without flicker.
+      // Inputs: pixelPos - screen-space pixel coordinates.
+      // Output: zero-mean dither offset in [-0.5, 0.5).
       float InterleavedDither(float2 pixelPos)
       {
-         float3 magic = float3(0.06711056, 0.00583715, 52.9829189);
-         return frac(magic.z * frac(dot(pixelPos, magic.xy))) - 0.5;
+         return frac(InterleavedDitherMagic.z * frac(dot(pixelPos, InterleavedDitherMagic.xy))) - HalfScale;
       }
 
+      // Composites scene radiance, dual-scale bloom, panoramic chromatic aberration, vignette, and HDR/SDR output encoding.
+      // Inputs: input - fullscreen pixel UV.
+      // Output: final display-ready scRGB HDR or gamma-encoded sRGB SDR color.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float2 virtualUv = uVirtualUvRect.xy + input.Uv * uVirtualUvRect.zw;
-         float2 centered = virtualUv - 0.5;
+         float2 centered = virtualUv - HalfScale;
          float r2 = dot(centered, centered);
-         float2 caOff = centered * (0.0014 * r2);
+         float2 caOff = centered * (ChromaticAberrationStrength * r2);
 
          float3 hdr;
          hdr.r = uScene.Sample(uLinearClamp, input.Uv + caOff).r;
          hdr.g = uScene.Sample(uLinearClamp, input.Uv).g;
          hdr.b = uScene.Sample(uLinearClamp, input.Uv - caOff).b;
 
-         float3 bloom = uBloomTight.Sample(uLinearClamp, input.Uv).rgb * 0.16
-            + uBloomWide.Sample(uLinearClamp, input.Uv).rgb * 0.18;
+         float3 bloom = uBloomTight.Sample(uLinearClamp, input.Uv).rgb * BloomTightWeight
+            + uBloomWide.Sample(uLinearClamp, input.Uv).rgb * BloomWideWeight;
 
          if(any(isnan(hdr)) || any(isinf(hdr)))
          {
@@ -1632,32 +2632,35 @@ internal static class MetropolisShaders
          }
 
          float hdrPeak = uParams.w;
-         float hdrClamp = hdrPeak > 0.5 ? 6.0 : 3.0;
-         float bloomClamp = hdrPeak > 0.5 ? 2.4 : 1.2;
+         float hdrClamp = hdrPeak > HdrActiveThreshold ? HdrSceneClamp : SdrSceneClamp;
+         float bloomClamp = hdrPeak > HdrActiveThreshold ? HdrBloomClamp : SdrBloomClamp;
          float3 col = min(max(hdr, 0.0), hdrClamp) + min(max(bloom, 0.0), bloomClamp);
-         col *= (1.10 - uParams.y * 0.14);
+         col *= (ExposureBase - uParams.y * ExposureNightAtten);
 
-         float vig = 1.0 - smoothstep(0.30, 1.08, length(centered * float2(1.16, 1.04)));
+         float vig = 1.0 - smoothstep(VignetteInner, VignetteOuter, length(centered * VignetteAspectScale));
 
-         if(hdrPeak > 0.5)
+         if(hdrPeak > HdrActiveThreshold)
          {
             float paperWhite = max(1.0, uResolution.z);
             col = HdrFilmicToneMap(col, paperWhite, hdrPeak);
-            col *= lerp(0.54, 1.0, vig);
+            col *= lerp(HdrVignetteFloor, 1.0, vig);
             col *= uParams.z;
             return float4(max(col, 0.0), 1.0);
          }
 
          col = AcesFilm(col);
-         col = pow(max(col, 1e-5), 1.0 / 2.2);
-         col *= lerp(0.66, 1.0, vig);
+         col = pow(max(col, GammaEpsilon), SrgbInvGamma);
+         col *= lerp(SdrVignetteFloor, 1.0, vig);
          col *= uParams.z;
-         col += InterleavedDither(input.Uv * uResolution.xy) * 0.003;
+         col += InterleavedDither(input.Uv * uResolution.xy) * SdrDitherAmplitude;
 
          return float4(saturate(col), 1.0);
       }
       """;
 
+   /// <summary>
+   /// Compiles an HLSL shader source string into Direct3D bytecode for the specified entry point and shader profile.
+   /// </summary>
    public static ReadOnlyMemory<byte> Compile(string source, string entryPoint, string profile, string debugName)
    {
       Result result = Compiler.Compile(
@@ -1683,6 +2686,9 @@ internal static class MetropolisShaders
       }
    }
 
+   /// <summary>
+   /// Compiles all 15 Metropolis vertex and pixel shaders to verify syntax and semantic validity, returning the shader count.
+   /// </summary>
    public static int ValidateAllShaders()
    {
       (string Name, string Source, string Entry, string Profile)[] entries =

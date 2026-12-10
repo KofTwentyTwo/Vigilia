@@ -64,6 +64,16 @@ public struct PaletteRGBA: Sendable, Equatable {
 
 /// Complete linear-HDR 3D palette and sRGB HUD color specification for the Metropolis renderer.
 public struct MetropolisPalette: Sendable, Equatable {
+   /// Shared HUD alpha channel presets applied consistently across all hardware palettes.
+   private enum HudAlpha {
+      static let primary: Double = 0.96
+      static let accent: Double = 0.95
+      static let crimson: Double = 0.98
+      static let offline: Double = 0.85
+      static let code: Double = 0.26
+      static let line: Double = 0.46
+   }
+
    /// Global luminance multiplier applied in Night Watch mode (matches `/protocol/palettes.json`).
    public static let nightWatchLuminanceMultiplier: Float = 0.55
    /// Interval in seconds between OLED pixel-drift phases.
@@ -117,6 +127,57 @@ public struct MetropolisPalette: Sendable, Equatable {
    public let swatchAccent: PaletteRGBA
    /// Swatch background preview color for Configure Sheet UI.
    public let swatchBackground: PaletteRGBA
+
+   /// Creates a `MetropolisPalette` specifying all linear-HDR 3D scene tints and sRGB HUD colors.
+   public init(
+      id: MetropolisPaletteID,
+      name: String,
+      skyZenith: SIMD3<Float>,
+      skyHorizon: SIMD3<Float>,
+      fogColor: SIMD3<Float>,
+      godRayColor: SIMD3<Float>,
+      primary: SIMD3<Float>,
+      bright: SIMD3<Float>,
+      secondary: SIMD3<Float>,
+      amber: SIMD3<Float>,
+      crimson: SIMD3<Float>,
+      metalBase: SIMD3<Float>,
+      floorBase: SIMD3<Float>,
+      hudPrimary: PaletteRGBA,
+      hudAccent: PaletteRGBA,
+      hudSecondary: PaletteRGBA,
+      hudAmber: PaletteRGBA,
+      hudCrimson: PaletteRGBA,
+      hudOffline: PaletteRGBA,
+      hudCode: PaletteRGBA,
+      hudLine: PaletteRGBA,
+      swatchAccent: PaletteRGBA,
+      swatchBackground: PaletteRGBA
+   ) {
+      self.id = id
+      self.name = name
+      self.skyZenith = skyZenith
+      self.skyHorizon = skyHorizon
+      self.fogColor = fogColor
+      self.godRayColor = godRayColor
+      self.primary = primary
+      self.bright = bright
+      self.secondary = secondary
+      self.amber = amber
+      self.crimson = crimson
+      self.metalBase = metalBase
+      self.floorBase = floorBase
+      self.hudPrimary = hudPrimary
+      self.hudAccent = hudAccent
+      self.hudSecondary = hudSecondary
+      self.hudAmber = hudAmber
+      self.hudCrimson = hudCrimson
+      self.hudOffline = hudOffline
+      self.hudCode = hudCode
+      self.hudLine = hudLine
+      self.swatchAccent = swatchAccent
+      self.swatchBackground = swatchBackground
+   }
 
    /// Looks up the canonical palette for the given identifier.
    public static func palette(for id: MetropolisPaletteID) -> MetropolisPalette {
@@ -179,14 +240,14 @@ public struct MetropolisPalette: Sendable, Equatable {
       crimson: SIMD3<Float>(1.00, 0.07, 0.02),
       metalBase: SIMD3<Float>(0.013, 0.018, 0.026),
       floorBase: SIMD3<Float>(0.004, 0.007, 0.012),
-      hudPrimary: PaletteRGBA(red: 0.875, green: 0.961, blue: 1.000, alpha: 0.96),
-      hudAccent: PaletteRGBA(red: 0.220, green: 0.847, blue: 1.000, alpha: 0.95),
-      hudSecondary: PaletteRGBA(red: 0.133, green: 0.961, blue: 0.541, alpha: 0.95),
-      hudAmber: PaletteRGBA(red: 1.000, green: 0.682, blue: 0.157, alpha: 0.95),
-      hudCrimson: PaletteRGBA(red: 1.000, green: 0.235, blue: 0.141, alpha: 0.98),
-      hudOffline: PaletteRGBA(red: 1.000, green: 0.337, blue: 0.282, alpha: 0.85),
-      hudCode: PaletteRGBA(red: 0.647, green: 0.831, blue: 0.925, alpha: 0.26),
-      hudLine: PaletteRGBA(red: 0.431, green: 0.765, blue: 0.922, alpha: 0.46),
+      hudPrimary: PaletteRGBA(red: 0.875, green: 0.961, blue: 1.000, alpha: HudAlpha.primary),
+      hudAccent: PaletteRGBA(red: 0.220, green: 0.847, blue: 1.000, alpha: HudAlpha.accent),
+      hudSecondary: PaletteRGBA(red: 0.133, green: 0.961, blue: 0.541, alpha: HudAlpha.accent),
+      hudAmber: PaletteRGBA(red: 1.000, green: 0.682, blue: 0.157, alpha: HudAlpha.accent),
+      hudCrimson: PaletteRGBA(red: 1.000, green: 0.235, blue: 0.141, alpha: HudAlpha.crimson),
+      hudOffline: PaletteRGBA(red: 1.000, green: 0.337, blue: 0.282, alpha: HudAlpha.offline),
+      hudCode: PaletteRGBA(red: 0.647, green: 0.831, blue: 0.925, alpha: HudAlpha.code),
+      hudLine: PaletteRGBA(red: 0.431, green: 0.765, blue: 0.922, alpha: HudAlpha.line),
       swatchAccent: PaletteRGBA(red: 0.118, green: 0.565, blue: 1.000, alpha: 1.0),
       swatchBackground: PaletteRGBA(red: 0.012, green: 0.024, blue: 0.047, alpha: 1.0)
    )
@@ -206,14 +267,14 @@ public struct MetropolisPalette: Sendable, Equatable {
       crimson: SIMD3<Float>(1.00, 0.08, 0.03),
       metalBase: SIMD3<Float>(0.012, 0.020, 0.016),
       floorBase: SIMD3<Float>(0.003, 0.008, 0.006),
-      hudPrimary: PaletteRGBA(red: 0.847, green: 1.000, blue: 0.910, alpha: 0.96),
-      hudAccent: PaletteRGBA(red: 0.204, green: 1.000, blue: 0.580, alpha: 0.95),
-      hudSecondary: PaletteRGBA(red: 0.157, green: 0.894, blue: 1.000, alpha: 0.95),
-      hudAmber: PaletteRGBA(red: 1.000, green: 0.706, blue: 0.188, alpha: 0.95),
-      hudCrimson: PaletteRGBA(red: 1.000, green: 0.251, blue: 0.157, alpha: 0.98),
-      hudOffline: PaletteRGBA(red: 1.000, green: 0.345, blue: 0.286, alpha: 0.85),
-      hudCode: PaletteRGBA(red: 0.569, green: 0.910, blue: 0.725, alpha: 0.26),
-      hudLine: PaletteRGBA(red: 0.322, green: 0.902, blue: 0.596, alpha: 0.46),
+      hudPrimary: PaletteRGBA(red: 0.847, green: 1.000, blue: 0.910, alpha: HudAlpha.primary),
+      hudAccent: PaletteRGBA(red: 0.204, green: 1.000, blue: 0.580, alpha: HudAlpha.accent),
+      hudSecondary: PaletteRGBA(red: 0.157, green: 0.894, blue: 1.000, alpha: HudAlpha.accent),
+      hudAmber: PaletteRGBA(red: 1.000, green: 0.706, blue: 0.188, alpha: HudAlpha.accent),
+      hudCrimson: PaletteRGBA(red: 1.000, green: 0.251, blue: 0.157, alpha: HudAlpha.crimson),
+      hudOffline: PaletteRGBA(red: 1.000, green: 0.345, blue: 0.286, alpha: HudAlpha.offline),
+      hudCode: PaletteRGBA(red: 0.569, green: 0.910, blue: 0.725, alpha: HudAlpha.code),
+      hudLine: PaletteRGBA(red: 0.322, green: 0.902, blue: 0.596, alpha: HudAlpha.line),
       swatchAccent: PaletteRGBA(red: 0.000, green: 0.902, blue: 0.463, alpha: 1.0),
       swatchBackground: PaletteRGBA(red: 0.008, green: 0.031, blue: 0.020, alpha: 1.0)
    )
@@ -233,14 +294,14 @@ public struct MetropolisPalette: Sendable, Equatable {
       crimson: SIMD3<Float>(1.00, 0.07, 0.02),
       metalBase: SIMD3<Float>(0.020, 0.014, 0.009),
       floorBase: SIMD3<Float>(0.008, 0.005, 0.003),
-      hudPrimary: PaletteRGBA(red: 1.000, green: 0.925, blue: 0.816, alpha: 0.96),
-      hudAccent: PaletteRGBA(red: 1.000, green: 0.659, blue: 0.204, alpha: 0.95),
-      hudSecondary: PaletteRGBA(red: 1.000, green: 0.439, blue: 0.141, alpha: 0.95),
-      hudAmber: PaletteRGBA(red: 1.000, green: 0.816, blue: 0.314, alpha: 0.95),
-      hudCrimson: PaletteRGBA(red: 1.000, green: 0.188, blue: 0.094, alpha: 0.98),
-      hudOffline: PaletteRGBA(red: 1.000, green: 0.314, blue: 0.251, alpha: 0.85),
-      hudCode: PaletteRGBA(red: 0.949, green: 0.769, blue: 0.518, alpha: 0.26),
-      hudLine: PaletteRGBA(red: 1.000, green: 0.675, blue: 0.243, alpha: 0.46),
+      hudPrimary: PaletteRGBA(red: 1.000, green: 0.925, blue: 0.816, alpha: HudAlpha.primary),
+      hudAccent: PaletteRGBA(red: 1.000, green: 0.659, blue: 0.204, alpha: HudAlpha.accent),
+      hudSecondary: PaletteRGBA(red: 1.000, green: 0.439, blue: 0.141, alpha: HudAlpha.accent),
+      hudAmber: PaletteRGBA(red: 1.000, green: 0.816, blue: 0.314, alpha: HudAlpha.accent),
+      hudCrimson: PaletteRGBA(red: 1.000, green: 0.188, blue: 0.094, alpha: HudAlpha.crimson),
+      hudOffline: PaletteRGBA(red: 1.000, green: 0.314, blue: 0.251, alpha: HudAlpha.offline),
+      hudCode: PaletteRGBA(red: 0.949, green: 0.769, blue: 0.518, alpha: HudAlpha.code),
+      hudLine: PaletteRGBA(red: 1.000, green: 0.675, blue: 0.243, alpha: HudAlpha.line),
       swatchAccent: PaletteRGBA(red: 1.000, green: 0.690, blue: 0.000, alpha: 1.0),
       swatchBackground: PaletteRGBA(red: 0.031, green: 0.020, blue: 0.008, alpha: 1.0)
    )

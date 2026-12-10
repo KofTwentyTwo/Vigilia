@@ -5,12 +5,81 @@ use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 use tracing::warn;
 
 use crate::protocol::{CompletedTask, MAX_OPS_EVENTS, OpsEvent, OpsStatus, OpsVerb, ThreadSummary};
 use crate::scrubber::{scrub_path, scrub_text};
+
+/// `SQLite` busy timeout in milliseconds when reading T3 Code's WAL database concurrently.
+const SQLITE_BUSY_TIMEOUT_MS: u64 = 250;
+
+/// Maximum rows fetched per incremental `turn_items` poll after initial bootstrap.
+const INCREMENTAL_OPS_QUERY_LIMIT: i64 = 80;
+
+/// Maximum rows fetched during the initial bootstrap `turn_items` query.
+const INITIAL_OPS_QUERY_LIMIT: i64 = 40;
+
+/// Upper bound on tracked `(item_id -> signature)` deduplication entries before clearing.
+const MAX_SEEN_ITEM_IDS: usize = 2_000;
+
+/// Maximum active threads returned per poll from `orchestration_v2_projection_runs`.
+const MAX_ACTIVE_THREADS_LIMIT: i64 = 8;
+
+/// Maximum candidate completed rows queried prior to title deduplication.
+const RECENT_COMPLETED_QUERY_LIMIT: i64 = 12;
+
+/// Maximum deduplicated recent completed tasks retained for Night Watch display.
+const MAX_RECENT_COMPLETED_TASKS: usize = 3;
+
+/// Column index for `turn_item_id` in `map_raw_item_row`.
+const COL_ITEM_ID: usize = 0;
+/// Column index for `thread_id` in `map_raw_item_row`.
+const COL_ITEM_THREAD_ID: usize = 1;
+/// Column index for `type` in `map_raw_item_row`.
+const COL_ITEM_TYPE: usize = 2;
+/// Column index for `status` in `map_raw_item_row`.
+const COL_ITEM_STATUS: usize = 3;
+/// Column index for `updated_at` in `map_raw_item_row`.
+const COL_ITEM_UPDATED_AT: usize = 4;
+/// Column index for `payload_json` in `map_raw_item_row`.
+const COL_ITEM_PAYLOAD_JSON: usize = 5;
+
+/// Column index for `environment_id` in `read_peer_links`.
+const COL_PEER_ENV_ID: usize = 0;
+/// Column index for `label` in `read_peer_links`.
+const COL_PEER_LABEL: usize = 1;
+/// Column index for `last_reached_at` in `read_peer_links`.
+const COL_PEER_LAST_REACHED_AT: usize = 2;
+/// Column index for `expires_at` in `read_peer_links`.
+const COL_PEER_EXPIRES_AT: usize = 3;
+/// Column index for `fenced` in `read_peer_links`.
+const COL_PEER_FENCED: usize = 4;
+
+/// Column index for `thread_id` in `read_active_threads`.
+const COL_THREAD_ID: usize = 0;
+/// Column index for `project_id` in `read_active_threads`.
+const COL_THREAD_PROJECT_ID: usize = 1;
+/// Column index for `title` in `read_active_threads`.
+const COL_THREAD_TITLE: usize = 2;
+/// Column index for `default_provider` in `read_active_threads`.
+const COL_THREAD_DEFAULT_PROVIDER: usize = 3;
+/// Column index for `updated_at` in `read_active_threads`.
+const COL_THREAD_UPDATED_AT: usize = 4;
+/// Column index for `payload_json` in `read_active_threads`.
+const COL_THREAD_PAYLOAD_JSON: usize = 5;
+/// Column index for `r.status` in `read_active_threads`.
+const COL_RUN_STATUS: usize = 6;
+/// Column index for `r.provider` in `read_active_threads`.
+const COL_RUN_PROVIDER: usize = 7;
+
+/// Column index for `t.title` in `read_recent_completed`.
+const COL_COMPLETED_TITLE: usize = 0;
+/// Column index for `t.project_id` in `read_recent_completed`.
+const COL_COMPLETED_PROJECT_ID: usize = 1;
+/// Column index for `r.completed_at` in `read_recent_completed`.
+const COL_COMPLETED_AT: usize = 2;
 
 /// Discovered T3 Code peer link from `peer_environment_links`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,13 +121,14 @@ pub struct T3Reader {
 }
 
 impl Default for T3Reader {
+   /// Returns a freshly initialized [`T3Reader`] via [`T3Reader::new`].
    fn default() -> Self {
       Self::new()
    }
 }
 
 impl T3Reader {
-   /// Creates a new incremental T3 Code `SQLite` reader.
+   /// Creates a new incremental T3 Code `SQLite` reader with an empty bounded ops ring buffer.
    #[must_use]
    pub fn new() -> Self {
       Self {
@@ -68,8 +138,9 @@ impl T3Reader {
       }
    }
 
-   /// Polls `sqlite_path` read-only and returns the latest T3 state.
-   /// Degrades gracefully to an empty state if the database is absent or locked.
+   /// Polls `sqlite_path` strictly read-only and returns the latest [`T3StateSnapshot`].
+   ///
+   /// Degrades gracefully to cached ops events and empty state if the database is absent or locked.
    pub fn poll(&mut self, sqlite_path: &Path) -> T3StateSnapshot {
       if !sqlite_path.exists() {
          return T3StateSnapshot {
@@ -90,10 +161,12 @@ impl T3Reader {
       }
    }
 
+   /// Opens `sqlite_path` in read-only `query_only` mode, reads projection tables, advances the
+   /// incremental ops ring, and returns the assembled [`T3StateSnapshot`] or a `rusqlite::Error`.
    fn poll_inner(&mut self, sqlite_path: &Path) -> rusqlite::Result<T3StateSnapshot> {
       let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
       let conn = Connection::open_with_flags(sqlite_path, flags)?;
-      conn.busy_timeout(Duration::from_millis(250))?;
+      conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS))?;
       conn.pragma_update(None, "query_only", true)?;
 
       let projects = read_projects(&conn).unwrap_or_default();
@@ -120,6 +193,8 @@ impl T3Reader {
       })
    }
 
+   /// Queries new or updated `turn_items` rows from `conn` using `projects` for display labels,
+   /// deduplicating seen items and pushing parsed [`OpsEvent`] values into `self.ops_ring`.
    fn poll_incremental_ops(&mut self, conn: &Connection, projects: &HashMap<String, String>) {
       let thread_projects = read_thread_project_map(conn, projects).unwrap_or_default();
 
@@ -129,7 +204,7 @@ impl T3Reader {
           WHERE updated_at >= ?1 \
             AND type IN ('file_change', 'command_execution', 'dynamic_tool', 'subagent', 'checkpoint', 'error', 'web_search') \
           ORDER BY updated_at ASC \
-          LIMIT 80"
+          LIMIT ?2"
       } else {
          "SELECT turn_item_id, thread_id, type, status, updated_at, payload_json \
           FROM ( \
@@ -137,7 +212,7 @@ impl T3Reader {
              FROM orchestration_v2_projection_turn_items \
              WHERE type IN ('file_change', 'command_execution', 'dynamic_tool', 'subagent', 'checkpoint', 'error', 'web_search') \
              ORDER BY updated_at DESC \
-             LIMIT 40 \
+             LIMIT ?1 \
           ) ORDER BY updated_at ASC"
       };
 
@@ -146,9 +221,9 @@ impl T3Reader {
       };
 
       let rows_result = if let Some(watermark) = &self.last_item_updated_at {
-         stmt.query_map([watermark], map_raw_item_row)
+         stmt.query_map(params![watermark, INCREMENTAL_OPS_QUERY_LIMIT], map_raw_item_row)
       } else {
-         stmt.query_map([], map_raw_item_row)
+         stmt.query_map([INITIAL_OPS_QUERY_LIMIT], map_raw_item_row)
       };
 
       let Ok(rows) = rows_result else {
@@ -162,7 +237,7 @@ impl T3Reader {
             continue;
          }
          self.seen_item_ids.insert(item_id.clone(), dedupe_sig);
-         if self.seen_item_ids.len() > 2000 {
+         if self.seen_item_ids.len() > MAX_SEEN_ITEM_IDS {
             self.seen_item_ids.clear();
          }
 
@@ -180,7 +255,9 @@ impl T3Reader {
    }
 }
 
-/// Pure, fuzz-tested parser turning a T3 Code `turn_items` row into a high-signal `OpsEvent`.
+/// Pure, fuzz-tested parser turning a T3 Code `turn_items` row (`item_id`, `item_type`, `status`,
+/// `updated_at`, `project`, and `payload_json`) into a secret-scrubbed [`OpsEvent`].
+///
 /// Returns `None` for prose types (`user_message`, `assistant_message`, `reasoning`) or unrecognized items.
 #[must_use]
 pub fn parse_turn_item_payload(item_id: &str, item_type: &str, status: &str, updated_at: &str, project: &str, payload_json: &str) -> Option<OpsEvent> {
@@ -249,12 +326,25 @@ pub fn parse_turn_item_payload(item_id: &str, item_type: &str, status: &str, upd
    })
 }
 
+/// Tuple representation of a raw `orchestration_v2_projection_turn_items` query row.
 type RawItemRow = (String, String, String, String, String, String);
 
+/// Extracts a [`RawItemRow`] from a `rusqlite::Row` result of the `turn_items` query,
+/// returning a `rusqlite::Error` if any expected column has an incompatible type.
 fn map_raw_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawItemRow> {
-   Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get::<_, Option<String>>(5)?.unwrap_or_default()))
+   Ok((
+      row.get(COL_ITEM_ID)?,
+      row.get(COL_ITEM_THREAD_ID)?,
+      row.get(COL_ITEM_TYPE)?,
+      row.get(COL_ITEM_STATUS)?,
+      row.get(COL_ITEM_UPDATED_AT)?,
+      row.get::<_, Option<String>>(COL_ITEM_PAYLOAD_JSON)?.unwrap_or_default(),
+   ))
 }
 
+/// Reads active project IDs and secret-scrubbed titles from `projection_projects` on `conn`.
+///
+/// Returns a `project_id -> title` map or a `rusqlite::Error` if the table cannot be queried.
 fn read_projects(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
    let mut stmt = conn.prepare("SELECT project_id, title FROM projection_projects WHERE deleted_at IS NULL")?;
    let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
@@ -265,6 +355,8 @@ fn read_projects(conn: &Connection) -> rusqlite::Result<HashMap<String, String>>
    Ok(map)
 }
 
+/// Reads `thread_id -> project_name` mappings from `orchestration_v2_projection_threads` on `conn`,
+/// resolving display names against `projects` and defaulting unknown projects to `"T3"`.
 fn read_thread_project_map(conn: &Connection, projects: &HashMap<String, String>) -> rusqlite::Result<HashMap<String, String>> {
    let mut stmt = conn.prepare("SELECT thread_id, project_id FROM orchestration_v2_projection_threads")?;
    let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?;
@@ -276,20 +368,26 @@ fn read_thread_project_map(conn: &Connection, projects: &HashMap<String, String>
    Ok(map)
 }
 
+/// Reads all configured peer environment links from `peer_environment_links` on `conn`.
+///
+/// Returns a vector of [`T3PeerLink`] entries or a `rusqlite::Error` if the query fails.
 fn read_peer_links(conn: &Connection) -> rusqlite::Result<Vec<T3PeerLink>> {
    let mut stmt = conn.prepare("SELECT environment_id, label, last_reached_at, expires_at, fenced FROM peer_environment_links")?;
    let rows = stmt.query_map([], |row| {
       Ok(T3PeerLink {
-         environment_id: row.get(0)?,
-         label: row.get(1)?,
-         last_reached_at: row.get(2)?,
-         expires_at: row.get(3)?,
-         fenced: row.get::<_, Option<i64>>(4)?.unwrap_or(0) != 0,
+         environment_id: row.get(COL_PEER_ENV_ID)?,
+         label: row.get(COL_PEER_LABEL)?,
+         last_reached_at: row.get(COL_PEER_LAST_REACHED_AT)?,
+         expires_at: row.get(COL_PEER_EXPIRES_AT)?,
+         fenced: row.get::<_, Option<i64>>(COL_PEER_FENCED)?.unwrap_or(0) != 0,
       })
    })?;
    Ok(rows.flatten().collect())
 }
 
+/// Counts active (`running`, `starting`, or `queued`) subagents per `thread_id` on `conn`.
+///
+/// Returns a `thread_id -> active_subagent_count` map or a `rusqlite::Error` if the query fails.
 fn read_active_subagents(conn: &Connection) -> rusqlite::Result<HashMap<String, u32>> {
    let mut stmt = conn.prepare(
       "SELECT thread_id, COUNT(*) FROM orchestration_v2_projection_subagents \
@@ -304,6 +402,8 @@ fn read_active_subagents(conn: &Connection) -> rusqlite::Result<HashMap<String, 
    Ok(map)
 }
 
+/// Reads up to [`MAX_ACTIVE_THREADS_LIMIT`] deduplicated active threads from `conn`, enriching
+/// each [`ThreadSummary`] with project titles from `projects` and counts from `subagents`.
 fn read_active_threads(conn: &Connection, projects: &HashMap<String, String>, subagents: &HashMap<String, u32>) -> rusqlite::Result<Vec<ThreadSummary>> {
    let mut stmt = conn.prepare(
       "SELECT t.thread_id, t.project_id, t.title, t.default_provider, t.updated_at, t.payload_json, r.status, r.provider \
@@ -312,18 +412,18 @@ fn read_active_threads(conn: &Connection, projects: &HashMap<String, String>, su
        WHERE r.status IN ('running', 'queued', 'starting', 'preparing', 'waiting') \
          AND t.deleted_at IS NULL \
        ORDER BY t.updated_at DESC \
-       LIMIT 8",
+       LIMIT ?1",
    )?;
 
-   let rows = stmt.query_map([], |row| {
-      let thread_id: String = row.get(0)?;
-      let project_id: Option<String> = row.get(1)?;
-      let title: Option<String> = row.get(2)?;
-      let default_provider: Option<String> = row.get(3)?;
-      let updated_at: String = row.get(4)?;
-      let payload_json: Option<String> = row.get(5)?;
-      let run_status: String = row.get(6)?;
-      let run_provider: Option<String> = row.get(7)?;
+   let rows = stmt.query_map([MAX_ACTIVE_THREADS_LIMIT], |row| {
+      let thread_id: String = row.get(COL_THREAD_ID)?;
+      let project_id: Option<String> = row.get(COL_THREAD_PROJECT_ID)?;
+      let title: Option<String> = row.get(COL_THREAD_TITLE)?;
+      let default_provider: Option<String> = row.get(COL_THREAD_DEFAULT_PROVIDER)?;
+      let updated_at: String = row.get(COL_THREAD_UPDATED_AT)?;
+      let payload_json: Option<String> = row.get(COL_THREAD_PAYLOAD_JSON)?;
+      let run_status: String = row.get(COL_RUN_STATUS)?;
+      let run_provider: Option<String> = row.get(COL_RUN_PROVIDER)?;
 
       let payload: Value = payload_json.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
 
@@ -356,6 +456,8 @@ fn read_active_threads(conn: &Connection, projects: &HashMap<String, String>, su
    Ok(deduped)
 }
 
+/// Reads up to [`MAX_RECENT_COMPLETED_TASKS`] distinct recently completed tasks from `conn`,
+/// mapping project identifiers via `projects` and scrubbing titles.
 fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) -> rusqlite::Result<Vec<CompletedTask>> {
    let mut stmt = conn.prepare(
       "SELECT t.title, t.project_id, r.completed_at \
@@ -365,13 +467,13 @@ fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) 
          AND r.completed_at IS NOT NULL \
          AND t.deleted_at IS NULL \
        ORDER BY r.completed_at DESC \
-       LIMIT 12",
+       LIMIT ?1",
    )?;
 
-   let rows = stmt.query_map([], |row| {
-      let title: Option<String> = row.get(0)?;
-      let project_id: Option<String> = row.get(1)?;
-      let completed_at: String = row.get(2)?;
+   let rows = stmt.query_map([RECENT_COMPLETED_QUERY_LIMIT], |row| {
+      let title: Option<String> = row.get(COL_COMPLETED_TITLE)?;
+      let project_id: Option<String> = row.get(COL_COMPLETED_PROJECT_ID)?;
+      let completed_at: String = row.get(COL_COMPLETED_AT)?;
       let project = project_id.and_then(|p| projects.get(&p).cloned()).unwrap_or_else(|| "Workspace".to_owned());
       Ok(CompletedTask {
          title: scrub_text(title.as_deref().unwrap_or("Completed task")),
@@ -384,7 +486,7 @@ fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) 
    for task in rows.flatten() {
       if !out.iter().any(|existing: &CompletedTask| existing.title == task.title) {
          out.push(task);
-         if out.len() >= 3 {
+         if out.len() >= MAX_RECENT_COMPLETED_TASKS {
             break;
          }
       }
@@ -392,6 +494,8 @@ fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) 
    Ok(out)
 }
 
+/// Computes the most recent UTC activity timestamp across `active_threads`, `ops`, and `completed`
+/// to drive Night Watch idle detection, returning `None` when no timestamps are available.
 fn compute_last_activity(active_threads: &[ThreadSummary], ops: &VecDeque<OpsEvent>, completed: &[CompletedTask]) -> Option<DateTime<Utc>> {
    if !active_threads.is_empty() {
       return Some(Utc::now());
@@ -405,10 +509,15 @@ fn compute_last_activity(active_threads: &[ThreadSummary], ops: &VecDeque<OpsEve
    }
 }
 
+/// Unit tests for T3 Code turn-item parsing and read-only `SQLite` polling.
 #[cfg(test)]
 mod tests {
    use super::*;
 
+   /// Expected total active agent count (1 running thread + 1 running subagent) in fixture DB.
+   const EXPECTED_ACTIVE_AGENT_COUNT: u32 = 2;
+
+   /// Verifies [`parse_turn_item_payload`] drops prose items and maps scrubbed engineering verbs.
    #[test]
    fn filters_prose_and_maps_engineering_verbs() {
       assert!(parse_turn_item_payload("1", "assistant_message", "completed", "2026-12-08T00:00:00Z", "Vigilia", "{}").is_none());
@@ -434,6 +543,7 @@ mod tests {
       assert!(!exec.summary.contains("secret123"));
    }
 
+   /// Verifies [`T3Reader::poll`] extracts threads, subagents, peer links, and ops read-only from `SQLite`.
    #[test]
    fn polls_temporary_sqlite_database_read_only() {
       let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -462,7 +572,7 @@ mod tests {
       assert_eq!(snap.active_threads.len(), 1);
       assert_eq!(snap.active_threads[0].project, "Vigilia");
       assert_eq!(snap.active_threads[0].branch.as_deref(), Some("main"));
-      assert_eq!(snap.active_agent_count, 2);
+      assert_eq!(snap.active_agent_count, EXPECTED_ACTIVE_AGENT_COUNT);
       assert_eq!(snap.peer_links.len(), 1);
       assert_eq!(snap.peer_links[0].label, "Dark Horse");
       assert_eq!(snap.ops_events.len(), 1);

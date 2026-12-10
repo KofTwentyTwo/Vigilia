@@ -1,7 +1,11 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace Vigilia.Core;
 
+/// <summary>
+/// Parsed command-line launch options for the Vigilia Windows screen saver executable.
+/// </summary>
 public sealed record ScreenSaverLaunchOptions(
    LaunchMode Mode,
    nint PreviewParentHwnd,
@@ -14,6 +18,11 @@ public sealed record ScreenSaverLaunchOptions(
    int? CaptureWidth = null,
    int? CaptureHeight = null)
 {
+   /// <summary>
+   /// Parses Windows screen saver switches (<c>/s</c>, <c>/c</c>, <c>/p</c>) and CLI flags into launch options.
+   /// </summary>
+   /// <param name="args">Command-line argument tokens.</param>
+   /// <returns>The parsed <see cref="ScreenSaverLaunchOptions"/> record.</returns>
    public static ScreenSaverLaunchOptions Parse(IReadOnlyList<string> args)
    {
       var state = new ParseState();
@@ -39,6 +48,13 @@ public sealed record ScreenSaverLaunchOptions(
          state.CaptureHeight);
    }
 
+   /// <summary>
+   /// Applies a single normalized command-line token and any trailing argument value to the parse state.
+   /// </summary>
+   /// <param name="raw">Trimmed current argument token.</param>
+   /// <param name="args">Full argument list for consuming option values.</param>
+   /// <param name="i">Current argument index, incremented when consuming a value token.</param>
+   /// <param name="state">Mutable parse state accumulator.</param>
    private static void ApplyToken(string raw, IReadOnlyList<string> args, ref int i, ref ParseState state)
    {
       string lower = raw.ToLowerInvariant();
@@ -101,6 +117,10 @@ public sealed record ScreenSaverLaunchOptions(
       }
    }
 
+   /// <summary>
+   /// Mutable accumulator used while iterating through command-line tokens.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
    private struct ParseState
    {
       public LaunchMode Mode;
@@ -114,6 +134,9 @@ public sealed record ScreenSaverLaunchOptions(
       public int? CaptureWidth;
       public int? CaptureHeight;
 
+      /// <summary>
+      /// Initializes default fullscreen and primary-monitor launch state.
+      /// </summary>
       public ParseState()
       {
          Mode = LaunchMode.Fullscreen;
@@ -121,6 +144,11 @@ public sealed record ScreenSaverLaunchOptions(
       }
    }
 
+   /// <summary>
+   /// Parses a camera mode override string into a <see cref="MetropolisCameraMode"/> value.
+   /// </summary>
+   /// <param name="token">User-supplied camera preset token.</param>
+   /// <returns>The matching camera mode, or <see langword="null"/> if unrecognized.</returns>
    private static MetropolisCameraMode? ParseCameraMode(string token)
    {
       if(string.Equals(token, "aerial", StringComparison.OrdinalIgnoreCase)
@@ -143,6 +171,13 @@ public sealed record ScreenSaverLaunchOptions(
       return null;
    }
 
+   /// <summary>
+   /// Parses the native parent window handle supplied alongside a <c>/p</c> preview flag.
+   /// </summary>
+   /// <param name="raw">The <c>/p</c> token, optionally containing an inline <c>:HWND</c> suffix.</param>
+   /// <param name="args">Full argument list used when the HWND is provided as the next token.</param>
+   /// <param name="index">Current argument index, incremented if the next token is consumed.</param>
+   /// <returns>The parsed native window handle, or <c>0</c> if absent or invalid.</returns>
    private static nint ParsePreviewHwnd(string raw, IReadOnlyList<string> args, ref int index)
    {
       string? inlineHwnd = ExtractAfterColon(raw);
@@ -160,6 +195,11 @@ public sealed record ScreenSaverLaunchOptions(
       return 0;
    }
 
+   /// <summary>
+   /// Extracts the substring following the first colon delimiter in an option token.
+   /// </summary>
+   /// <param name="token">Option token to inspect.</param>
+   /// <returns>The suffix after the colon, or <see langword="null"/> if none is present.</returns>
    private static string? ExtractAfterColon(string token)
    {
       int idx = token.IndexOf(':', StringComparison.Ordinal);

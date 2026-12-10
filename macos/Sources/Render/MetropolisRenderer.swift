@@ -11,18 +11,115 @@ import VigiliaCore
 /// and crisp CoreText world-space telemetry callouts.
 @MainActor
 public final class MetropolisRenderer: NSObject, MTKViewDelegate {
+   /// Architectural specification for a molten crimson Dark Horse shockwave ring.
+   private struct ShockwaveRingSpec: Sendable {
+      let heightFraction: Float
+      let baseRadius: Float
+      let spikeRadiusGain: Float
+      let tiltX: Float
+      let tiltZ: Float
+      let phase: Float
+   }
+
+   /// Architectural specification for a spinning Workstation cyan orbital halo ring.
+   private struct OrbitalRingSpec: Sendable {
+      let heightFraction: Float
+      let baseRadius: Float
+      let tiltX: Float
+      let tiltZ: Float
+      let phase: Float
+   }
+
+   /// Render pass sizing, thermal smoothing, holographic FX, bloom radius, and EDR headroom constants.
    private enum Constants {
       static let tripleBufferCount = 3
+      static let preferredMsaaSampleCount = 4
+      static let singleSampleCount = 1
       static let nearPlane: Float = MetropolisSceneMath.defaultNearPlane
       static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
       static let floorHalfExtent: Float = 680.0
       static let maxOffscreenEdge = 2_048
       static let hudRefreshInterval: CFAbsoluteTime = 0.25
+      static let maxDeltaTimeSeconds: CFAbsoluteTime = 0.05
+      static let degreesToRadians: Float = Float.pi / 180.0
+      static let defaultBackingScale: CGFloat = 2.0
+      static let fullscreenTriangleVertexCount = 3
+      static let quadVertexCount = 6
+
+      static let darkHorseSlotIndex = 1
+      static let darthSlotIndex = 4
+      static let wideBloomTextureIndex = 2
+      static let packetFrameUniformsIndex = 2
+      static let fxUniformsVertexIndex = 2
+
+      static let bottleneckRampStartLoad: Float = 0.78
+      static let bottleneckRampSpan: Float = 0.12
+      static let smoothstepCoeffA: Float = 3.0
+      static let smoothstepCoeffB: Float = 2.0
+      static let subThresholdBottleneckWeight: Float = 0.55
+      static let thermalRiseRate: Float = 0.85
+      static let thermalDecayRate: Float = 0.42
+      static let thermalZeroEpsilon: Float = 0.002
+
+      static let edrActivationThreshold: Float = 1.05
+      static let edrUiMaxScale: Float = 1.30
+      static let edrUiHeadroomSlope: Float = 0.14
+
+      static let shockwaveBottleneckThreshold: Float = 0.004
+      static let shockwaveSpikeThreshold: Float = 0.05
+      static let heroRadiusMinScale: Float = 0.70
+      static let heroBaselineRadius: Float = 9.5
+      static let shockwaveRadiusBase: Float = 0.78
+      static let shockwaveRadiusFadeGain: Float = 0.22
+      static let shockwaveSecondaryColor = SIMD3<Float>(1.0, 0.24, 0.03)
+      static let fxTypeShockwave: Float = 0.0
+      static let fxTypeOrbitalHalo: Float = 1.0
+      static let fxTypeGodRay: Float = 2.0
+      static let fxTypeMistPlume: Float = 3.0
+      static let fxTypeAviationBeacon: Float = 4.0
+      static let godRayNightDimFactor: Float = 0.3
+
+      static let mistCrimsonScale = SIMD3<Float>(0.55, 0.32, 0.22)
+      static let mistBrightScale = SIMD3<Float>(0.34, 0.42, 0.50)
+      static let mistPrimaryScale = SIMD3<Float>(0.30, 0.35, 0.42)
+      static let mistSecondaryScale = SIMD3<Float>(0.24, 0.38, 0.32)
+      static let mistFogScale = SIMD3<Float>(1.15, 1.25, 1.35)
+      static let mistAspectRatioY: Float = 0.52
+
+      static let darthBeaconPosition = SIMD3<Float>(122.0, 67.4, -64.0)
+      static let darthBeaconScale: Float = 13.5
+      static let darthBeaconPrimaryColor = SIMD3<Float>(1.0, 0.12, 0.05)
+      static let darthBeaconCoreColor = SIMD3<Float>(1.0, 0.85, 0.80)
+
+      static let bloomTightBlurRadius: Float = 1.35
+      static let bloomWideBlurRadiusPass1: Float = 1.6
+      static let bloomWideBlurRadiusPass2: Float = 2.2
+
+      static let minRenderTargetDimension = 16
+      static let reflectionDivisor = 2
+      static let minReflectionDimension = 8
+      static let bloomTightDivisor = 4
+      static let minBloomTightDimension = 4
+      static let bloomWideDivisor = 8
+      static let minBloomWideDimension = 2
+
+      static let darkHorseShockwaveRings: [ShockwaveRingSpec] = [
+         ShockwaveRingSpec(heightFraction: 0.36, baseRadius: 34.0, spikeRadiusGain: 6.0, tiltX: 0.04, tiltZ: -0.05, phase: 0.0),
+         ShockwaveRingSpec(heightFraction: 0.42, baseRadius: 44.0, spikeRadiusGain: 8.0, tiltX: -0.05, tiltZ: 0.04, phase: 1.0),
+         ShockwaveRingSpec(heightFraction: 0.49, baseRadius: 27.0, spikeRadiusGain: 5.0, tiltX: 0.03, tiltZ: 0.03, phase: 2.0)
+      ]
+
+      static let workstationOrbitalRings: [OrbitalRingSpec] = [
+         OrbitalRingSpec(heightFraction: 0.90, baseRadius: 14.0, tiltX: 0.18, tiltZ: -0.14, phase: 0.0),
+         OrbitalRingSpec(heightFraction: 0.95, baseRadius: 11.4, tiltX: -0.22, tiltZ: 0.16, phase: 1.4),
+         OrbitalRingSpec(heightFraction: 0.85, baseRadius: 16.0, tiltX: 0.08, tiltZ: 0.10, phase: 2.8)
+      ]
    }
 
    /// Process-wide animation epoch so all monitors inside `legacyScreenSaver` lock to the exact same camera & roaming phase.
    public static let sharedClockEpoch: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
 
+   /// Grouped Metal render pipeline states for one world pass sample configuration (reflection or main MSAA).
    private struct WorldPipelines {
       let sky: MTLRenderPipelineState
       let building: MTLRenderPipelineState
@@ -132,7 +229,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let hdrFormat: MTLPixelFormat = .rgba16Float
       let depthFormat: MTLPixelFormat = .depth32Float
       let drawableFormat = view.colorPixelFormat
-      let sampleCount = device.supportsTextureSampleCount(4) ? 4 : 1
+      let sampleCount = device.supportsTextureSampleCount(Constants.preferredMsaaSampleCount)
+         ? Constants.preferredMsaaSampleCount
+         : Constants.singleSampleCount
 
       do {
          let singleSampleWorld = try Self.makeWorldPipelines(
@@ -140,11 +239,11 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
             library: library,
             colorFormat: hdrFormat,
             depthFormat: depthFormat,
-            sampleCount: 1,
-            includeFloor: sampleCount == 1
+            sampleCount: Constants.singleSampleCount,
+            includeFloor: sampleCount == Constants.singleSampleCount
          )
          self.reflPipelines = singleSampleWorld
-         if sampleCount > 1 {
+         if sampleCount > Constants.singleSampleCount {
             self.mainPipelines = try Self.makeWorldPipelines(
                device: device,
                library: library,
@@ -161,28 +260,28 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
             device: device, library: library,
             vertex: "skyVertex", fragment: "bloomExtractFragment",
             colorFormat: hdrFormat, depthFormat: .invalid,
-            sampleCount: 1,
+            sampleCount: Constants.singleSampleCount,
             blendMode: .opaque, label: "BloomExtractPipeline"
          )
          self.bloomBlurPipeline = try Self.makePipeline(
             device: device, library: library,
             vertex: "skyVertex", fragment: "bloomBlurFragment",
             colorFormat: hdrFormat, depthFormat: .invalid,
-            sampleCount: 1,
+            sampleCount: Constants.singleSampleCount,
             blendMode: .opaque, label: "BloomBlurPipeline"
          )
          self.compositePipeline = try Self.makePipeline(
             device: device, library: library,
             vertex: "skyVertex", fragment: "compositeFragment",
             colorFormat: drawableFormat, depthFormat: .invalid,
-            sampleCount: 1,
+            sampleCount: Constants.singleSampleCount,
             blendMode: .opaque, label: "ACESCompositePipeline"
          )
          self.overlayPipeline = try Self.makePipeline(
             device: device, library: library,
             vertex: "overlayVertex", fragment: "overlayFragment",
             colorFormat: drawableFormat, depthFormat: .invalid,
-            sampleCount: 1,
+            sampleCount: Constants.singleSampleCount,
             blendMode: .premultipliedAlpha, label: "HUDOverlayPipeline"
          )
       } catch {
@@ -319,15 +418,17 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
 
    // MARK: - MTKViewDelegate
 
+   /// Rebuilds offscreen HDR, reflection, and bloom render targets whenever the `MTKView` drawable dimensions change.
    public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
       let width = max(1, Int(size.width.rounded(.down)))
       let height = max(1, Int(size.height.rounded(.down)))
       rebuildRenderTargets(width: width, height: height)
    }
 
+   /// Advances simulation state and encodes reflection, MSAA HDR world, dual-stage Gaussian bloom, ACES composite, and HUD overlay passes for one frame.
    public func draw(in view: MTKView) {
       let now = CFAbsoluteTimeGetCurrent()
-      let dt = Float(min(0.05, max(0.0, now - lastFrameTime)))
+      let dt = Float(min(Constants.maxDeltaTimeSeconds, max(0.0, now - lastFrameTime)))
       lastFrameTime = now
       if useSharedClock {
          simulationTime = Float(max(0.0, now - Self.sharedClockEpoch))
@@ -384,8 +485,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          heroBindings = MetropolisSceneMath.bindHeroCitadels(from: standby)
       }
 
-      let darkHorseBinding = heroBindings.count > 1 ? heroBindings[1] : nil
-      let darthOffline = heroBindings.count > 4 && heroBindings[4].isOffline
+      let darkHorseBinding = heroBindings.count > Constants.darkHorseSlotIndex ? heroBindings[Constants.darkHorseSlotIndex] : nil
+      let darthOffline = heroBindings.count > Constants.darthSlotIndex && heroBindings[Constants.darthSlotIndex].isOffline
       let targetBottleneck: Float
       if spikeOverride {
          targetBottleneck = 1.0
@@ -395,8 +496,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          } else if dh.isStandby || dh.isOffline {
             targetBottleneck = 0.0
          } else {
-            let ramp = min(1.0, max(0.0, (dh.normalizedLoad - 0.78) / 0.12))
-            targetBottleneck = ramp * ramp * (3.0 - 2.0 * ramp) * 0.55
+            let ramp = min(1.0, max(0.0, (dh.normalizedLoad - Constants.bottleneckRampStartLoad) / Constants.bottleneckRampSpan))
+            targetBottleneck = ramp * ramp * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * ramp) * Constants.subThresholdBottleneckWeight
          }
       } else {
          targetBottleneck = 0.0
@@ -406,10 +507,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          smoothedBottleneck = targetBottleneck
          hasInitializedThermalEnvelope = true
       } else {
-         let rate: Float = targetBottleneck > smoothedBottleneck ? 0.85 : 0.42
+         let rate: Float = targetBottleneck > smoothedBottleneck ? Constants.thermalRiseRate : Constants.thermalDecayRate
          let alpha = 1.0 - exp(-dt * rate)
          smoothedBottleneck += (targetBottleneck - smoothedBottleneck) * alpha
-         if smoothedBottleneck < 0.002 && targetBottleneck <= 0.0 {
+         if smoothedBottleneck < Constants.thermalZeroEpsilon && targetBottleneck <= 0.0 {
             smoothedBottleneck = 0.0
          }
       }
@@ -457,7 +558,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let basePose = MetropolisSceneMath.cameraPose(at: simulationTime, mode: cameraMode)
       let pose = MetropolisSceneMath.zoomedCameraPose(basePose, for: activeSpan)
       let proj = MetropolisSceneMath.perspectiveMetalOffAxis(
-         fovRadians: pose.fovDegrees * Float.pi / 180.0,
+         fovRadians: pose.fovDegrees * Constants.degreesToRadians,
          span: activeSpan,
          nearZ: Constants.nearPlane,
          farZ: Constants.farPlane
@@ -502,9 +603,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       )
 
       // 5. PASS 2: Full-Resolution HDR Main World Pass (4x MSAA resolving cleanly into non-MSAA hdrColor)
-      let mainColorTarget = (msaaSampleCount > 1 ? hdrMsaaColorTex : nil) ?? hdrColor
-      let mainResolveTarget: MTLTexture? = (msaaSampleCount > 1 && hdrMsaaColorTex != nil) ? hdrColor : nil
-      let mainDepthTarget = (msaaSampleCount > 1 ? hdrMsaaDepthTex : nil) ?? hdrDepth
+      let mainColorTarget = (msaaSampleCount > Constants.singleSampleCount ? hdrMsaaColorTex : nil) ?? hdrColor
+      let mainResolveTarget: MTLTexture? = (msaaSampleCount > Constants.singleSampleCount && hdrMsaaColorTex != nil) ? hdrColor : nil
+      let mainDepthTarget = (msaaSampleCount > Constants.singleSampleCount ? hdrMsaaDepthTex : nil) ?? hdrDepth
       encodeWorldPass(
          commandBuffer: commandBuffer,
          colorTarget: mainColorTarget,
@@ -536,7 +637,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
 
       // 7. Refresh CoreText HUD texture at lightweight 4 Hz cadence (prevents multi-monitor main-thread contention)
       if latestHudTexture == nil || (now - lastHudRasterTime) >= Constants.hudRefreshInterval {
-         let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+         let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? Constants.defaultBackingScale
          let logicalSize = CGSize(
             width: max(1.0, view.bounds.width),
             height: max(1.0, view.bounds.height)
@@ -589,12 +690,16 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          encoder.setFragmentBytes(&compUniforms, length: MemoryLayout<MetropolisCompositeUniforms>.stride, index: 0)
          encoder.setFragmentTexture(hdrColor, index: 0)
          encoder.setFragmentTexture(tightA, index: 1)
-         encoder.setFragmentTexture(wideB, index: 2)
+         encoder.setFragmentTexture(wideB, index: Constants.wideBloomTextureIndex)
          encoder.setFragmentSamplerState(linearClampSampler, index: 0)
-         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
 
          if let hudTex = latestHudTexture {
-            let uiEdrScale: Float = isExtendedLinear ? (edrHeadroom > 1.05 ? min(1.30, 1.0 + (edrHeadroom - 1.0) * 0.14) : 1.0) : 0.0
+            let uiEdrScale: Float = isExtendedLinear
+               ? (edrHeadroom > Constants.edrActivationThreshold
+                  ? min(Constants.edrUiMaxScale, 1.0 + (edrHeadroom - 1.0) * Constants.edrUiHeadroomSlope)
+                  : 1.0)
+               : 0.0
             var overlayUniforms = MetropolisOverlayUniforms(
                uvShift: SIMD2<Float>(oledDrift.x / Float(width), oledDrift.y / Float(height)),
                opacity: 1.0,
@@ -604,7 +709,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
             encoder.setFragmentBytes(&overlayUniforms, length: MemoryLayout<MetropolisOverlayUniforms>.stride, index: 0)
             encoder.setFragmentTexture(hudTex, index: 0)
             encoder.setFragmentSamplerState(linearClampSampler, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
          }
 
          encoder.endEncoding()
@@ -616,6 +721,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
 
    // MARK: - Render Passes
 
+   /// Encodes one full 3D world pass (sky dome, real-entity citadels, wet reflective floor, gossamer links, data motes, and holographic FX) into `colorTarget`.
    private func encodeWorldPass(
       commandBuffer: MTLCommandBuffer,
       colorTarget: MTLTexture,
@@ -663,7 +769,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       encoder.setDepthStencilState(noDepthState)
       encoder.setCullMode(.none)
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
-      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
 
       // 2. Opaque real-entity fleet citadels & active workload/service pavilions (ZERO filler, ZERO solid highway decks)
       encoder.setRenderPipelineState(pipelines.building)
@@ -692,7 +798,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
          encoder.setFragmentTexture(reflectionTexture, index: 0)
          encoder.setFragmentSamplerState(linearClampSampler, index: 0)
-         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount)
       }
 
       // 4. Transparent, unstructured gossamer energy links strictly between real active entities
@@ -717,8 +823,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          encoder.setRenderPipelineState(pipelines.packet)
          encoder.setVertexBuffer(packetQuadBuffer, offset: 0, index: 0)
          encoder.setVertexBuffer(packetBuffer, offset: 0, index: 1)
-         encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 2)
-         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: packetFleet.count)
+         encoder.setVertexBytes(&uniforms, length: uniformsLen, index: Constants.packetFrameUniformsIndex)
+         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount, instanceCount: packetFleet.count)
       }
 
       // 6. Holographic FX: Dark Horse shockwaves, Workstation orbitals, god-rays, mist plumes, Darth beacon
@@ -728,56 +834,48 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
 
       // 6a. Dark Horse molten crimson shockwave vortex rings (silky-smooth fade-in/fade-out — never abrupt pop!)
-      if (bottleneckActive > 0.004 || spikeAmp > 0.05), heroBindings.count > 1 {
-         let dh = heroBindings[1]
-         let dhR = max(0.70, dh.radius / 9.5)
-         let smoothFade = bottleneckActive * bottleneckActive * (3.0 - 2.0 * bottleneckActive)
-         let radiusScale = (0.78 + 0.22 * smoothFade) * dhR
-         let dhSpecs: [(y: Float, r: Float, tx: Float, tz: Float, p: Float)] = [
-            (dh.height * 0.36, (34.0 + spikeAmp * 6.0) * radiusScale, 0.04, -0.05, 0.0),
-            (dh.height * 0.42, (44.0 + spikeAmp * 8.0) * radiusScale, -0.05, 0.04, 1.0),
-            (dh.height * 0.49, (27.0 + spikeAmp * 5.0) * radiusScale, 0.03, 0.03, 2.0)
-         ]
-         for rg in dhSpecs {
+      if (bottleneckActive > Constants.shockwaveBottleneckThreshold || spikeAmp > Constants.shockwaveSpikeThreshold),
+         heroBindings.count > Constants.darkHorseSlotIndex
+      {
+         let dh = heroBindings[Constants.darkHorseSlotIndex]
+         let dhR = max(Constants.heroRadiusMinScale, dh.radius / Constants.heroBaselineRadius)
+         let smoothFade = bottleneckActive * bottleneckActive * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * bottleneckActive)
+         let radiusScale = (Constants.shockwaveRadiusBase + Constants.shockwaveRadiusFadeGain * smoothFade) * dhR
+         for ring in Constants.darkHorseShockwaveRings {
             let model = MetropolisSceneMath.horizontalRingMatrix(
-               center: SIMD3<Float>(dh.position.x, rg.y, dh.position.z),
-               radius: rg.r,
-               tiltX: rg.tx,
-               tiltZ: rg.tz
+               center: SIMD3<Float>(dh.position.x, dh.height * ring.heightFraction, dh.position.z),
+               radius: (ring.baseRadius + spikeAmp * ring.spikeRadiusGain) * radiusScale,
+               tiltX: ring.tiltX,
+               tiltZ: ring.tiltZ
             )
             drawFXQuad(
                encoder: encoder,
                model: model,
                colorA: palette.crimson,
-               colorB: SIMD3<Float>(1.0, 0.24, 0.03),
-               param: rg.p,
-               fxType: 0.0
+               colorB: Constants.shockwaveSecondaryColor,
+               param: ring.phase,
+               fxType: Constants.fxTypeShockwave
             )
          }
       }
 
       // 6b. Workstation spinning cyan orbital halos scaled to local host hardware tower dimensions
       if let ws = heroBindings.first {
-         let wsR = max(0.70, ws.radius / 9.5)
-         let wsSpecs: [(y: Float, r: Float, tx: Float, tz: Float, p: Float)] = [
-            (ws.height * 0.90, 14.0 * wsR, 0.18, -0.14, 0.0),
-            (ws.height * 0.95, 11.4 * wsR, -0.22, 0.16, 1.4),
-            (ws.height * 0.85, 16.0 * wsR, 0.08, 0.10, 2.8)
-         ]
-         for rg in wsSpecs {
+         let wsR = max(Constants.heroRadiusMinScale, ws.radius / Constants.heroBaselineRadius)
+         for ring in Constants.workstationOrbitalRings {
             let model = MetropolisSceneMath.horizontalRingMatrix(
-               center: SIMD3<Float>(ws.position.x, rg.y, ws.position.z),
-               radius: rg.r,
-               tiltX: rg.tx,
-               tiltZ: rg.tz
+               center: SIMD3<Float>(ws.position.x, ws.height * ring.heightFraction, ws.position.z),
+               radius: ring.baseRadius * wsR,
+               tiltX: ring.tiltX,
+               tiltZ: ring.tiltZ
             )
             drawFXQuad(
                encoder: encoder,
                model: model,
                colorA: palette.primary,
                colorB: palette.bright,
-               param: rg.p,
-               fxType: 1.0
+               param: ring.phase,
+               fxType: Constants.fxTypeOrbitalHalo
             )
          }
       }
@@ -791,8 +889,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
                model: model,
                colorA: palette.godRayColor,
                colorB: palette.bright,
-               param: ray.intensity * (1.0 - nightFactor * 0.3),
-               fxType: 2.0
+               param: ray.intensity * (1.0 - nightFactor * Constants.godRayNightDimFactor),
+               fxType: Constants.fxTypeGodRay
             )
          }
 
@@ -800,21 +898,21 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
             let tint: SIMD3<Float>
             switch plume.tint {
             case .crimson:
-               tint = SIMD3<Float>(palette.crimson.x * 0.55, palette.crimson.y * 0.32, palette.crimson.z * 0.22)
+               tint = palette.crimson * Constants.mistCrimsonScale
             case .bright:
-               tint = SIMD3<Float>(palette.bright.x * 0.34, palette.bright.y * 0.42, palette.bright.z * 0.50)
+               tint = palette.bright * Constants.mistBrightScale
             case .primary:
-               tint = SIMD3<Float>(palette.primary.x * 0.30, palette.primary.y * 0.35, palette.primary.z * 0.42)
+               tint = palette.primary * Constants.mistPrimaryScale
             case .secondary:
-               tint = SIMD3<Float>(palette.secondary.x * 0.24, palette.secondary.y * 0.38, palette.secondary.z * 0.32)
+               tint = palette.secondary * Constants.mistSecondaryScale
             case .fog:
-               tint = SIMD3<Float>(palette.skyHorizon.x * 1.15, palette.skyHorizon.y * 1.25, palette.skyHorizon.z * 1.35)
+               tint = palette.skyHorizon * Constants.mistFogScale
             }
             let model = MetropolisSceneMath.billboardMatrix(
                position: plume.position,
                cameraPosition: cameraPosition,
                scaleX: plume.scale,
-               scaleY: plume.scale * 0.52
+               scaleY: plume.scale * Constants.mistAspectRatioY
             )
             drawFXQuad(
                encoder: encoder,
@@ -822,7 +920,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
                colorA: tint,
                colorB: tint,
                param: plume.seed,
-               fxType: 3.0
+               fxType: Constants.fxTypeMistPlume
             )
          }
       }
@@ -830,24 +928,25 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       // 6e. Darth outer-rim ghost lattice pulsing red aviation beacon (only when Slot 4 is genuinely offline)
       if darthOffline {
          let beaconModel = MetropolisSceneMath.billboardMatrix(
-            position: SIMD3<Float>(122.0, 67.4, -64.0),
+            position: Constants.darthBeaconPosition,
             cameraPosition: cameraPosition,
-            scaleX: 13.5,
-            scaleY: 13.5
+            scaleX: Constants.darthBeaconScale,
+            scaleY: Constants.darthBeaconScale
          )
          drawFXQuad(
             encoder: encoder,
             model: beaconModel,
-            colorA: SIMD3<Float>(1.0, 0.12, 0.05),
-            colorB: SIMD3<Float>(1.0, 0.85, 0.80),
+            colorA: Constants.darthBeaconPrimaryColor,
+            colorB: Constants.darthBeaconCoreColor,
             param: 1.0,
-            fxType: 4.0
+            fxType: Constants.fxTypeAviationBeacon
          )
       }
 
       encoder.endEncoding()
    }
 
+   /// Uploads per-effect `MetropolisFXUniforms` and draws one additive holographic quad primitive.
    private func drawFXQuad(
       encoder: MTLRenderCommandEncoder,
       model: simd_float4x4,
@@ -862,11 +961,12 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          colorBAndType: SIMD4<Float>(colorB.x, colorB.y, colorB.z, fxType)
       )
       let fxLen = MemoryLayout<MetropolisFXUniforms>.stride
-      encoder.setVertexBytes(&fxUniforms, length: fxLen, index: 2)
+      encoder.setVertexBytes(&fxUniforms, length: fxLen, index: Constants.fxUniformsVertexIndex)
       encoder.setFragmentBytes(&fxUniforms, length: fxLen, index: 1)
-      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount)
    }
 
+   /// Encodes the bright-pass extraction and dual-stage separable Gaussian bloom passes (tight 1/4-res and wide 1/8-res).
    private func encodeBloomPasses(
       commandBuffer: MTLCommandBuffer,
       hdrSource: MTLTexture,
@@ -891,7 +991,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: tightB,
          pipeline: bloomBlurPipeline,
          source: tightA,
-         blurDirection: SIMD2<Float>(1.35 / Float(max(1, tightA.width)), 0.0),
+         blurDirection: SIMD2<Float>(Constants.bloomTightBlurRadius / Float(max(1, tightA.width)), 0.0),
          label: "BloomTightBlurH"
       )
       encodeFullscreenPostPass(
@@ -899,7 +999,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: tightA,
          pipeline: bloomBlurPipeline,
          source: tightB,
-         blurDirection: SIMD2<Float>(0.0, 1.35 / Float(max(1, tightA.height))),
+         blurDirection: SIMD2<Float>(0.0, Constants.bloomTightBlurRadius / Float(max(1, tightA.height))),
          label: "BloomTightBlurV"
       )
 
@@ -912,7 +1012,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: wideA,
          pipeline: bloomBlurPipeline,
          source: tightA,
-         blurDirection: SIMD2<Float>(1.6 * wideInvW, 0.0),
+         blurDirection: SIMD2<Float>(Constants.bloomWideBlurRadiusPass1 * wideInvW, 0.0),
          label: "BloomWideBlurH1"
       )
       encodeFullscreenPostPass(
@@ -920,7 +1020,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: wideB,
          pipeline: bloomBlurPipeline,
          source: wideA,
-         blurDirection: SIMD2<Float>(0.0, 1.6 * wideInvH),
+         blurDirection: SIMD2<Float>(0.0, Constants.bloomWideBlurRadiusPass1 * wideInvH),
          label: "BloomWideBlurV1"
       )
       encodeFullscreenPostPass(
@@ -928,7 +1028,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: wideA,
          pipeline: bloomBlurPipeline,
          source: wideB,
-         blurDirection: SIMD2<Float>(2.2 * wideInvW, 0.0),
+         blurDirection: SIMD2<Float>(Constants.bloomWideBlurRadiusPass2 * wideInvW, 0.0),
          label: "BloomWideBlurH2"
       )
       encodeFullscreenPostPass(
@@ -936,11 +1036,12 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          target: wideB,
          pipeline: bloomBlurPipeline,
          source: wideA,
-         blurDirection: SIMD2<Float>(0.0, 2.2 * wideInvH),
+         blurDirection: SIMD2<Float>(0.0, Constants.bloomWideBlurRadiusPass2 * wideInvH),
          label: "BloomWideBlurV2"
       )
    }
 
+   /// Encodes one fullscreen triangle post-processing pass sampling `source` into `target` with an optional blur direction uniform.
    private func encodeFullscreenPostPass(
       commandBuffer: MTLCommandBuffer,
       target: MTLTexture,
@@ -966,12 +1067,13 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       }
       encoder.setFragmentTexture(source, index: 0)
       encoder.setFragmentSamplerState(linearClampSampler, index: 0)
-      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
       encoder.endEncoding()
    }
 
    // MARK: - Helpers
 
+   /// Packs camera matrices, palette colors, simulation flags, and OLED drift into a GPU-aligned `MetropolisFrameUniforms` buffer.
    private func makeFrameUniforms(
       vp: simd_float4x4,
       invVP: simd_float4x4,
@@ -1004,9 +1106,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       )
    }
 
+   /// Reallocates MSAA HDR, half-res reflection, and quarter/eighth-res bloom textures capped to `Constants.maxOffscreenEdge`.
    private func rebuildRenderTargets(width: Int, height: Int) {
-      let safeW = max(16, width)
-      let safeH = max(16, height)
+      let safeW = max(Constants.minRenderTargetDimension, width)
+      let safeH = max(Constants.minRenderTargetDimension, height)
       drawablePixelSize = (safeW, safeH)
 
       // Cap internal offscreen HDR/MSAA/reflection/bloom render target longest edge to 2048 px
@@ -1015,17 +1118,17 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       let renderScale: Double = longestEdge > Constants.maxOffscreenEdge
          ? Double(Constants.maxOffscreenEdge) / Double(longestEdge)
          : 1.0
-      let internalW = max(16, Int((Double(safeW) * renderScale).rounded()))
-      let internalH = max(16, Int((Double(safeH) * renderScale).rounded()))
+      let internalW = max(Constants.minRenderTargetDimension, Int((Double(safeW) * renderScale).rounded()))
+      let internalH = max(Constants.minRenderTargetDimension, Int((Double(safeH) * renderScale).rounded()))
 
-      let halfW = max(8, internalW / 2)
-      let halfH = max(8, internalH / 2)
-      let quarterW = max(4, internalW / 4)
-      let quarterH = max(4, internalH / 4)
-      let eighthW = max(2, internalW / 8)
-      let eighthH = max(2, internalH / 8)
+      let halfW = max(Constants.minReflectionDimension, internalW / Constants.reflectionDivisor)
+      let halfH = max(Constants.minReflectionDimension, internalH / Constants.reflectionDivisor)
+      let quarterW = max(Constants.minBloomTightDimension, internalW / Constants.bloomTightDivisor)
+      let quarterH = max(Constants.minBloomTightDimension, internalH / Constants.bloomTightDivisor)
+      let eighthW = max(Constants.minBloomWideDimension, internalW / Constants.bloomWideDivisor)
+      let eighthH = max(Constants.minBloomWideDimension, internalH / Constants.bloomWideDivisor)
 
-      if msaaSampleCount > 1 {
+      if msaaSampleCount > Constants.singleSampleCount {
          hdrMsaaColorTex = makePrivateTexture(
             width: internalW, height: internalH, format: .rgba16Float,
             usage: [.renderTarget], sampleCount: msaaSampleCount
@@ -1050,12 +1153,13 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       latestHudTexture = nil
    }
 
+   /// Allocates a GPU-private 2D or multisample Metal texture with the requested dimensions, format, and usage flags.
    private func makePrivateTexture(
       width: Int,
       height: Int,
       format: MTLPixelFormat,
       usage: MTLTextureUsage,
-      sampleCount: Int = 1
+      sampleCount: Int = Constants.singleSampleCount
    ) -> MTLTexture? {
       let desc = MTLTextureDescriptor.texture2DDescriptor(
          pixelFormat: format,
@@ -1063,7 +1167,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
          height: height,
          mipmapped: false
       )
-      if sampleCount > 1 {
+      if sampleCount > Constants.singleSampleCount {
          desc.textureType = .type2DMultisample
          desc.sampleCount = sampleCount
       }
@@ -1072,12 +1176,17 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       return device.makeTexture(descriptor: desc)
    }
 
+   /// Color attachment blending preset used when constructing Metal render pipeline states.
    private enum BlendMode {
+      /// No color blending; fragment output overwrites destination directly.
       case opaque
+      /// Additive blending (`srcAlpha * src + dst`) for volumetric FX, links, and data motes.
       case additive
+      /// Premultiplied alpha blending (`src + (1 - srcAlpha) * dst`) for CoreText HUD compositing.
       case premultipliedAlpha
    }
 
+   /// Builds all world-pass Metal render pipelines (sky, building, optional floor, links, packets, and FX) for the given MSAA sample count.
    private static func makeWorldPipelines(
       device: MTLDevice,
       library: MTLLibrary,
@@ -1086,7 +1195,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       sampleCount: Int,
       includeFloor: Bool
    ) throws -> WorldPipelines {
-      let suffix = sampleCount > 1 ? "_\(sampleCount)xMSAA" : "_1x"
+      let suffix = sampleCount > Constants.singleSampleCount ? "_\(sampleCount)xMSAA" : "_1x"
       let sky = try makePipeline(
          device: device, library: library,
          vertex: "skyVertex", fragment: "skyFragment",
@@ -1134,6 +1243,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       return WorldPipelines(sky: sky, building: building, floor: floor, highway: highway, packet: packet, ring: ring)
    }
 
+   /// Compiles a single `MTLRenderPipelineState` from named shader entry points, pixel formats, sample count, and `BlendMode`.
    private static func makePipeline(
       device: MTLDevice,
       library: MTLLibrary,
@@ -1179,6 +1289,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate {
       return try device.makeRenderPipelineState(descriptor: desc)
    }
 
+   /// Copies a non-empty typed Swift array into a shared-storage `MTLBuffer`, returning `nil` when empty or allocation fails.
    private static func makeBuffer<T>(device: MTLDevice, array: [T]) -> MTLBuffer? {
       guard !array.isEmpty else {
          return nil
