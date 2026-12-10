@@ -1,160 +1,72 @@
-# Vigilia Installation & Packaging Guide
+# Installing Vigilia
 
-This guide covers installing Vigilia from prebuilt release packages or building packages from source on **Windows** and **macOS**, plus pairing multiple machines over Tailscale.
-
-No administrator or `sudo` privileges are required on either operating system.
+Vigilia uses standard, double-click native installers on both **Windows** and **macOS** — no terminal commands, runtimes, or administrator passwords required.
 
 ---
 
-## Windows Installation (`win-x64`)
+## Windows
 
-### Prerequisites (Source Builds Only)
+1. Download **`Vigilia-0.1.0-Windows-Setup.exe`** from the Releases page.
+2. Double-click **`Vigilia-0.1.0-Windows-Setup.exe`** and click through the Setup wizard.
+   - Leave **"Set Vigilia as my active Windows screen saver"** checked to activate it right away.
+   - Use **Start Menu → Vigilia → Vigilia Screen Saver Settings** to customize color theme, Redacted Mode, or multi-monitor mode.
+   - Use **Start Menu → Vigilia → Vigilia Windowed Preview** to preview it in a resizable window anytime.
+3. **To uninstall:** Open **Windows Settings → Apps → Installed Apps**, select **Vigilia Screen Saver**, and click **Uninstall**.
 
-End users installing from the prebuilt self-contained zip (`vigilia-0.1.0-win-x64.zip`) need **no** .NET runtime or Rust toolchain — everything is bundled.
+---
 
-For building from source:
-- Windows 10/11 (x64) with Direct3D 11 GPU
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
-- [Rust toolchain](https://rustup.rs/) (1.85+)
+## macOS
 
-### Option A: Install from a Release Zip Package
+1. Download **`Vigilia-0.1.0-macOS.pkg`** (or open **`Vigilia-0.1.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
+2. Follow the macOS Installer wizard.
+   - Installs into your user account (`~/Library/Screen Savers/Vigilia.saver` and `~/Applications/Vigilia Preview.app`) and starts the lightweight local telemetry service automatically.
+3. Open **System Settings → Screen Saver**, scroll to the bottom, and choose **Vigilia**.
+   - Click **Options…** to pick a color theme, toggle Redacted Mode, or switch between Unified Panoramic Span and Mirror mode.
+4. **To uninstall:** Remove `Vigilia.saver` from `~/Library/Screen Savers/` and `Vigilia Preview.app` from `~/Applications/` (or run `./scripts/uninstall-macos.sh` from a source checkout).
 
-1. Extract `vigilia-0.1.0-win-x64.zip` to a temporary folder.
-2. Double-click **`Install-Vigilia.cmd`** (or run in PowerShell):
-   ```powershell
-   pwsh -ExecutionPolicy Bypass -File .\Install-Vigilia.ps1 -ActivateScreenSaver
+---
+
+## Optional: Pairing Multiple Machines over Tailscale
+
+Vigilia works standalone out of the box (100% local, zero AI tokens). If you want multiple Macs and Windows PCs on your Tailscale network to display each other's live CPU, RAM, and GPU telemetry:
+
+1. Install Vigilia on each machine.
+2. Edit `vigilia.toml`:
+   - **Windows:** `%APPDATA%\Vigilia\vigilia.toml`
+   - **macOS:** `~/Library/Application Support/Vigilia/vigilia.toml`
+3. Add the same shared `bearer_token` and your peer machines' Tailscale IPs:
+   ```toml
+   [tailnet]
+   enabled = true
+   port = 19773
+   bearer_token = "replace-with-a-random-secret"
+   allow_unauthenticated_tailnet = false
+
+   [[peers]]
+   label = "Grogu"
+   tailscale_ip = "100.x.y.z"
+   port = 19773
    ```
-3. The installer will:
-   - Copy `vigilia-daemon.exe` and the self-contained `Vigilia.scr` / `Vigilia.exe` bundle (including JetBrains Mono fonts) to `%LOCALAPPDATA%\Vigilia\bin\`.
-   - Register and start an unprivileged logon Scheduled Task named `VigiliaTelemetryDaemon` listening on `http://127.0.0.1:19773` (and your local Tailscale IP if present).
-   - Verify `http://127.0.0.1:19773/healthz`.
-   - Optionally configure Windows Screen Saver (`HKCU\Control Panel\Desktop\SCRNSAVE.EXE`) when `-ActivateScreenSaver` is passed, and create a Start Menu shortcut for windowed viewing.
 
-### Option B: Build & Install Directly from Source
+---
 
-```powershell
-pwsh -File scripts/install-windows.ps1 -ActivateScreenSaver
-```
+<details>
+<summary><strong>Developer &amp; Source Build Instructions (Advanced)</strong></summary>
 
-### Option C: Build a Redistributable Windows Release Zip
+### Prerequisites
+- **Windows:** .NET 10 SDK, Rust 1.85+, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+- **macOS:** macOS 14+, Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and Rust 1.85+.
 
+### Building Native Installers from Source
+
+**Windows (`dist/Vigilia-0.1.0-Windows-Setup.exe`):**
 ```powershell
 pwsh -File scripts/package-windows.ps1
 ```
 
-Outputs:
-- `dist/vigilia-0.1.0-win-x64/` — unpacked self-contained release folder
-- `dist/vigilia-0.1.0-win-x64.zip` — redistributable archive containing binaries, fonts, `Install-Vigilia.cmd` / `.ps1`, `Uninstall-Vigilia.cmd` / `.ps1`, `Launch-Vigilia.cmd`, and docs
-- `dist/SHA256SUMS.txt` — SHA-256 verification checksum
-
-### Configuring & Testing on Windows
-
-- **Open Settings Dialog:** `& "$env:LOCALAPPDATA\Vigilia\bin\saver\Vigilia.scr" /c`
-- **Launch Windowed Preview (Live Daemon):** `& "$env:LOCALAPPDATA\Vigilia\bin\saver\Vigilia.exe" --windowed`
-- **Launch Windowed Preview (Demo Mode):** `& "$env:LOCALAPPDATA\Vigilia\bin\saver\Vigilia.exe" --windowed --demo`
-- **Windows Screen Saver Settings:** Open **Start → Change screen saver**, choose **Vigilia**, click **Settings…** to pick theme / Redacted Mode / multi-monitor mode, or **Preview**.
-
-### Uninstalling on Windows
-
-Double-click `Uninstall-Vigilia.cmd` from your install folder or run:
-
-```powershell
-pwsh -File scripts/uninstall-windows.ps1
-# Add -PurgeConfig to also delete %APPDATA%\Vigilia\vigilia.toml and user settings
-pwsh -File scripts/uninstall-windows.ps1 -PurgeConfig
-```
-
----
-
-## macOS Installation (`arm64` / `x86_64`)
-
-### Prerequisites (Source Builds Only)
-
-End users installing from a prebuilt `.dmg`, `.pkg`, or `.tar.gz` only need macOS 14 (Sonoma) or newer with a Metal 3 capable Mac.
-
-For building from source:
-- macOS 14+ with Xcode 16+ (Swift 6 + Metal 3)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
-- [Rust toolchain](https://rustup.rs/) (1.85+)
-
-### Option A: Install from a Release `.dmg` or `.tar.gz` Package
-
-1. Open `vigilia-0.1.0-macos-<arch>.dmg` (or extract `vigilia-0.1.0-macos-<arch>.tar.gz`).
-2. Double-click **`Install-Vigilia.command`** (or run `./install-macos.sh --prebuilt <bundle-dir>`).
-3. The installer will:
-   - Install `vigilia-daemon` to `~/.local/bin/vigilia-daemon`.
-   - Install `Vigilia.saver` to `~/Library/Screen Savers/Vigilia.saver` and clear quarantine xattrs.
-   - Install `VigiliaPreview.app` to `~/Applications/VigiliaPreview.app` (if present in the bundle).
-   - Register and start the unprivileged `LaunchAgent` at `~/Library/LaunchAgents/com.koftwentytwo.vigilia.daemon.plist`.
-   - Verify `http://127.0.0.1:19773/healthz`.
-4. Open **System Settings → Screen Saver** and select **Vigilia**.
-
-### Option B: Install from a Native `.pkg` Installer
-
-Run `vigilia-0.1.0-macos-<arch>.pkg` (built with `pkgbuild` by `scripts/package-macos.sh`) to install `vigilia-daemon`, `Vigilia.saver`, and the `LaunchAgent` into your user home directory without root privileges.
-
-### Option C: Build & Install Directly from Source
-
-```bash
-./scripts/install-macos.sh
-```
-
-### Option D: Build Redistributable macOS Release Packages (`.dmg`, `.pkg`, `.tar.gz`)
-
+**macOS (`dist/Vigilia-0.1.0-macOS.pkg` & `dist/Vigilia-0.1.0-macOS.dmg`):**
 ```bash
 ./scripts/package-macos.sh
 ```
 
-Outputs under `dist/`:
-- `vigilia-0.1.0-macos-<arch>.dmg` — Finder disk image with `Vigilia.saver`, `VigiliaPreview.app`, `vigilia-daemon`, and double-clickable `Install-Vigilia.command` / `Uninstall-Vigilia.command`
-- `vigilia-0.1.0-macos-<arch>.pkg` — native macOS user-domain installer package
-- `vigilia-0.1.0-macos-<arch>.tar.gz` — compressed release tarball
-- `SHA256SUMS.txt` — SHA-256 verification checksums
-
-### Uninstalling on macOS
-
-Double-click `Uninstall-Vigilia.command` or run:
-
-```bash
-./scripts/uninstall-macos.sh
-# Pass --purge-config to also remove ~/.config/vigilia/
-./scripts/uninstall-macos.sh --purge-config
-```
-
----
-
-## Fleet Telemetry & Tailscale Pairing (`vigilia.toml`)
-
-Vigilia automatically discovers linked peers from local T3 Code environment links (`~/.t3/userdata/statev2.sqlite`) and resolves their IPs via Tailscale (`tailscale status --json`). To collect live CPU/RAM/GPU/VRAM telemetry from another machine:
-
-1. Install and run `vigilia-daemon` on each fleet machine.
-2. Create or edit `vigilia.toml`:
-   - **Windows:** `%APPDATA%\Vigilia\vigilia.toml`
-   - **macOS:** `~/Library/Application Support/Vigilia/vigilia.toml`
-   - **Linux:** `~/.config/vigilia/vigilia.toml`
-3. Configure a shared bearer token (recommended) and any manual peers:
-   ```toml
-   port = 19773
-   peer_bearer_token = "replace-with-a-random-32-byte-secret"
-
-   # Optional: manually add peers or pin Tailscale IPs for T3-linked peer labels
-   [[peers]]
-   label = "Dark Horse"
-   host = "100.83.9.85"
-   port = 19773
-
-   # Optional: enable local LLM mission digest (disabled by default)
-   [llm]
-   enabled = false
-   base_url = "http://127.0.0.1:11434/v1"
-   model = "qwen2.5:7b-instruct"
-   ```
-4. Restart `vigilia-daemon`. Remote machines with live telemetry scale their 3D buildings automatically according to their reported CPU cores, total RAM, and GPU VRAM.
-
----
-
-## Troubleshooting
-
-- **Screen saver shows `DAEMON LINK LOST — RECONNECTING`:** Verify the daemon is running with `curl http://127.0.0.1:19773/healthz`. On Windows, check Task Scheduler (`VigiliaTelemetryDaemon`); on macOS, check `~/Library/Logs/vigilia-daemon.err.log`.
-- **macOS `legacyScreenSaver` sandbox blocks localhost HTTP:** `vigilia-daemon` automatically writes an atomic snapshot file to `~/.local/share/vigilia/snapshot.json` (and `~/Library/Application Support/Vigilia/snapshot.json`), which `Vigilia.saver` falls back to automatically.
-- **No GPU stats on Windows:** Ensure `nvidia-smi` is on `PATH` (standard NVIDIA driver install). CPU cores and total RAM are always collected via OS APIs.
+</details>

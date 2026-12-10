@@ -6,6 +6,7 @@
       <RootNamespace>Vigilia.Windows</RootNamespace>
       <AssemblyName>Vigilia</AssemblyName>
       <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+      <ApplicationIcon>..\..\..\assets\icons\vigilia.ico</ApplicationIcon>
       <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
    </PropertyGroup>
 

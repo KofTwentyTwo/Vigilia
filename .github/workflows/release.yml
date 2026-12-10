@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   package-windows:
-    name: Build Windows x64 Installer Zip
+    name: Build Windows Setup.exe Installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,18 +21,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - name: Build & Package Windows Release
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build & Package Windows Setup Installer
         shell: pwsh
         run: pwsh -File scripts/package-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: vigilia-win-x64
+          name: vigilia-windows-setup
           path: |
-            dist/vigilia-*-win-x64.zip
+            dist/Vigilia-*-Windows-Setup.exe
             dist/SHA256SUMS.txt
 
   package-macos:
-    name: Build macOS .dmg, .pkg, and .tar.gz
+    name: Build macOS .pkg Wizard and Clean .dmg
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -41,13 +44,12 @@ jobs:
           components: rustfmt, clippy
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build & Package macOS Release
+      - name: Build & Package macOS Installers
         run: ./scripts/package-macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: vigilia-macos
+          name: vigilia-macos-installers
           path: |
-            dist/vigilia-*-macos-*.dmg
-            dist/vigilia-*-macos-*.pkg
-            dist/vigilia-*-macos-*.tar.gz
+            dist/Vigilia-*-macOS.pkg
+            dist/Vigilia-*-macOS.dmg
             dist/SHA256SUMS.txt

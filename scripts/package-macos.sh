@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds and packages redistributable macOS installers for Vigilia:
-#   - dist/vigilia-<version>-macos-<arch>.dmg    (Finder disk image with 1-click Install-Vigilia.command)
-#   - dist/vigilia-<version>-macos-<arch>.pkg    (User-domain unprivileged macOS Installer package)
-#   - dist/vigilia-<version>-macos-<arch>.tar.gz (Compressed release archive)
+# Builds and packages polished native macOS consumer installers for Vigilia:
+#   - dist/Vigilia-<version>-macOS.pkg  (Native macOS Installer.app wizard with Welcome/License/Finish)
+#   - dist/Vigilia-<version>-macOS.dmg  (Clean Apple-style disk image containing ONLY Install Vigilia.pkg & Vigilia Preview.app)
 #   - dist/SHA256SUMS.txt
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -15,21 +14,34 @@ fi
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${VIGILIA_VERSION:-$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' "$REPO_ROOT/daemon/Cargo.toml")}"
 VERSION="${VERSION:-0.1.0}"
-ARCH="$(uname -m)"
 DIST_DIR="${VIGILIA_DIST_DIR:-$REPO_ROOT/dist}"
-PKG_NAME="vigilia-${VERSION}-macos-${ARCH}"
-STAGE_DIR="$DIST_DIR/$PKG_NAME"
-TAR_PATH="$DIST_DIR/${PKG_NAME}.tar.gz"
-DMG_PATH="$DIST_DIR/${PKG_NAME}.dmg"
-PKG_PATH="$DIST_DIR/${PKG_NAME}.pkg"
+PKG_PATH="$DIST_DIR/Vigilia-${VERSION}-macOS.pkg"
+DMG_PATH="$DIST_DIR/Vigilia-${VERSION}-macOS.dmg"
+STAGE_DIR="$DIST_DIR/vigilia-${VERSION}-macos-stage"
 SKIP_TESTS="${SKIP_TESTS:-0}"
 
-echo "=== Packaging $PKG_NAME ==="
+echo "=== Packaging Vigilia ${VERSION} for macOS (Native .pkg Wizard & Clean .dmg) ==="
 mkdir -p "$DIST_DIR"
-rm -rf "$STAGE_DIR" "$TAR_PATH" "$DMG_PATH" "$PKG_PATH"
+rm -rf "$STAGE_DIR" "$PKG_PATH" "$DMG_PATH" "$DIST_DIR"/vigilia-"${VERSION}"-macos-*
 mkdir -p "$STAGE_DIR/bin"
 
-echo "[1/5] Building & verifying Rust vigilia-daemon (release)..."
+echo "[1/6] Generating native macOS AppIcon.icns from assets/icons/vigilia-1024.png..."
+ICON_SRC="$REPO_ROOT/assets/icons/vigilia-1024.png"
+ICNS_DEST="$REPO_ROOT/macos/Sources/Resources/AppIcon.icns"
+if [[ -f "$ICON_SRC" ]] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+   ICONSET_DIR="$(mktemp -d)/AppIcon.iconset"
+   mkdir -p "$ICONSET_DIR"
+   for sz in 16 32 128 256 512; do
+      sips -z "$sz" "$sz" "$ICON_SRC" --out "$ICONSET_DIR/icon_${sz}x${sz}.png" >/dev/null
+      sz2=$((sz * 2))
+      sips -z "$sz2" "$sz2" "$ICON_SRC" --out "$ICONSET_DIR/icon_${sz}x${sz}@2x.png" >/dev/null
+   done
+   iconutil -c icns "$ICONSET_DIR" -o "$ICNS_DEST"
+   rm -rf "$(dirname "$ICONSET_DIR")"
+   echo "  Generated $ICNS_DEST"
+fi
+
+echo "[2/6] Building & verifying Rust vigilia-daemon (release)..."
 (
    cd "$REPO_ROOT/daemon"
    cargo fmt --check
@@ -40,7 +52,7 @@ echo "[1/5] Building & verifying Rust vigilia-daemon (release)..."
    cargo build --release --locked
 )
 
-echo "[2/5] Testing & building macOS Vigilia.saver and VigiliaPreview.app (Release)..."
+echo "[3/6] Testing & building macOS Vigilia.saver and Vigilia Preview.app (Release)..."
 (
    cd "$REPO_ROOT/macos"
    if [[ "$SKIP_TESTS" != "1" ]]; then
@@ -60,83 +72,53 @@ if [[ ! -d "$SAVER_BUILT" ]]; then
    exit 1
 fi
 
-echo "[3/5] Staging release bundle & Finder one-click installers..."
+# Ensure custom AppIcon.icns is present inside both bundles
+if [[ -f "$ICNS_DEST" ]]; then
+   mkdir -p "$SAVER_BUILT/Contents/Resources"
+   cp -f "$ICNS_DEST" "$SAVER_BUILT/Contents/Resources/AppIcon.icns"
+   if [[ -d "$PREVIEW_BUILT" ]]; then
+      mkdir -p "$PREVIEW_BUILT/Contents/Resources"
+      cp -f "$ICNS_DEST" "$PREVIEW_BUILT/Contents/Resources/AppIcon.icns"
+   fi
+fi
+
+# Keep internal prebuilt stage (used by scripts/install-macos.sh --prebuilt in dev/CI)
 cp -f "$DAEMON_BUILT" "$STAGE_DIR/bin/vigilia-daemon"
 chmod +x "$STAGE_DIR/bin/vigilia-daemon"
 cp -R "$SAVER_BUILT" "$STAGE_DIR/Vigilia.saver"
 if [[ -d "$PREVIEW_BUILT" ]]; then
-   cp -R "$PREVIEW_BUILT" "$STAGE_DIR/VigiliaPreview.app"
+   cp -R "$PREVIEW_BUILT" "$STAGE_DIR/Vigilia Preview.app"
 fi
 
-cp -f "$REPO_ROOT/scripts/install-macos.sh" "$STAGE_DIR/install-macos.sh"
-cp -f "$REPO_ROOT/scripts/uninstall-macos.sh" "$STAGE_DIR/uninstall-macos.sh"
-chmod +x "$STAGE_DIR/install-macos.sh" "$STAGE_DIR/uninstall-macos.sh"
-cp -f "$REPO_ROOT/docs/INSTALL.md" "$STAGE_DIR/INSTALL.md"
-cp -f "$REPO_ROOT/LICENSE" "$STAGE_DIR/LICENSE"
+echo "[4/6] Building native macOS Installer Wizard (${PKG_PATH})..."
+WORK_TMP="$(mktemp -d)"
+trap 'rm -rf "$WORK_TMP"' EXIT
 
-cat > "$STAGE_DIR/Install-Vigilia.command" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
-"$PKG_DIR/install-macos.sh" --prebuilt "$PKG_DIR"
-echo ""
-read -r -p "Press Return to close..."
-EOF
-chmod +x "$STAGE_DIR/Install-Vigilia.command"
+PKG_ROOT="$WORK_TMP/root"
+PKG_SCRIPTS="$WORK_TMP/scripts"
+PKG_RES="$WORK_TMP/resources"
+COMP_PKG="$WORK_TMP/VigiliaComponent.pkg"
+mkdir -p "$PKG_ROOT/.local/bin" "$PKG_ROOT/Library/Screen Savers" "$PKG_ROOT/Applications" "$PKG_SCRIPTS" "$PKG_RES"
 
-cat > "$STAGE_DIR/Uninstall-Vigilia.command" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
-"$PKG_DIR/uninstall-macos.sh"
-echo ""
-read -r -p "Press Return to close..."
-EOF
-chmod +x "$STAGE_DIR/Uninstall-Vigilia.command"
-
-cat > "$STAGE_DIR/README.md" <<EOF
-# Vigilia ${VERSION} (macOS ${ARCH} Package)
-
-No Xcode, Rust, or administrator privileges are required.
-
-## Quick Install
-
-1. Double-click **Install-Vigilia.command** (or run \`./install-macos.sh --prebuilt .\`).
-2. Open **System Settings -> Screen Saver** and choose **Vigilia**.
-3. Optional: Launch **VigiliaPreview.app** from \`~/Applications/\` for a live interactive window.
-
-## Uninstall
-
-Double-click **Uninstall-Vigilia.command** (or run \`./uninstall-macos.sh --purge-config\`).
-
-See **INSTALL.md** for Tailscale multi-machine pairing, \`vigilia.toml\`, and troubleshooting.
-EOF
-
-echo "[4/5] Building .tar.gz, .dmg, and user-domain .pkg installers..."
-tar -C "$DIST_DIR" -czf "$TAR_PATH" "$PKG_NAME"
-
-if command -v hdiutil >/dev/null 2>&1; then
-   hdiutil create -volname "Vigilia ${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_PATH" >/dev/null
+cp -f "$DAEMON_BUILT" "$PKG_ROOT/.local/bin/vigilia-daemon"
+chmod +x "$PKG_ROOT/.local/bin/vigilia-daemon"
+cp -R "$SAVER_BUILT" "$PKG_ROOT/Library/Screen Savers/Vigilia.saver"
+if [[ -d "$PREVIEW_BUILT" ]]; then
+   cp -R "$PREVIEW_BUILT" "$PKG_ROOT/Applications/Vigilia Preview.app"
 fi
 
-if command -v pkgbuild >/dev/null 2>&1; then
-   PKG_ROOT="$(mktemp -d)"
-   PKG_SCRIPTS="$(mktemp -d)"
-   trap 'rm -rf "$PKG_ROOT" "$PKG_SCRIPTS"' EXIT
-
-   mkdir -p "$PKG_ROOT/.local/bin" "$PKG_ROOT/Library/Screen Savers" "$PKG_ROOT/Applications" "$PKG_ROOT/Library/LaunchAgents"
-   cp -f "$STAGE_DIR/bin/vigilia-daemon" "$PKG_ROOT/.local/bin/vigilia-daemon"
-   cp -R "$STAGE_DIR/Vigilia.saver" "$PKG_ROOT/Library/Screen Savers/Vigilia.saver"
-   if [[ -d "$STAGE_DIR/VigiliaPreview.app" ]]; then
-      cp -R "$STAGE_DIR/VigiliaPreview.app" "$PKG_ROOT/Applications/VigiliaPreview.app"
-   fi
-
-   cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
+cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
 #!/usr/bin/env bash
 set -euo pipefail
 USER_HOME="$HOME"
 PLIST="$USER_HOME/Library/LaunchAgents/com.koftwentytwo.vigilia.daemon.plist"
 mkdir -p "$USER_HOME/Library/LaunchAgents" "$USER_HOME/Library/Logs"
+
+# Clear quarantine attributes on freshly installed bundles
+xattr -dr com.apple.quarantine "$USER_HOME/Library/Screen Savers/Vigilia.saver" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$USER_HOME/Applications/Vigilia Preview.app" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$USER_HOME/.local/bin/vigilia-daemon" 2>/dev/null || true
+
 cat > "$PLIST" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -159,27 +141,129 @@ cat > "$PLIST" <<PLISTEOF
 </dict>
 </plist>
 PLISTEOF
+
 launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || true
+killall legacyScreenSaver 2>/dev/null || true
 exit 0
 POSTEOF
-   chmod +x "$PKG_SCRIPTS/postinstall"
+chmod +x "$PKG_SCRIPTS/postinstall"
 
-   pkgbuild \
-      --root "$PKG_ROOT" \
-      --scripts "$PKG_SCRIPTS" \
-      --identifier "com.koftwentytwo.vigilia" \
-      --version "$VERSION" \
-      --install-location "~" \
-      "$PKG_PATH" >/dev/null
+pkgbuild \
+   --root "$PKG_ROOT" \
+   --scripts "$PKG_SCRIPTS" \
+   --identifier "com.koftwentytwo.vigilia" \
+   --version "$VERSION" \
+   --install-location "~" \
+   "$COMP_PKG" >/dev/null
+
+# Plain-English branded Welcome, License, and Conclusion screens for macOS Installer.app
+cat > "$PKG_RES/welcome.html" <<EOF
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><style>
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; font-size: 13px; line-height: 1.5; color: #1d1d1f; margin: 16px; }
+h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+ul { padding-left: 18px; }
+li { margin-bottom: 6px; }
+</style></head>
+<body>
+<h1>Welcome to Vigilia ${VERSION}</h1>
+<p>Vigilia brings your displays to life with a real-time, HDR 3D Mainframe Metropolis screen saver powered by Metal 3.</p>
+<ul>
+   <li><strong>Unified Multi-Monitor Panorama:</strong> Renders one continuous 3D scene spanning all of your displays with automatic screen-size framing.</li>
+   <li><strong>100% Local &amp; Private:</strong> Uses only local machine sensors with zero AI tokens or cloud uploads.</li>
+   <li><strong>OLED-Safe Design:</strong> A floating status overlay glides gently across your displays to prevent burn-in.</li>
+</ul>
+<p>This installer adds the <strong>Vigilia</strong> screen saver, the optional <strong>Vigilia Preview</strong> app, and the lightweight background telemetry service for your user account — no administrator password required.</p>
+</body>
+</html>
+EOF
+
+cp -f "$REPO_ROOT/LICENSE" "$PKG_RES/license.txt"
+
+cat > "$PKG_RES/conclusion.html" <<EOF
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><style>
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; font-size: 13px; line-height: 1.5; color: #1d1d1f; margin: 16px; }
+h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+ol { padding-left: 18px; }
+li { margin-bottom: 6px; }
+</style></head>
+<body>
+<h1>Vigilia Is Ready</h1>
+<p>Vigilia has been installed cleanly and the local background telemetry service is running.</p>
+<ol>
+   <li>Open <strong>System Settings &rarr; Screen Saver</strong>.</li>
+   <li>Scroll to the bottom and select <strong>Vigilia</strong>.</li>
+   <li>Click <strong>Options&hellip;</strong> to pick your color theme or multi-monitor preference.</li>
+</ol>
+<p>You can also open <strong>Vigilia Preview</strong> from your Applications folder to test themes and camera angles in a window at any time.</p>
+</body>
+</html>
+EOF
+
+cat > "$WORK_TMP/distribution.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+   <title>Vigilia ${VERSION}</title>
+   <welcome file="welcome.html" mime-type="text/html"/>
+   <license file="license.txt" mime-type="text/plain"/>
+   <conclusion file="conclusion.html" mime-type="text/html"/>
+   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+   <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+   <choices-outline>
+      <line choice="default">
+         <line choice="com.koftwentytwo.vigilia"/>
+      </line>
+   </choices-outline>
+   <choice id="default"/>
+   <choice id="com.koftwentytwo.vigilia" visible="false">
+      <pkg-ref id="com.koftwentytwo.vigilia"/>
+   </choice>
+   <pkg-ref id="com.koftwentytwo.vigilia" version="${VERSION}" onConclusion="none">VigiliaComponent.pkg</pkg-ref>
+</installer-gui-script>
+EOF
+
+productbuild \
+   --distribution "$WORK_TMP/distribution.xml" \
+   --resources "$PKG_RES" \
+   --package-path "$WORK_TMP" \
+   "$PKG_PATH" >/dev/null
+
+echo "[5/6] Building clean Apple-style disk image (${DMG_PATH})..."
+DMG_SRC="$WORK_TMP/dmg-contents"
+mkdir -p "$DMG_SRC"
+cp -f "$PKG_PATH" "$DMG_SRC/Install Vigilia.pkg"
+if [[ -d "$PREVIEW_BUILT" ]]; then
+   cp -R "$PREVIEW_BUILT" "$DMG_SRC/Vigilia Preview.app"
 fi
 
-echo "[5/5] Writing SHA-256 checksums..."
+# Apply the custom Vigilia icon directly onto "Install Vigilia.pkg" so Finder displays a crisp emblem
+if [[ -f "$ICNS_DEST" ]] && command -v swift >/dev/null 2>&1; then
+   swift -e "
+import AppKit
+let icon = NSImage(contentsOfFile: \"$ICNS_DEST\")
+if let icon {
+   NSWorkspace.shared.setIcon(icon, forFile: \"$DMG_SRC/Install Vigilia.pkg\", options: [])
+}
+" 2>/dev/null || true
+fi
+
+hdiutil create \
+   -volname "Vigilia ${VERSION}" \
+   -srcfolder "$DMG_SRC" \
+   -ov \
+   -format UDZO \
+   "$DMG_PATH" >/dev/null
+
+echo "[6/6] Writing SHA-256 checksums..."
 (
    cd "$DIST_DIR"
-   shasum -a 256 "${PKG_NAME}.tar.gz" $( [[ -f "$DMG_PATH" ]] && echo "${PKG_NAME}.dmg" ) $( [[ -f "$PKG_PATH" ]] && echo "${PKG_NAME}.pkg" ) > SHA256SUMS.txt
+   shasum -a 256 "Vigilia-${VERSION}-macOS.pkg" "Vigilia-${VERSION}-macOS.dmg" > SHA256SUMS.txt
 )
 
 echo ""
-echo "macOS release packages ready in $DIST_DIR:"
-ls -lh "$DIST_DIR/${PKG_NAME}."* "$DIST_DIR/SHA256SUMS.txt"
+echo "macOS native installers ready in $DIST_DIR:"
+ls -lh "$PKG_PATH" "$DMG_PATH" "$DIST_DIR/SHA256SUMS.txt"
