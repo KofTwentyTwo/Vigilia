@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1600, initial-scale=1.0" />
+  <title>Vigilia — Secondary Monitor Role (1600×900)</title>
+  <style>
+    :root {
+      --bg: #05080D;
+      --panel: #0A111C;
+      --panel-elev: #0D1726;
+      --border: #17324D;
+      --border-bright: #1E4468;
+      --grid: #0E1A2B;
+      --text-primary: #E4F1FF;
+      --text-secondary: #7B98B8;
+      --text-muted: #455E7A;
+      --accent: #00E5FF;
+      --accent-2: #38BDF8;
+      --active: #10F5A0;
+      --warn: #FFB020;
+      --error: #FF4769;
+      --offline: #475569;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #020408;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .hud-canvas {
+      width: 1600px;
+      height: 900px;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 900px 420px at 18% 0%, rgba(0, 229, 255, 0.06), transparent 70%),
+        radial-gradient(ellipse 700px 380px at 88% 100%, rgba(56, 189, 248, 0.045), transparent 70%),
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Subtle CRT scanline sheen */
+    .hud-canvas::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(228, 241, 255, 0.015) 0px,
+        rgba(228, 241, 255, 0.015) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      z-index: 20;
+    }
+
+    /* Tactical outer corner brackets */
+    .corner {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      pointer-events: none;
+      z-index: 25;
+    }
+    .corner.tl { top: 6px; left: 6px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+    .corner.tr { top: 6px; right: 6px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+    .corner.bl { bottom: 6px; left: 6px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+    .corner.br { bottom: 6px; right: 6px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+
+    /* Top HUD Status Bar */
+    .topbar {
+      height: 44px;
+      flex-shrink: 0;
+      background: rgba(10, 17, 28, 0.94);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      position: relative;
+      box-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.14);
+    }
+
+    .topbar-left, .topbar-center, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.22em;
+      color: var(--text-primary);
+    }
+
+    .brand-accent {
+      color: var(--accent);
+      text-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
+    }
+
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+    }
+
+    .role-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      background: rgba(0, 229, 255, 0.08);
+      border: 1px solid rgba(0, 229, 255, 0.36);
+    }
+
+    .role-sub {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+    }
+
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 3px 8px;
+      background: rgba(14, 26, 43, 0.7);
+      border: 1px solid var(--grid);
+    }
+
+    .metric-chip strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .metric-chip.ok strong {
+      color: var(--active);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.active {
+      background: var(--active);
+      box-shadow: 0 0 8px rgba(16, 245, 160, 0.75);
+    }
+    .dot.cyan {
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.75);
+    }
+    .dot.warn {
+      background: var(--warn);
+      box-shadow: 0 0 8px rgba(255, 176, 32, 0.75);
+    }
+    .dot.pulse {
+      animation: pulse-glow 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .mode-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--active);
+      background: rgba(16, 245, 160, 0.08);
+      border: 1px solid rgba(16, 245, 160, 0.35);
+    }
+
+    .oled-tag {
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border: 1px solid var(--grid);
+    }
+
+    .clock {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.08em;
+    }
+
+    /* Main Split Workspace: 1572 x 816 */
+    .main-split {
+      flex: 1;
+      height: 816px;
+      display: flex;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .panel {
+      background: rgba(10, 17, 28, 0.92);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.1);
+    }
+
+    .fleet-col {
+      width: 748px; /* 48% of 1558 */
+      flex-shrink: 0;
+    }
+
+    .ops-col {
+      width: 810px; /* 52% of 1558 */
+      flex-shrink: 0;
+    }
+
+    .panel-header {
+      height: 34px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.09) 0%, rgba(10, 17, 28, 0.95) 55%);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+    }
+
+    .panel-meta {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      padding: 2px 6px;
+      background: rgba(14, 26, 43, 0.9);
+      border: 1px solid var(--border);
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      color: var(--text-secondary);
+      letter-spacing: 0.06em;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .swatch {
+      width: 8px;
+      height: 3px;
+      display: inline-block;
+    }
+    .swatch.cpu { background: var(--accent); }
+    .swatch.ram { background: var(--accent-2); }
+    .swatch.gpu { background: var(--active); }
+    .swatch.warn { background: var(--warn); }
+
+    /* Fleet Cards Stack */
+    .fleet-body {
+      flex: 1;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      overflow: hidden;
+    }
+
+    .node-card {
+      background: rgba(5, 8, 13, 0.72);
+      border: 1px solid var(--border);
+      padding: 8px 11px 7px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 143px;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .node-card.local {
+      height: 152px;
+      border-color: rgba(0, 229, 255, 0.45);
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.055) 0%, rgba(5, 8, 13, 0.82) 45%);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .node-card.warn-state {
+      border-color: rgba(255, 176, 32, 0.48);
+      box-shadow: inset 3px 0 0 var(--warn);
+    }
+
+    .node-card.peer {
+      box-shadow: inset 3px 0 0 var(--border-bright);
+    }
+
+    .node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .node-id-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .node-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.06em;
+    }
+
+    .badge {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 1px 5px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: rgba(14, 26, 43, 0.85);
+      line-height: 1.35;
+    }
+
+    .badge.local-tag {
+      color: var(--accent);
+      border-color: rgba(0, 229, 255, 0.45);
+      background: rgba(0, 229, 255, 0.1);
+    }
+
+    .badge.os-win { color: #38BDF8; border-color: rgba(56, 189, 248, 0.35); }
+    .badge.os-mac { color: #E4F1FF; border-color: rgba(228, 241, 255, 0.25); }
+    .badge.os-lin { color: #10F5A0; border-color: rgba(16, 245, 160, 0.35); }
+    .badge.warn-pill {
+      color: var(--warn);
+      border-color: rgba(255, 176, 32, 0.5);
+      background: rgba(255, 176, 32, 0.12);
+    }
+
+    .node-net-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+    }
+
+    .ts-ip {
+      color: var(--text-muted);
+      letter-spacing: 0.03em;
+    }
+
+    .ts-ip span {
+      color: var(--text-secondary);
+    }
+
+    .agents-pill {
+      color: var(--active);
+      font-weight: 700;
+      padding: 1px 6px;
+      background: rgba(16, 245, 160, 0.08);
+      border: 1px solid rgba(16, 245, 160, 0.3);
+      font-size: 10px;
+    }
+
+    /* Middle: Sparkline + Readouts */
+    .node-mid {
+      display: flex;
+      align-items: stretch;
+      gap: 12px;
+      height: 76px;
+      margin: 4px 0;
+    }
+
+    .node-card.local .node-mid {
+      height: 82px;
+    }
+
+    .spark-wrap {
+      width: 410px;
+      flex-shrink: 0;
+      background: rgba(10, 17, 28, 0.85);
+      border: 1px solid var(--grid);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 3px 6px 2px 6px;
+    }
+
+    .spark-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+    }
+
+    .spark-hdr strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .spark-svg {
+      width: 100%;
+      height: 54px;
+      display: block;
+    }
+
+    .node-card.local .spark-svg {
+      height: 60px;
+    }
+
+    .readout-grid {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 1px 0;
+    }
+
+    .stat-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 10.5px;
+      line-height: 1.1;
+    }
+
+    .stat-lbl {
+      color: var(--text-muted);
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+    }
+
+    .stat-val {
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    .stat-val.cyan { color: var(--accent); }
+    .stat-val.sky { color: var(--accent-2); }
+    .stat-val.emerald { color: var(--active); }
+    .stat-val.warn { color: var(--warn); }
+
+    .stat-sub {
+      color: var(--text-secondary);
+      font-weight: 400;
+      font-size: 9.5px;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 4px;
+      background: var(--grid);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+    }
+    .bar-fill.cpu { background: linear-gradient(90deg, #0094B8, var(--accent)); }
+    .bar-fill.ram { background: linear-gradient(90deg, #1E6EA1, var(--accent-2)); }
+    .bar-fill.gpu { background: linear-gradient(90deg, #0B9E69, var(--active)); }
+    .bar-fill.warn { background: linear-gradient(90deg, #C97A00, var(--warn)); }
+
+    .lat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 2px;
+      border-top: 1px solid var(--grid);
+      font-size: 9.5px;
+      color: var(--text-muted);
+    }
+
+    .lat-row strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    /* Mission Headline Footer */
+    .node-mission {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-top: 1px solid rgba(23, 50, 77, 0.55);
+      padding-top: 4px;
+    }
+
+    .mission-arrow {
+      color: var(--accent);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .node-card.warn-state .mission-arrow {
+      color: var(--warn);
+    }
+
+    .mission-proj {
+      color: var(--accent-2);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .mission-text {
+      color: var(--text-primary);
+      opacity: 0.88;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Right Panel: Full-Height Live Ops Stream */
+    .ops-filters {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .filter-pill {
+      font-size: 9.5px;
+      padding: 2px 6px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: rgba(5, 8, 13, 0.7);
+      letter-spacing: 0.06em;
+    }
+
+    .filter-pill.active {
+      color: var(--accent);
+      border-color: rgba(0, 229, 255, 0.5);
+      background: rgba(0, 229, 255, 0.12);
+      font-weight: 700;
+    }
+
+    .filter-pill.err {
+      color: var(--error);
+      border-color: rgba(255, 71, 105, 0.45);
+      background: rgba(255, 71, 105, 0.1);
+      font-weight: 700;
+    }
+
+    .ops-subheader {
+      height: 24px;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: 74px 36px 86px 104px 1fr 56px;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 9.5px;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      background: rgba(5, 8, 13, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ops-subheader .col-dur {
+      text-align: right;
+    }
+
+    .ops-stream {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 5px 8px;
+      gap: 2px;
+      overflow: hidden;
+      background: rgba(5, 8, 13, 0.55);
+    }
+
+    .ops-row {
+      height: 33.5px;
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: 74px 36px 86px 104px 1fr 56px;
+      align-items: center;
+      padding: 0 8px 0 6px;
+      font-size: 11px;
+      border-left: 2px solid transparent;
+      border-bottom: 1px solid rgba(14, 26, 43, 0.75);
+      white-space: nowrap;
+    }
+
+    .ops-row:nth-child(even) {
+      background: rgba(10, 17, 28, 0.42);
+    }
+
+    .ops-row.running {
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.13) 0%, rgba(0, 229, 255, 0.03) 75%);
+      border-left: 3px solid var(--accent);
+      border-top: 1px solid rgba(0, 229, 255, 0.25);
+      border-bottom: 1px solid rgba(0, 229, 255, 0.25);
+    }
+
+    .ops-row.error {
+      background: linear-gradient(90deg, rgba(255, 71, 105, 0.15) 0%, rgba(255, 71, 105, 0.04) 80%);
+      border-left: 3px solid var(--error);
+      border-top: 1px solid rgba(255, 71, 105, 0.28);
+      border-bottom: 1px solid rgba(255, 71, 105, 0.28);
+    }
+
+    .ops-row.checkpoint {
+      background: linear-gradient(90deg, rgba(16, 245, 160, 0.09) 0%, rgba(16, 245, 160, 0.02) 75%);
+      border-left: 3px solid var(--active);
+    }
+
+    .ops-time {
+      color: var(--text-muted);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ops-row.running .ops-time {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .ops-status {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .st-run { color: var(--accent); }
+    .st-ok { color: var(--active); }
+    .st-err { color: var(--error); }
+
+    .verb-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 74px;
+      height: 19px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      border: 1px solid var(--border);
+    }
+
+    .verb-EXEC { color: var(--accent); border-color: rgba(0, 229, 255, 0.4); background: rgba(0, 229, 255, 0.08); }
+    .verb-EDIT { color: var(--accent-2); border-color: rgba(56, 189, 248, 0.38); background: rgba(56, 189, 248, 0.08); }
+    .verb-TOOL { color: var(--text-secondary); border-color: var(--border); background: rgba(14, 26, 43, 0.85); }
+    .verb-AGENT { color: var(--active); border-color: rgba(16, 245, 160, 0.35); background: rgba(16, 245, 160, 0.08); }
+    .verb-CHK { color: #05080D; border-color: var(--active); background: var(--active); }
+    .verb-ERR { color: #05080D; border-color: var(--error); background: var(--error); }
+
+    .ops-proj {
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-right: 8px;
+    }
+
+    .ops-row.running .ops-proj { color: var(--text-primary); }
+    .ops-row.error .ops-proj { color: #FF8AA0; }
+
+    .ops-msg {
+      color: var(--text-primary);
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-right: 10px;
+    }
+
+    .ops-msg .path { color: var(--accent-2); }
+    .ops-msg .cmd { color: var(--accent); }
+    .ops-msg .dim { color: var(--text-secondary); }
+    .ops-msg .err-txt { color: #FF8AA0; font-weight: 600; }
+    .ops-msg .ok-txt { color: var(--active); font-weight: 600; }
+
+    .ops-dur {
+      text-align: right;
+      font-size: 10px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ops-row.running .ops-dur {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .ops-row.error .ops-dur {
+      color: var(--error);
+      font-weight: 700;
+    }
+
+    .ops-footer {
+      height: 34px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: rgba(10, 17, 28, 0.96);
+      border-top: 1px solid var(--border);
+      font-size: 10px;
+      color: var(--text-secondary);
+      letter-spacing: 0.06em;
+    }
+
+    .ops-footer-left, .ops-footer-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .ops-footer strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .ops-footer .live-stream {
+      color: var(--active);
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-canvas">
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <!-- TOP HUD BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polygon points="12,2 22,12 12,22 2,12" stroke="#00E5FF" stroke-width="1.6" fill="rgba(0,229,255,0.12)" />
+            <polygon points="12,6 18,12 12,18 6,12" stroke="#38BDF8" stroke-width="1.1" fill="none" />
+            <circle cx="12" cy="12" r="2.2" fill="#10F5A0" />
+          </svg>
+          <span>VIGILIA</span>
+        </div>
+        <div class="sep"></div>
+        <div class="role-pill">
+          <span class="dot cyan"></span>
+          DISPLAY 02 · SECONDARY ROLE
+        </div>
+        <span class="role-sub">EXTENDED FLEET &amp; FULL OPS STREAM</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="metric-chip ok">
+          <span class="dot active"></span>
+          FLEET <strong>5/5 ONLINE</strong>
+        </div>
+        <div class="metric-chip">
+          AGENTS <strong>14 ACTIVE</strong>
+        </div>
+        <div class="metric-chip">
+          AGG CPU <strong>51%</strong>
+        </div>
+        <div class="metric-chip">
+          FLEET RAM <strong>136.2 / 256 GB</strong>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="mode-badge">
+          <span class="dot active pulse"></span>
+          ACTIVE OPS
+        </div>
+        <span class="oled-tag">OLED SHIFT +2px/-1px</span>
+        <span class="oled-tag">60 FPS · D2D</span>
+        <div class="clock">23:42:18 UTC</div>
+      </div>
+    </header>
+
+    <!-- MAIN 48% / 52% SPLIT -->
+    <main class="main-split">
+      <!-- LEFT 48%: FLEET DEEP-DIVE TELEMETRY MATRIX -->
+      <section class="panel fleet-col">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-title">FLEET DEEP-DIVE TELEMETRY</span>
+            <span class="panel-meta">5 NODES · 60S WINDOW</span>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch cpu"></span>CPU</span>
+            <span class="legend-item"><span class="swatch ram"></span>RAM</span>
+            <span class="legend-item"><span class="swatch gpu"></span>GPU</span>
+          </div>
+        </div>
+
+        <div class="fleet-body">
+          <!-- NODE 1: WORKSTATION (LOCAL) -->
+          <article class="node-card local">
+            <div class="node-top">
+              <div class="node-id-group">
+                <span class="dot active pulse"></span>
+                <span class="node-name">WORKSTATION</span>
+                <span class="badge local-tag">LOCAL</span>
+                <span class="badge os-win">WIN 11</span>
+              </div>
+              <div class="node-net-group">
+                <span class="ts-ip">TS <span>100.84.12.10</span></span>
+                <span>LAT <strong style="color:#E4F1FF">0ms</strong></span>
+                <span class="agents-pill">5 AGENTS</span>
+              </div>
+            </div>
+
+            <div class="node-mid">
+              <div class="spark-wrap">
+                <div class="spark-hdr">
+                  <span>CPU / GPU 60S TELEMETRY</span>
+                  <span>AVG <strong>61%</strong> · PK <strong>78%</strong> · NOW</span>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 396 58" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="g-ws" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.34" />
+                      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="14" x2="396" y2="14" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="29" x2="396" y2="29" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="44" x2="396" y2="44" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="99" y1="0" x2="99" y2="58" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="198" y1="0" x2="198" y2="58" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="297" y1="0" x2="297" y2="58" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <path d="M0,34 L14,32 L28,28 L42,30 L56,24 L70,22 L84,26 L98,20 L112,18 L126,22 L140,25 L154,19 L168,15 L182,17 L196,21 L210,16 L224,13 L238,16 L252,19 L266,14 L280,12 L294,18 L308,21 L322,17 L336,15 L350,18 L364,20 L378,19 L392,21 L392,58 L0,58 Z" fill="url(#g-ws)" />
+                  <polyline points="0,34 14,32 28,28 42,30 56,24 70,22 84,26 98,20 112,18 126,22 140,25 154,19 168,15 182,17 196,21 210,16 224,13 238,16 252,19 266,14 280,12 294,18 308,21 322,17 336,15 350,18 364,20 378,19 392,21" fill="none" stroke="#00E5FF" stroke-width="1.8" />
+                  <polyline points="0,42 28,40 56,37 84,36 112,35 140,33 168,31 196,30 224,29 252,28 280,26 308,27 336,25 364,24 392,25" fill="none" stroke="#10F5A0" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.85" />
+                  <circle cx="392" cy="21" r="3.2" fill="#00E5FF" />
+                </svg>
+              </div>
+              <div class="readout-grid">
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">CPU</span><span class="stat-val cyan">64%</span></div>
+                  <div class="bar-track"><div class="bar-fill cpu" style="width:64%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">RAM</span><span class="stat-val sky">42.8 <span class="stat-sub">/ 64 GB</span></span></div>
+                  <div class="bar-track"><div class="bar-fill ram" style="width:67%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">GPU · RTX 4090</span><span class="stat-val emerald">58%</span></div>
+                  <div class="bar-track"><div class="bar-fill gpu" style="width:58%"></div></div>
+                </div>
+                <div class="lat-row">
+                  <span>LINK <strong>LOOPBACK</strong></span>
+                  <span>LOAD <strong>6.42</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="node-mission">
+              <span class="mission-arrow">▸</span>
+              <span class="mission-proj">[Vigilia]</span>
+              <span class="mission-text">Compiling Direct2D HUD shader pipeline &amp; validating 60 FPS swapchain frame pacing</span>
+            </div>
+          </article>
+
+          <!-- NODE 2: Dark Horse (macOS) -->
+          <article class="node-card peer">
+            <div class="node-top">
+              <div class="node-id-group">
+                <span class="dot active"></span>
+                <span class="node-name">Dark Horse</span>
+                <span class="badge">PEER</span>
+                <span class="badge os-mac">macOS</span>
+              </div>
+              <div class="node-net-group">
+                <span class="ts-ip">TS <span>100.84.12.24</span></span>
+                <span>LAT <strong style="color:#E4F1FF">4ms</strong></span>
+                <span class="agents-pill">4 AGENTS</span>
+              </div>
+            </div>
+
+            <div class="node-mid">
+              <div class="spark-wrap">
+                <div class="spark-hdr">
+                  <span>CPU / GPU 60S TELEMETRY</span>
+                  <span>AVG <strong>52%</strong> · PK <strong>68%</strong> · NOW</span>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 396 54" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="g-dh" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.30" />
+                      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="13" x2="396" y2="13" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="27" x2="396" y2="27" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="41" x2="396" y2="41" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="99" y1="0" x2="99" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="198" y1="0" x2="198" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="297" y1="0" x2="297" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <path d="M0,33 L18,30 L36,28 L54,32 L72,26 L90,23 L108,27 L126,24 L144,20 L162,18 L180,22 L198,25 L216,21 L234,19 L252,24 L270,22 L288,18 L306,20 L324,23 L342,26 L360,24 L378,25 L392,24 L392,54 L0,54 Z" fill="url(#g-dh)" />
+                  <polyline points="0,33 18,30 36,28 54,32 72,26 90,23 108,27 126,24 144,20 162,18 180,22 198,25 216,21 234,19 252,24 270,22 288,18 306,20 324,23 342,26 360,24 378,25 392,24" fill="none" stroke="#00E5FF" stroke-width="1.7" />
+                  <polyline points="0,38 36,36 72,34 108,35 144,32 180,31 216,30 252,32 288,31 324,29 360,30 392,29" fill="none" stroke="#10F5A0" stroke-width="1.15" stroke-dasharray="3 3" opacity="0.85" />
+                  <circle cx="392" cy="24" r="3" fill="#00E5FF" />
+                </svg>
+              </div>
+              <div class="readout-grid">
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">CPU</span><span class="stat-val cyan">55%</span></div>
+                  <div class="bar-track"><div class="bar-fill cpu" style="width:55%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">RAM</span><span class="stat-val sky">38.4 <span class="stat-sub">/ 64 GB</span></span></div>
+                  <div class="bar-track"><div class="bar-fill ram" style="width:60%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">GPU · M3 MAX</span><span class="stat-val emerald">46%</span></div>
+                  <div class="bar-track"><div class="bar-fill gpu" style="width:46%"></div></div>
+                </div>
+                <div class="lat-row">
+                  <span>TAILNET <strong>DIRECT</strong></span>
+                  <span>SYNC <strong>OK</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="node-mission">
+              <span class="mission-arrow">▸</span>
+              <span class="mission-proj">[Vigilia-macOS]</span>
+              <span class="mission-text">Profiling Metal CAMetalLayer sparkline instancing &amp; MSAA fallback shader path</span>
+            </div>
+          </article>
+
+          <!-- NODE 3: Grogu (macOS) -->
+          <article class="node-card peer">
+            <div class="node-top">
+              <div class="node-id-group">
+                <span class="dot active"></span>
+                <span class="node-name">Grogu</span>
+                <span class="badge">PEER</span>
+                <span class="badge os-mac">macOS</span>
+              </div>
+              <div class="node-net-group">
+                <span class="ts-ip">TS <span>100.84.12.31</span></span>
+                <span>LAT <strong style="color:#E4F1FF">9ms</strong></span>
+                <span class="agents-pill">2 AGENTS</span>
+              </div>
+            </div>
+
+            <div class="node-mid">
+              <div class="spark-wrap">
+                <div class="spark-hdr">
+                  <span>CPU / GPU 60S TELEMETRY</span>
+                  <span>AVG <strong>31%</strong> · PK <strong>44%</strong> · NOW</span>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 396 54" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="g-gr" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28" />
+                      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="13" x2="396" y2="13" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="27" x2="396" y2="27" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="41" x2="396" y2="41" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="99" y1="0" x2="99" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="198" y1="0" x2="198" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="297" y1="0" x2="297" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <path d="M0,40 L20,39 L40,37 L60,38 L80,35 L100,33 L120,36 L140,39 L160,34 L180,31 L200,33 L220,36 L240,38 L260,35 L280,32 L300,35 L320,37 L340,36 L360,35 L380,36 L392,35 L392,54 L0,54 Z" fill="url(#g-gr)" />
+                  <polyline points="0,40 20,39 40,37 60,38 80,35 100,33 120,36 140,39 160,34 180,31 200,33 220,36 240,38 260,35 280,32 300,35 320,37 340,36 360,35 380,36 392,35" fill="none" stroke="#38BDF8" stroke-width="1.7" />
+                  <polyline points="0,45 40,44 80,44 120,43 160,42 200,43 240,44 280,43 320,43 360,42 392,43" fill="none" stroke="#10F5A0" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.8" />
+                  <circle cx="392" cy="35" r="3" fill="#38BDF8" />
+                </svg>
+              </div>
+              <div class="readout-grid">
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">CPU</span><span class="stat-val cyan">34%</span></div>
+                  <div class="bar-track"><div class="bar-fill cpu" style="width:34%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">RAM</span><span class="stat-val sky">16.2 <span class="stat-sub">/ 32 GB</span></span></div>
+                  <div class="bar-track"><div class="bar-fill ram" style="width:51%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">GPU · M2 PRO</span><span class="stat-val emerald">21%</span></div>
+                  <div class="bar-track"><div class="bar-fill gpu" style="width:21%"></div></div>
+                </div>
+                <div class="lat-row">
+                  <span>TAILNET <strong>DIRECT</strong></span>
+                  <span>SYNC <strong>OK</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="node-mission">
+              <span class="mission-arrow">▸</span>
+              <span class="mission-proj">[T3-Daemon]</span>
+              <span class="mission-text">Indexing SSE snapshot ring buffer &amp; verifying Tailscale peer health heartbeats</span>
+            </div>
+          </article>
+
+          <!-- NODE 4: Lore (Linux - High GPU Warn) -->
+          <article class="node-card warn-state">
+            <div class="node-top">
+              <div class="node-id-group">
+                <span class="dot warn pulse"></span>
+                <span class="node-name">Lore</span>
+                <span class="badge">PEER</span>
+                <span class="badge os-lin">LINUX</span>
+                <span class="badge warn-pill">HIGH GPU LOAD</span>
+              </div>
+              <div class="node-net-group">
+                <span class="ts-ip">TS <span>100.84.12.47</span></span>
+                <span>LAT <strong style="color:#E4F1FF">14ms</strong></span>
+                <span class="agents-pill">2 AGENTS</span>
+              </div>
+            </div>
+
+            <div class="node-mid">
+              <div class="spark-wrap">
+                <div class="spark-hdr">
+                  <span>CPU / GPU 60S TELEMETRY</span>
+                  <span>AVG <strong style="color:#FFB020">76%</strong> · PK <strong style="color:#FFB020">91%</strong> · NOW</span>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 396 54" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="g-lo" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#FFB020" stop-opacity="0.32" />
+                      <stop offset="100%" stop-color="#FFB020" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="13" x2="396" y2="13" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="27" x2="396" y2="27" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="41" x2="396" y2="41" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="99" y1="0" x2="99" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="198" y1="0" x2="198" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="297" y1="0" x2="297" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <path d="M0,22 L18,20 L36,18 L54,14 L72,12 L90,15 L108,11 L126,9 L144,12 L162,10 L180,8 L198,11 L216,13 L234,9 L252,7 L270,10 L288,12 L306,9 L324,8 L342,10 L360,11 L378,9 L392,10 L392,54 L0,54 Z" fill="url(#g-lo)" />
+                  <polyline points="0,22 18,20 36,18 54,14 72,12 90,15 108,11 126,9 144,12 162,10 180,8 198,11 216,13 234,9 252,7 270,10 288,12 306,9 324,8 342,10 360,11 378,9 392,10" fill="none" stroke="#FFB020" stroke-width="1.7" />
+                  <polyline points="0,26 36,24 72,22 108,20 144,19 180,17 216,18 252,15 288,16 324,14 360,15 392,14" fill="none" stroke="#00E5FF" stroke-width="1.15" stroke-dasharray="3 3" opacity="0.85" />
+                  <circle cx="392" cy="10" r="3" fill="#FFB020" />
+                </svg>
+              </div>
+              <div class="readout-grid">
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">CPU</span><span class="stat-val cyan">74%</span></div>
+                  <div class="bar-track"><div class="bar-fill cpu" style="width:74%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">RAM</span><span class="stat-val sky">28.6 <span class="stat-sub">/ 64 GB</span></span></div>
+                  <div class="bar-track"><div class="bar-fill ram" style="width:45%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">GPU · CUDA x2</span><span class="stat-val warn">88%</span></div>
+                  <div class="bar-track"><div class="bar-fill warn" style="width:88%"></div></div>
+                </div>
+                <div class="lat-row">
+                  <span>TAILNET <strong>DIRECT</strong></span>
+                  <span style="color:#FFB020">TEMP <strong>79°C</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="node-mission">
+              <span class="mission-arrow">▸</span>
+              <span class="mission-proj">[K22-Eval]</span>
+              <span class="mission-text">Running batch inference benchmark suite across CUDA workers (sustained GPU peak)</span>
+            </div>
+          </article>
+
+          <!-- NODE 5: Darth (Windows) -->
+          <article class="node-card peer">
+            <div class="node-top">
+              <div class="node-id-group">
+                <span class="dot active"></span>
+                <span class="node-name">Darth</span>
+                <span class="badge">PEER</span>
+                <span class="badge os-win">WIN 11</span>
+              </div>
+              <div class="node-net-group">
+                <span class="ts-ip">TS <span>100.84.12.53</span></span>
+                <span>LAT <strong style="color:#E4F1FF">18ms</strong></span>
+                <span class="agents-pill">1 AGENT</span>
+              </div>
+            </div>
+
+            <div class="node-mid">
+              <div class="spark-wrap">
+                <div class="spark-hdr">
+                  <span>CPU / GPU 60S TELEMETRY</span>
+                  <span>AVG <strong>26%</strong> · PK <strong>38%</strong> · NOW</span>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 396 54" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="g-da" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.24" />
+                      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="13" x2="396" y2="13" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="27" x2="396" y2="27" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="0" y1="41" x2="396" y2="41" stroke="#0E1A2B" stroke-width="1" />
+                  <line x1="99" y1="0" x2="99" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="198" y1="0" x2="198" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <line x1="297" y1="0" x2="297" y2="54" stroke="#0E1A2B" stroke-width="1" stroke-dasharray="2 3" />
+                  <path d="M0,43 L22,42 L44,41 L66,39 L88,37 L110,40 L132,42 L154,38 L176,36 L198,38 L220,41 L242,40 L264,37 L286,35 L308,39 L330,41 L352,40 L374,39 L392,38 L392,54 L0,54 Z" fill="url(#g-da)" />
+                  <polyline points="0,43 22,42 44,41 66,39 88,37 110,40 132,42 154,38 176,36 198,38 220,41 242,40 264,37 286,35 308,39 330,41 352,40 374,39 392,38" fill="none" stroke="#00E5FF" stroke-width="1.6" />
+                  <polyline points="0,46 44,46 88,45 132,45 176,44 220,45 264,44 308,45 352,45 392,45" fill="none" stroke="#10F5A0" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.75" />
+                  <circle cx="392" cy="38" r="2.8" fill="#00E5FF" />
+                </svg>
+              </div>
+              <div class="readout-grid">
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">CPU</span><span class="stat-val cyan">28%</span></div>
+                  <div class="bar-track"><div class="bar-fill cpu" style="width:28%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">RAM</span><span class="stat-val sky">10.2 <span class="stat-sub">/ 32 GB</span></span></div>
+                  <div class="bar-track"><div class="bar-fill ram" style="width:32%"></div></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat-top"><span class="stat-lbl">GPU · RTX 3080</span><span class="stat-val emerald">14%</span></div>
+                  <div class="bar-track"><div class="bar-fill gpu" style="width:14%"></div></div>
+                </div>
+                <div class="lat-row">
+                  <span>TAILNET <strong>DERP-DFW</strong></span>
+                  <span>SYNC <strong>OK</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="node-mission">
+              <span class="mission-arrow">▸</span>
+              <span class="mission-proj">[Infra-Sync]</span>
+              <span class="mission-text">Executing cross-platform cargo test matrix &amp; protocol v1 snapshot fuzz suite</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- RIGHT 52%: FULL-HEIGHT LIVE OPS CODE STREAM (20 ROWS) -->
+      <section class="panel ops-col">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-title">LIVE OPS CODE STREAM</span>
+            <span class="panel-meta">20 VISIBLE · RING 120</span>
+          </div>
+          <div class="ops-filters">
+            <span class="filter-pill active">ALL 20</span>
+            <span class="filter-pill">EDIT 6</span>
+            <span class="filter-pill">EXEC 5</span>
+            <span class="filter-pill">TOOL 4</span>
+            <span class="filter-pill">AGENT 2</span>
+            <span class="filter-pill">CHK 2</span>
+            <span class="filter-pill err">ERR 1</span>
+          </div>
+        </div>
+
+        <div class="ops-subheader">
+          <span>TIME</span>
+          <span>ST</span>
+          <span>VERB</span>
+          <span>PROJECT</span>
+          <span>OPERATION / PATH / COMMAND</span>
+          <span class="col-dur">DUR</span>
+        </div>
+
+        <div class="ops-stream">
+          <!-- Row 1: ACTIVE RUNNING PULSE -->
+          <div class="ops-row running">
+            <span class="ops-time">23:42:18</span>
+            <span class="ops-status st-run"><span class="dot cyan pulse"></span></span>
+            <span><span class="verb-pill verb-EXEC">EXEC</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg"><span class="cmd">cargo test --workspace --locked -- --nocapture</span> <span class="dim">(running 42 tests)</span></span>
+            <span class="ops-dur">01.8s</span>
+          </div>
+
+          <!-- Row 2 -->
+          <div class="ops-row">
+            <span class="ops-time">23:42:16</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg">Patched <span class="path">windows/src/Vigilia.Windows/Direct2DHudRenderer.cs</span> <span class="dim">(+48/-12)</span></span>
+            <span class="ops-dur">142ms</span>
+          </div>
+
+          <!-- Row 3 -->
+          <div class="ops-row">
+            <span class="ops-time">23:42:13</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-TOOL">TOOL</span></span>
+            <span class="ops-proj">T3-Daemon</span>
+            <span class="ops-msg">tailscale.status_json <span class="dim">→ verified 5/5 Tailnet peers (direct mesh)</span></span>
+            <span class="ops-dur">38ms</span>
+          </div>
+
+          <!-- Row 4 -->
+          <div class="ops-row">
+            <span class="ops-time">23:42:10</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-AGENT">AGENT</span></span>
+            <span class="ops-proj">Vigilia-macOS</span>
+            <span class="ops-msg">Dark Horse spawned <span class="cmd">metal-frame-profiler</span> <span class="dim">(M3 Max 120Hz cap → 60Hz)</span></span>
+            <span class="ops-dur">0.6s</span>
+          </div>
+
+          <!-- Row 5: CHECKPOINT -->
+          <div class="ops-row checkpoint">
+            <span class="ops-time">23:42:06</span>
+            <span class="ops-status st-ok">◆</span>
+            <span><span class="verb-pill verb-CHK">CHECKPOINT</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg"><span class="ok-txt">Protocol v1 schema &amp; palette parity verified</span> <span class="dim">(palettes.json sha256 match)</span></span>
+            <span class="ops-dur">0.9s</span>
+          </div>
+
+          <!-- Row 6 -->
+          <div class="ops-row">
+            <span class="ops-time">23:42:02</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">Vigilia-macOS</span>
+            <span class="ops-msg">Updated <span class="path">macos/VigiliaSaver/MetalCanvasView.swift</span> <span class="dim">(OLED shift clamp ±6px)</span></span>
+            <span class="ops-dur">94ms</span>
+          </div>
+
+          <!-- Row 7 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:58</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EXEC">EXEC</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg"><span class="cmd">dotnet test windows/Vigilia.sln -c Release --nologo</span> <span class="dim">→ 84 passed, 0 failed</span></span>
+            <span class="ops-dur">3.4s</span>
+          </div>
+
+          <!-- Row 8: ERROR ROW EXAMPLE -->
+          <div class="ops-row error">
+            <span class="ops-time">23:41:54</span>
+            <span class="ops-status st-err">✕</span>
+            <span><span class="verb-pill verb-ERR">ERR</span></span>
+            <span class="ops-proj">Vigilia-macOS</span>
+            <span class="ops-msg"><span class="err-txt">Dark Horse: MTLRenderPipelineState MSAA 4x cache miss — fallback 2x active</span></span>
+            <span class="ops-dur">FAIL</span>
+          </div>
+
+          <!-- Row 9 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:49</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">T3-Daemon</span>
+            <span class="ops-msg">Patched <span class="path">daemon/src/sse.rs</span> <span class="dim">(keep-alive heartbeat every 15s + ETag header)</span></span>
+            <span class="ops-dur">118ms</span>
+          </div>
+
+          <!-- Row 10 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:44</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-TOOL">TOOL</span></span>
+            <span class="ops-proj">K22-Eval</span>
+            <span class="ops-msg">nvidia-smi.poll <span class="dim">→ Lore GPU0 88% (79°C, 21.4/24GB VRAM), GPU1 84%</span></span>
+            <span class="ops-dur">26ms</span>
+          </div>
+
+          <!-- Row 11 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:39</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EXEC">EXEC</span></span>
+            <span class="ops-proj">Infra-Sync</span>
+            <span class="ops-msg"><span class="cmd">cargo clippy --all-targets -- -D warnings</span> <span class="dim">on Darth → clean</span></span>
+            <span class="ops-dur">4.1s</span>
+          </div>
+
+          <!-- Row 12 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:35</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg">Updated <span class="path">windows/src/Vigilia.Core/SecondaryHudLayout.cs</span> <span class="dim">(48/52 split math)</span></span>
+            <span class="ops-dur">64ms</span>
+          </div>
+
+          <!-- Row 13 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:30</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-AGENT">AGENT</span></span>
+            <span class="ops-proj">K22-Eval</span>
+            <span class="ops-msg">Lore dispatched <span class="cmd">batch-eval-worker-02</span> <span class="dim">(shard 4/8 · 1,280 prompts)</span></span>
+            <span class="ops-dur">1.1s</span>
+          </div>
+
+          <!-- Row 14 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:24</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-TOOL">TOOL</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg">rg <span class="path">"nightWatchLuminanceMultiplier"</span> <span class="dim">→ 6 matches across protocol/win/mac</span></span>
+            <span class="ops-dur">19ms</span>
+          </div>
+
+          <!-- Row 15 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:19</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EXEC">EXEC</span></span>
+            <span class="ops-proj">Vigilia-macOS</span>
+            <span class="ops-msg"><span class="cmd">swift test --parallel --filter PaletteTests</span> <span class="dim">on Dark Horse → 18/18 ok</span></span>
+            <span class="ops-dur">2.2s</span>
+          </div>
+
+          <!-- Row 16 -->
+          <div class="ops-row">
+            <span class="ops-time">23:41:14</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">T3-Daemon</span>
+            <span class="ops-msg">Patched <span class="path">daemon/src/redaction.rs</span> <span class="dim">(enforce SYS prefix + workspace masking)</span></span>
+            <span class="ops-dur">88ms</span>
+          </div>
+
+          <!-- Row 17: CHECKPOINT -->
+          <div class="ops-row checkpoint">
+            <span class="ops-time">23:41:08</span>
+            <span class="ops-status st-ok">◆</span>
+            <span><span class="verb-pill verb-CHK">CHECKPOINT</span></span>
+            <span class="ops-proj">Infra-Sync</span>
+            <span class="ops-msg"><span class="ok-txt">Snapshot v1 fuzz campaign complete</span> <span class="dim">(100,000 corpus cases, 0 crashes)</span></span>
+            <span class="ops-dur">18.4s</span>
+          </div>
+
+          <!-- Row 18 -->
+          <div class="ops-row">
+            <span class="ops-time">23:40:59</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-TOOL">TOOL</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg">read_file <span class="path">protocol/snapshot.v1.schema.json</span> <span class="dim">(145 lines · valid draft-2020-12)</span></span>
+            <span class="ops-dur">11ms</span>
+          </div>
+
+          <!-- Row 19 -->
+          <div class="ops-row">
+            <span class="ops-time">23:40:52</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EDIT">EDIT</span></span>
+            <span class="ops-proj">Vigilia</span>
+            <span class="ops-msg">Updated <span class="path">windows/src/Vigilia.Core/SseTelemetryClient.cs</span> <span class="dim">(backoff 2s→8s)</span></span>
+            <span class="ops-dur">105ms</span>
+          </div>
+
+          <!-- Row 20 -->
+          <div class="ops-row">
+            <span class="ops-time">23:40:44</span>
+            <span class="ops-status st-ok">✓</span>
+            <span><span class="verb-pill verb-EXEC">EXEC</span></span>
+            <span class="ops-proj">T3-Daemon</span>
+            <span class="ops-msg"><span class="cmd">curl -s http://127.0.0.1:19773/v1/health</span> <span class="dim">→ 200 OK (uptime 14h 22m)</span></span>
+            <span class="ops-dur">4ms</span>
+          </div>
+        </div>
+
+        <footer class="ops-footer">
+          <div class="ops-footer-left">
+            <span class="live-stream"><span class="dot active pulse"></span>SSE /v1/stream CONNECTED</span>
+            <span>SEQ <strong>#48219</strong></span>
+            <span>RATE <strong>3.4 EVT/S</strong></span>
+          </div>
+          <div class="ops-footer-right">
+            <span>REDACTION <strong>OFF</strong></span>
+            <span>DAEMON <strong>127.0.0.1:19773 (0.4ms)</strong></span>
+          </div>
+        </footer>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

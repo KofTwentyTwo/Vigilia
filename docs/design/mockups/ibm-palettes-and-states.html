@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1600, initial-scale=1.0">
+<title>VIGILIA — IBM Mainframe Hardware Editions &amp; Companion States Board</title>
+<style>
+  :root {
+    --bg: #040405;
+    --gunmetal: #0C0E12;
+    --divider: #1E222B;
+    --seam: #14171F;
+    --mono: 'IBM Plex Mono', 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+    --sans: 'IBM Plex Sans', 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+
+    /* Edition 1: S/360 Classic */
+    --s360-cobalt: #12569E;
+    --s360-alum: #C6CBD0;
+    --s360-tungsten: #FFBD4A;
+    --s360-green: #38FF7A;
+    --s360-red: #C8281E;
+
+    /* Edition 2: IBM Z Monolith */
+    --z-ti: #0D0F12;
+    --z-blue: #0F62FE;
+    --z-ice: #F2F4F8;
+    --z-red: #DA1E28;
+
+    /* Edition 3: 3279 Amber CRT */
+    --a3279-pitch: #040405;
+    --a3279-amber: #FF9F1C;
+    --a3279-tungsten: #FFD280;
+    --a3279-red: #E53935;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1600px;
+    height: 900px;
+    overflow: hidden;
+    background: var(--bg);
+    color: #E6E8EC;
+    font-family: var(--mono);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  .board {
+    width: 1600px;
+    height: 900px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  /* TOP SPECIFICATION RAIL (36px) */
+  .top-rail {
+    height: 36px;
+    flex: 0 0 36px;
+    background: linear-gradient(180deg, #101318 0%, #0A0C0F 100%);
+    border-bottom: 1px solid #242933;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+  }
+
+  .rail-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .rail-badge {
+    background: #12569E;
+    color: #FFFFFF;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10.5px;
+    padding: 3px 8px;
+    letter-spacing: 0.12em;
+    border: 1px solid #2B72BD;
+  }
+
+  .rail-title {
+    font-family: var(--sans);
+    font-weight: 700;
+    color: #F0F3F8;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+  }
+
+  .rail-meta {
+    color: #8E97A6;
+    font-size: 10.5px;
+  }
+
+  .rail-meta strong {
+    color: #FFD280;
+    font-weight: 600;
+  }
+
+  /* 2x2 QUADRANT GRID (1600 x 864) */
+  .grid-2x2 {
+    flex: 1 1 auto;
+    height: 864px;
+    display: grid;
+    grid-template-columns: 799px 799px;
+    grid-template-rows: 431px 431px;
+    gap: 2px;
+    background: #232833;
+  }
+
+  .quad {
+    position: relative;
+    background: #050608;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .quad-hdr {
+    height: 28px;
+    flex: 0 0 28px;
+    background: linear-gradient(180deg, #11141A 0%, #0C0E13 100%);
+    border-bottom: 1px solid #1F242E;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+  }
+
+  .quad-hdr-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .q-num {
+    color: #08090C;
+    background: #C6CBD0;
+    font-weight: 700;
+    padding: 1px 6px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .q-name {
+    font-family: var(--sans);
+    font-weight: 700;
+    color: #E8ECF2;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .q-tag {
+    color: #7D8796;
+    font-size: 10px;
+  }
+
+  .quad-body {
+    flex: 1 1 auto;
+    height: 403px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* =====================================================================
+     QUADRANT 01 — 3 HARDWARE EDITIONS (SIDE-BY-SIDE MINI CONSOLE STRIPS)
+     ===================================================================== */
+  .q1-wrap {
+    width: 100%;
+    height: 100%;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    background: #040405;
+  }
+
+  .ed-strip {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #22262E;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Edition 1: S/360 Classic */
+  .ed-s360 {
+    background: #0A0D10;
+    border-color: #2B4562;
+  }
+
+  .ed-s360 .ed-top-bezel {
+    background: var(--s360-cobalt);
+    padding: 7px 10px 6px 10px;
+    border-bottom: 4px solid var(--s360-alum);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .ed-s360 .ed-title {
+    font-family: var(--sans);
+    font-weight: 800;
+    font-size: 12px;
+    color: #FFFFFF;
+    letter-spacing: 0.08em;
+  }
+
+  .ed-s360 .ed-sub {
+    font-size: 9px;
+    color: #CFE2F7;
+    letter-spacing: 0.08em;
+  }
+
+  .ed-alum-rail {
+    background: linear-gradient(180deg, #D5DADE 0%, #B8BFC5 100%);
+    color: #101418;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+    padding: 2px 8px;
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid #5D646B;
+  }
+
+  /* Edition 2: IBM Z Monolith */
+  .ed-z {
+    background: var(--z-ti);
+    border-color: #252A34;
+  }
+
+  .ed-z .ed-top-bezel {
+    background: linear-gradient(180deg, #15181E 0%, #0D0F12 100%);
+    padding: 7px 10px 6px 10px;
+    border-top: 3px solid var(--z-blue);
+    border-bottom: 1px solid #252B36;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .ed-z .ed-title {
+    font-family: var(--sans);
+    font-weight: 800;
+    font-size: 12px;
+    color: var(--z-ice);
+    letter-spacing: 0.08em;
+  }
+
+  .ed-z .ed-sub {
+    font-size: 9px;
+    color: #5C98FF;
+    letter-spacing: 0.08em;
+  }
+
+  .ed-z-rail {
+    background: #12151B;
+    color: #8D96A5;
+    font-size: 8.5px;
+    letter-spacing: 0.1em;
+    padding: 3px 8px;
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid #1E2430;
+  }
+
+  /* Edition 3: 3279 Amber CRT */
+  .ed-3279 {
+    background: var(--a3279-pitch);
+    border-color: #362814;
+  }
+
+  .ed-3279 .ed-top-bezel {
+    background: #080706;
+    padding: 7px 10px 6px 10px;
+    border-top: 2px solid var(--a3279-amber);
+    border-bottom: 1px solid #3D2B12;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .ed-3279 .ed-title {
+    font-family: var(--sans);
+    font-weight: 800;
+    font-size: 12px;
+    color: var(--a3279-tungsten);
+    letter-spacing: 0.08em;
+  }
+
+  .ed-3279 .ed-sub {
+    font-size: 9px;
+    color: var(--a3279-amber);
+    letter-spacing: 0.08em;
+  }
+
+  .ed-3279-rail {
+    background: #090806;
+    color: #9E7232;
+    font-size: 8.5px;
+    letter-spacing: 0.1em;
+    padding: 3px 8px;
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid #261B0D;
+  }
+
+  .ed-canvas-box {
+    width: 100%;
+    height: 158px;
+    flex: 0 0 158px;
+  }
+
+  .ed-canvas-box canvas {
+    display: block;
+    width: 100%;
+    height: 158px;
+  }
+
+  .ed-term {
+    flex: 1 1 auto;
+    padding: 7px 9px;
+    font-size: 9.8px;
+    line-height: 15.5px;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .ed-s360 .ed-term {
+    background: #030A06;
+    color: var(--s360-green);
+    text-shadow: 0 0 6px rgba(56, 255, 122, 0.28);
+  }
+  .ed-s360 .ed-term .dim { color: #1E7E41; }
+  .ed-s360 .ed-term .hi { color: var(--s360-tungsten); }
+  .ed-s360 .ed-term .al { color: #FF6359; }
+
+  .ed-z .ed-term {
+    background: #080A0D;
+    color: var(--z-ice);
+  }
+  .ed-z .ed-term .dim { color: #5E6878; }
+  .ed-z .ed-term .hi { color: #4589FF; }
+  .ed-z .ed-term .al { color: #FF555E; }
+
+  .ed-3279 .ed-term {
+    background: #040405;
+    color: var(--a3279-amber);
+    text-shadow: 0 0 6px rgba(255, 159, 28, 0.28);
+  }
+  .ed-3279 .ed-term .dim { color: #7C5116; }
+  .ed-3279 .ed-term .hi { color: var(--a3279-tungsten); }
+  .ed-3279 .ed-term .al { color: #FF5A56; }
+
+  .ed-swatches {
+    flex: 0 0 46px;
+    height: 46px;
+    background: #08090C;
+    border-top: 1px solid #1C2029;
+    padding: 5px 7px;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .sw {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .sw-chip {
+    height: 14px;
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+
+  .sw-hex {
+    font-size: 7.5px;
+    color: #9AA3B2;
+    text-align: center;
+    letter-spacing: 0.01em;
+  }
+
+  /* =====================================================================
+     QUADRANT 02 — NIGHT WATCH STANDBY MODE (0.60x DIMMED OLED)
+     ===================================================================== */
+  .q2-wrap {
+    width: 100%;
+    height: 100%;
+    background: #020203;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  #q2Canvas {
+    display: block;
+    width: 799px;
+    height: 222px;
+    flex: 0 0 222px;
+  }
+
+  .q2-term {
+    flex: 1 1 auto;
+    padding: 8px 18px 0 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #020203;
+    border-top: 1px solid #12110E;
+  }
+
+  .q2-hdr-line {
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    color: rgba(255, 194, 92, 0.56);
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 194, 92, 0.14);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .q2-section-lbl {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: rgba(255, 194, 92, 0.42);
+    margin-top: 6px;
+    margin-bottom: 3px;
+  }
+
+  .q2-jobs {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .q2-job-row {
+    display: grid;
+    grid-template-columns: 76px 128px 116px 76px 58px 82px 1fr;
+    font-size: 11px;
+    line-height: 17px;
+    letter-spacing: 0.03em;
+    color: rgba(230, 215, 186, 0.52);
+    white-space: nowrap;
+  }
+
+  .q2-job-row .j-id { color: rgba(255, 194, 92, 0.56); font-weight: 600; }
+  .q2-job-row .j-rc { color: rgba(51, 240, 122, 0.46); }
+  .q2-job-row .j-dim { color: rgba(176, 162, 138, 0.38); }
+
+  .q2-oia {
+    height: 28px;
+    margin-top: 6px;
+    border-top: 1px solid rgba(255, 194, 92, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    color: rgba(255, 194, 92, 0.50);
+  }
+
+  .q2-oia .drift-hl {
+    color: rgba(255, 210, 128, 0.72);
+    font-weight: 600;
+  }
+
+  /* =====================================================================
+     QUADRANT 03 — PUBLIC / REDACTED MODE + DAEMON LINK LOST
+     ===================================================================== */
+  .q3-wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: #040405;
+  }
+
+  .q3-half {
+    flex: 1 1 50%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 14px 8px 14px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .q3-half.top-half {
+    border-bottom: 1px solid #232732;
+    background: linear-gradient(180deg, #060709 0%, #040405 100%);
+  }
+
+  .q3-half.bot-half {
+    background: radial-gradient(ellipse at 22% 55%, #160606 0%, #050405 68%);
+  }
+
+  .q3-subhdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    margin-bottom: 7px;
+  }
+
+  .q3-subhdr .lbl-amber {
+    color: #FFD280;
+    font-weight: 700;
+  }
+
+  .q3-subhdr .lbl-red {
+    color: #FF5B52;
+    font-weight: 700;
+  }
+
+  .q3-subhdr .lbl-dim {
+    color: #7D8594;
+  }
+
+  /* Top Half: Live Telemetry + Redacted 3270 */
+  #q3RedactedCanvas {
+    display: block;
+    width: 771px;
+    height: 54px;
+    flex: 0 0 54px;
+    margin-bottom: 7px;
+  }
+
+  .q3-red-term {
+    flex: 1 1 auto;
+    background: #030304;
+    border-top: 1px solid rgba(255, 194, 92, 0.25);
+    padding: 6px 8px 2px 8px;
+    font-size: 11px;
+    line-height: 19px;
+    letter-spacing: 0.04em;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .red-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    white-space: nowrap;
+  }
+
+  .red-mask {
+    background: #1F180D;
+    color: #FFC25C;
+    border: 1px solid #59411D;
+    padding: 0 5px;
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .red-stars {
+    color: #9E8254;
+    letter-spacing: 0.1em;
+  }
+
+  .red-ok { color: #33F07A; font-weight: 700; }
+  .red-ts { color: #756548; }
+  .red-code { color: #FFC25C; font-weight: 700; }
+  .red-txt { color: #D2C8B4; }
+
+  /* Bottom Half: Daemon Link Lost */
+  .q3-fault-grid {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 214px 1fr;
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  #q3FaultCanvas {
+    display: block;
+    width: 214px;
+    height: 152px;
+  }
+
+  .q3-fault-console {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #060304;
+    border: 1px solid rgba(255, 59, 48, 0.32);
+    border-left: 3px solid #FF3B30;
+    padding: 10px 12px;
+  }
+
+  .fault-banner {
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 17px;
+    color: #FF6B62;
+    text-shadow: 0 0 10px rgba(255, 59, 48, 0.42);
+    letter-spacing: 0.04em;
+  }
+
+  .fault-banner .code {
+    color: #FFFFFF;
+    background: #C8281E;
+    padding: 1px 5px;
+    margin-right: 6px;
+  }
+
+  .fault-lines {
+    font-size: 10.5px;
+    line-height: 17px;
+    color: #BFA5A3;
+    letter-spacing: 0.03em;
+  }
+
+  .fault-lines .k { color: #FF8C85; font-weight: 600; }
+  .fault-lines .d { color: #7C6361; }
+
+  .retry-bar-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .retry-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    color: #D48A85;
+    letter-spacing: 0.08em;
+  }
+
+  .retry-track {
+    height: 6px;
+    background: #1B0A0A;
+    border: 1px solid #4A1C1A;
+    overflow: hidden;
+  }
+
+  .retry-fill {
+    width: 62%;
+    height: 100%;
+    background: linear-gradient(90deg, #C8281E 0%, #FF4B3E 100%);
+    box-shadow: 0 0 8px rgba(255, 59, 48, 0.6);
+  }
+
+  /* =====================================================================
+     QUADRANT 04 — NATIVE SETTINGS CONSOLE PANEL (MACOS SHEET / WIN /c)
+     ===================================================================== */
+  .q4-wrap {
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(ellipse at 50% 40%, #0B0D12 0%, #050608 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 18px;
+  }
+
+  .settings-dialog {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(180deg, #13161C 0%, #0D0F14 100%);
+    border: 1px solid #2C3340;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255,255,255,0.06);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .dlg-header {
+    height: 36px;
+    flex: 0 0 36px;
+    background: linear-gradient(180deg, #191D26 0%, #12151C 100%);
+    border-bottom: 1px solid #272D39;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .dlg-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dlg-led {
+    width: 7px;
+    height: 7px;
+    background: #FFC25C;
+    box-shadow: 0 0 7px rgba(255, 194, 92, 0.8);
+  }
+
+  .dlg-title {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: #F2F4F8;
+  }
+
+  .dlg-parity {
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    color: #8F99AA;
+    border: 1px solid #2B3240;
+    background: #0D1015;
+    padding: 2px 7px;
+  }
+
+  .dlg-body {
+    flex: 1 1 auto;
+    padding: 12px 16px 10px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .ctrl-row {
+    display: grid;
+    grid-template-columns: 205px 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  }
+
+  .ctrl-row:last-child {
+    border-bottom: none;
+  }
+
+  .ctrl-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ctrl-name {
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 11.5px;
+    color: #E6EAF2;
+    letter-spacing: 0.03em;
+  }
+
+  .ctrl-desc {
+    font-size: 9px;
+    color: #7A8494;
+    letter-spacing: 0.02em;
+  }
+
+  /* Segmented Industrial Hardware Selector */
+  .seg-group {
+    display: flex;
+    background: #08090C;
+    border: 1px solid #272D39;
+  }
+
+  .seg-btn {
+    flex: 1 1 0;
+    padding: 6px 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #8B95A5;
+    background: transparent;
+    border: none;
+    border-right: 1px solid #202530;
+    cursor: pointer;
+    position: relative;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .seg-btn:last-child {
+    border-right: none;
+  }
+
+  .seg-btn.active {
+    background: linear-gradient(180deg, #1E2430 0%, #151922 100%);
+    color: #FFF4D6;
+    box-shadow: inset 0 -2px 0 #FFC25C;
+  }
+
+  .seg-btn.active-blue {
+    background: linear-gradient(180deg, #172A4D 0%, #101E38 100%);
+    color: #F2F4F8;
+    box-shadow: inset 0 -2px 0 #0F62FE;
+  }
+
+  /* Industrial Rocker Toggle */
+  .toggle-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .rocker {
+    display: inline-flex;
+    align-items: center;
+    background: #07080B;
+    border: 1px solid #2C3340;
+    padding: 2px;
+    cursor: pointer;
+    gap: 2px;
+  }
+
+  .rocker-seg {
+    padding: 4px 12px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #656E7D;
+  }
+
+  .rocker.is-on .rocker-on {
+    background: #2B200E;
+    color: #FFC25C;
+    border: 1px solid #8A6224;
+    box-shadow: 0 0 8px rgba(255, 194, 92, 0.22);
+  }
+
+  .rocker.is-off .rocker-off {
+    background: #1B1F28;
+    color: #D2D8E2;
+    border: 1px solid #394252;
+  }
+
+  .toggle-note {
+    font-size: 9.5px;
+    color: #8892A2;
+    letter-spacing: 0.03em;
+  }
+
+  /* Recessed Terminal URL Input */
+  .url-wrap {
+    display: flex;
+    align-items: center;
+    background: #06070A;
+    border: 1px solid #2A313E;
+    padding: 0 8px;
+    height: 30px;
+    justify-content: space-between;
+  }
+
+  .url-input {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #F0ECE0;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    width: 245px;
+  }
+
+  .url-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #33F07A;
+    letter-spacing: 0.06em;
+  }
+
+  .url-pip {
+    width: 6px;
+    height: 6px;
+    background: #33F07A;
+    box-shadow: 0 0 6px rgba(51, 240, 122, 0.8);
+  }
+
+  /* Dialog Footer */
+  .dlg-footer {
+    height: 44px;
+    flex: 0 0 44px;
+    background: #0B0D11;
+    border-top: 1px solid #232834;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .dlg-path {
+    font-size: 9.5px;
+    color: #707A8B;
+    letter-spacing: 0.04em;
+  }
+
+  .dlg-actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .hw-btn {
+    height: 28px;
+    padding: 0 18px;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: 1px solid #353D4D;
+  }
+
+  .hw-btn-cancel {
+    background: linear-gradient(180deg, #1A1E26 0%, #12151B 100%);
+    color: #BCC4D1;
+  }
+
+  .hw-btn-save {
+    background: linear-gradient(180deg, #1766BA 0%, #104B8C 100%);
+    border-color: #3583D6;
+    color: #FFFFFF;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <!-- TOP SPECIFICATION RAIL -->
+  <header class="top-rail">
+    <div class="rail-left">
+      <span class="rail-badge">IBM MAINFRAME SPEC</span>
+      <span class="rail-title">VIGILIA — HARDWARE EDITIONS &amp; COMPANION STATES BOARD</span>
+    </div>
+    <div class="rail-meta">
+      CANVAS <strong>1600×900</strong> · TARGETS <strong>METAL + DIRECT2D</strong> · OLED-NATIVE INDUSTRIAL SYSTEM
+    </div>
+  </header>
+
+  <!-- 2x2 QUADRANT GRID -->
+  <main class="grid-2x2">
+
+    <!-- ================================================================
+         QUADRANT 01 — 3 HARDWARE EDITIONS
+         ================================================================ -->
+    <section class="quad">
+      <div class="quad-hdr">
+        <div class="quad-hdr-left">
+          <span class="q-num">Q01</span>
+          <span class="q-name">3 Hardware Editions — Mini Console Strips</span>
+        </div>
+        <span class="q-tag">S/360 · IBM Z · 3279 AMBER</span>
+      </div>
+      <div class="quad-body">
+        <div class="q1-wrap">
+          <!-- Edition 1: S/360 Classic -->
+          <div class="ed-strip ed-s360">
+            <div class="ed-top-bezel">
+              <span class="ed-title">S/360 CLASSIC</span>
+              <span class="ed-sub">1964 · 3278 CRT</span>
+            </div>
+            <div class="ed-alum-rail">
+              <span>PSW 00..15</span>
+              <span>SYS-360/65</span>
+            </div>
+            <div class="ed-canvas-box">
+              <canvas id="edCanvas1" width="248" height="158"></canvas>
+            </div>
+            <div class="ed-term">
+              <div><span class="dim">===</span> S/360 VIGILIA <span class="hi">WKSTN</span> <span class="dim">===</span></div>
+              <div>JOB0412 <span class="hi">ANTIGRAV</span> RUN 38%</div>
+              <div>DKHRS <span class="al">GPU-HI 89%</span> CH01 12MS</div>
+              <div>GROGU QWEN3.8  54% CH02 9MS</div>
+              <div><span class="dim">4 A</span> ONLINE  SCRUB:ON  60FPS</div>
+            </div>
+            <div class="ed-swatches">
+              <div class="sw"><div class="sw-chip" style="background:#12569E"></div><span class="sw-hex">#12569E</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#C6CBD0"></div><span class="sw-hex">#C6CBD0</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#FFBD4A"></div><span class="sw-hex">#FFBD4A</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#38FF7A"></div><span class="sw-hex">#38FF7A</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#C8281E"></div><span class="sw-hex">#C8281E</span></div>
+            </div>
+          </div>
+
+          <!-- Edition 2: IBM Z Monolith -->
+          <div class="ed-strip ed-z">
+            <div class="ed-top-bezel">
+              <span class="ed-title">IBM Z MONOLITH</span>
+              <span class="ed-sub">Z16 · TITANIUM</span>
+            </div>
+            <div class="ed-z-rail">
+              <span>LPAR / TELEMETRY</span>
+              <span style="color:#4589FF">Z-OS VIG</span>
+            </div>
+            <div class="ed-canvas-box">
+              <canvas id="edCanvas2" width="248" height="158"></canvas>
+            </div>
+            <div class="ed-term">
+              <div><span class="dim">===</span> Z-MONOLITH <span class="hi">WKSTN</span> <span class="dim">===</span></div>
+              <div>JOB0412 <span class="hi">ANTIGRAV</span> RUN 38%</div>
+              <div>DKHRS <span class="al">GPU-HI 89%</span> CH01 12MS</div>
+              <div>GROGU QWEN3.8  54% CH02 9MS</div>
+              <div><span class="dim">Z-OIA</span> ONLINE T3-WAL:OK 60FPS</div>
+            </div>
+            <div class="ed-swatches">
+              <div class="sw"><div class="sw-chip" style="background:#0D0F12"></div><span class="sw-hex">#0D0F12</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#0F62FE"></div><span class="sw-hex">#0F62FE</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#F2F4F8"></div><span class="sw-hex">#F2F4F8</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#DA1E28"></div><span class="sw-hex">#DA1E28</span></div>
+            </div>
+          </div>
+
+          <!-- Edition 3: 3279 Amber CRT -->
+          <div class="ed-strip ed-3279">
+            <div class="ed-top-bezel">
+              <span class="ed-title">3279 AMBER CRT</span>
+              <span class="ed-sub">OLED · P3 AMBER</span>
+            </div>
+            <div class="ed-3279-rail">
+              <span>PHOSPHOR P3</span>
+              <span style="color:#FFD280">DEFAULT</span>
+            </div>
+            <div class="ed-canvas-box">
+              <canvas id="edCanvas3" width="248" height="158"></canvas>
+            </div>
+            <div class="ed-term">
+              <div><span class="dim">===</span> 3279 MASTER <span class="hi">WKSTN</span> <span class="dim">===</span></div>
+              <div>JOB0412 <span class="hi">ANTIGRAV</span> RUN 38%</div>
+              <div>DKHRS <span class="al">GPU-HI 89%</span> CH01 12MS</div>
+              <div>GROGU QWEN3.8  54% CH02 9MS</div>
+              <div><span class="dim">4 A</span> ONLINE  DRIFT:+04,-02</div>
+            </div>
+            <div class="ed-swatches">
+              <div class="sw"><div class="sw-chip" style="background:#040405"></div><span class="sw-hex">#040405</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#FF9F1C"></div><span class="sw-hex">#FF9F1C</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#FFD280"></div><span class="sw-hex">#FFD280</span></div>
+              <div class="sw"><div class="sw-chip" style="background:#E53935"></div><span class="sw-hex">#E53935</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         QUADRANT 02 — NIGHT WATCH STANDBY MODE (0.60x DIMMED OLED)
+         ================================================================ -->
+    <section class="quad">
+      <div class="quad-hdr">
+        <div class="quad-hdr-left">
+          <span class="q-num">Q02</span>
+          <span class="q-name">Night Watch Standby Mode (0.60× Dimmed OLED)</span>
+        </div>
+        <span class="q-tag">LOW-LUMINANCE · BURN-IN GUARD</span>
+      </div>
+      <div class="quad-body">
+        <div class="q2-wrap">
+          <canvas id="q2Canvas" width="799" height="222"></canvas>
+          <div class="q2-term">
+            <div>
+              <div class="q2-hdr-line">
+                <span>=== NIGHT WATCH STANDBY === SYSID=WKSTN === FLEET IDLE 4/5 ===</span>
+                <span>03:14:22 CST · LUM 0.60×</span>
+              </div>
+              <div class="q2-section-lbl">LAST COMPLETED JOBS (3) — QUIET QUEUE</div>
+              <div class="q2-jobs">
+                <div class="q2-job-row">
+                  <span class="j-id">JOB0411</span>
+                  <span>VIGILIA/MAIN</span>
+                  <span>ANTIGRAVITY</span>
+                  <span class="j-rc">RC=0000</span>
+                  <span>DONE</span>
+                  <span class="j-dim">02:48:11</span>
+                  <span class="j-dim">METAL-BLOOM-SHADER-PASS</span>
+                </div>
+                <div class="q2-job-row">
+                  <span class="j-id">JOB0410</span>
+                  <span>VIGILIA/MAIN</span>
+                  <span>CLAUDE-OPUS</span>
+                  <span class="j-rc">RC=0000</span>
+                  <span>DONE</span>
+                  <span class="j-dim">02:19:44</span>
+                  <span class="j-dim">RUST-FLEET-RING-DAEMON</span>
+                </div>
+                <div class="q2-job-row">
+                  <span class="j-id">JOB0409</span>
+                  <span>DARK-HORSE</span>
+                  <span>QWEN3.8</span>
+                  <span class="j-rc">RC=0000</span>
+                  <span>DONE</span>
+                  <span class="j-dim">01:52:07</span>
+                  <span class="j-dim">NIGHTLY-PERF-BENCHMARK</span>
+                </div>
+              </div>
+            </div>
+            <div class="q2-oia">
+              <span>4 A &nbsp; STANDBY-IDLE &nbsp;&nbsp; T3-WAL:OK &nbsp;&nbsp; <span class="drift-hl">OLED SHIFT +4px/-2px</span></span>
+              <span>30 FPS ECO · 0.60× LUM</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         QUADRANT 03 — PUBLIC / REDACTED MODE + DAEMON LINK LOST
+         ================================================================ -->
+    <section class="quad">
+      <div class="quad-hdr">
+        <div class="quad-hdr-left">
+          <span class="q-num">Q03</span>
+          <span class="q-name">Public / Redacted Mode + Daemon Link Lost</span>
+        </div>
+        <span class="q-tag">PRIVACY SCRUB &amp; WAIT-STATE</span>
+      </div>
+      <div class="quad-body">
+        <div class="q3-wrap">
+          <!-- TOP HALF: PUBLIC / REDACTED MODE -->
+          <div class="q3-half top-half">
+            <div class="q3-subhdr">
+              <span class="lbl-amber">A // PUBLIC / REDACTED MODE — LAMPS &amp; LOAD METERS LIVE</span>
+              <span class="lbl-dim">SCRUB:STRICT · TELEMETRY ACTIVE</span>
+            </div>
+            <canvas id="q3RedactedCanvas" width="771" height="54"></canvas>
+            <div class="q3-red-term">
+              <div class="red-row">
+                <span><span class="red-code">JOB</span> <span class="red-stars">********</span> &nbsp; <span class="red-txt">WORKSPACE</span> &nbsp; <span class="red-mask">[REDACTED]</span> &nbsp; <span class="red-ok">RUN</span> &nbsp; <span class="red-ts">00:41:18 · CPU 38%</span></span>
+                <span class="red-ts">AGENT: [REDACTED]</span>
+              </div>
+              <div class="red-row">
+                <span><span class="red-code">JOB</span> <span class="red-stars">********</span> &nbsp; <span class="red-txt">WORKSPACE</span> &nbsp; <span class="red-mask">[REDACTED]</span> &nbsp; <span class="red-ok">RUN</span> &nbsp; <span class="red-ts">00:19:04 · CPU 24%</span></span>
+                <span class="red-ts">AGENT: [REDACTED]</span>
+              </div>
+              <div class="red-row">
+                <span><span class="red-ts">18:42:08.41</span> <span class="red-txt">WKSTN</span> <span class="red-code">VIG011I</span> <span class="red-ok">EDIT</span> <span class="red-txt">SYS FILE-OP</span> <span class="red-mask">[REDACTED]</span></span>
+                <span class="red-ts">BYTE-DELTA +84/-12</span>
+              </div>
+              <div class="red-row">
+                <span><span class="red-ts">18:42:04.12</span> <span class="red-txt">WKSTN</span> <span class="red-code">VIG014I</span> <span class="red-ok">EXEC</span> <span class="red-txt">SYS CMD-OP</span> <span class="red-mask">[REDACTED]</span></span>
+                <span class="red-ts">RC=0000 · 1.42S</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- BOTTOM HALF: DAEMON LINK LOST -->
+          <div class="q3-half bot-half">
+            <div class="q3-subhdr">
+              <span class="lbl-red">B // DAEMON LINK LOST — IBM HARDWARE WAIT-STATE</span>
+              <span class="lbl-dim">CH00 LOCAL-IPC FAULT</span>
+            </div>
+            <div class="q3-fault-grid">
+              <canvas id="q3FaultCanvas" width="214" height="152"></canvas>
+              <div class="q3-fault-console">
+                <div class="fault-banner">
+                  <span class="code">VIG999A</span>WAIT-STATE — DAEMON CHANNEL DISCONNECTED · RETRY 127.0.0.1:19773 IN <span id="retrySec">2.4S</span>
+                </div>
+                <div class="fault-lines">
+                  <div><span class="k">CHANNEL:</span> CH00 LOCAL-IPC &nbsp; <span class="k">STATUS:</span> NO-CARRIER &nbsp; <span class="k">ERR:</span> ECONNREFUSED</div>
+                  <div><span class="k">LAST FRAME:</span> 18:41:56 CST &nbsp; <span class="d">|</span> &nbsp; <span class="k">ATTEMPT:</span> #04 (BACKOFF 5.0S)</div>
+                  <div><span class="k">FALLBACK:</span> LOCAL WATCHDOG ACTIVE · FLEET DISPLAY HELD</div>
+                </div>
+                <div class="retry-bar-wrap">
+                  <div class="retry-meta">
+                    <span>RECONNECT WATCHDOG</span>
+                    <span>127.0.0.1:19773 · AUTO-RETRY</span>
+                  </div>
+                  <div class="retry-track">
+                    <div class="retry-fill" id="retryBarFill"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         QUADRANT 04 — NATIVE SETTINGS CONSOLE PANEL
+         ================================================================ -->
+    <section class="quad">
+      <div class="quad-hdr">
+        <div class="quad-hdr-left">
+          <span class="q-num">Q04</span>
+          <span class="q-name">Native Settings Console Panel</span>
+        </div>
+        <span class="q-tag">MACOS SHEET &amp; WINDOWS /c PARITY</span>
+      </div>
+      <div class="quad-body">
+        <div class="q4-wrap">
+          <div class="settings-dialog">
+            <div class="dlg-header">
+              <div class="dlg-title-group">
+                <span class="dlg-led"></span>
+                <span class="dlg-title">VIGILIA OPERATOR CONSOLE — PREFERENCES</span>
+              </div>
+              <span class="dlg-parity">MACOS SHEET · WIN /c PARITY</span>
+            </div>
+
+            <div class="dlg-body">
+              <!-- 1. Hardware Edition -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">1. Hardware Edition</span>
+                  <span class="ctrl-desc">Bezel material, lamp phosphor &amp; CRT palette</span>
+                </div>
+                <div class="seg-group" data-seg="edition">
+                  <button type="button" class="seg-btn">S/360 Classic</button>
+                  <button type="button" class="seg-btn">IBM Z Monolith</button>
+                  <button type="button" class="seg-btn active">3279 Amber CRT</button>
+                </div>
+              </div>
+
+              <!-- 2. Public / Redacted Mode -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">2. Public / Redacted Mode</span>
+                  <span class="ctrl-desc">Scrub job IDs, paths &amp; syslog payloads</span>
+                </div>
+                <div class="toggle-line">
+                  <div class="rocker is-on" data-toggle="redacted">
+                    <span class="rocker-seg rocker-off">OFF</span>
+                    <span class="rocker-seg rocker-on">ON</span>
+                  </div>
+                  <span class="toggle-note">Hardware lamps &amp; meters remain live</span>
+                </div>
+              </div>
+
+              <!-- 3. Multi-Monitor Mode -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">3. Multi-Monitor Mode</span>
+                  <span class="ctrl-desc">Display assignment across attached screens</span>
+                </div>
+                <div class="seg-group" data-seg="monitor">
+                  <button type="button" class="seg-btn active">Role-Aware</button>
+                  <button type="button" class="seg-btn">Mirror</button>
+                </div>
+              </div>
+
+              <!-- 4. Daemon URL -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">4. Daemon URL</span>
+                  <span class="ctrl-desc">Local Rust fleet telemetry endpoint</span>
+                </div>
+                <div class="url-wrap">
+                  <input type="text" class="url-input" value="http://127.0.0.1:19773" aria-label="Daemon URL">
+                  <span class="url-status"><span class="url-pip"></span>LINK OK · 1MS</span>
+                </div>
+              </div>
+
+              <!-- 5. Frame Rate / Power -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">5. Frame Rate / Power</span>
+                  <span class="ctrl-desc">GPU shader cadence &amp; OLED thermal budget</span>
+                </div>
+                <div class="seg-group" data-seg="fps">
+                  <button type="button" class="seg-btn active">60 FPS</button>
+                  <button type="button" class="seg-btn">30 FPS Eco</button>
+                </div>
+              </div>
+
+              <!-- 6. Demo Mode Preview -->
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">6. Demo Mode Preview</span>
+                  <span class="ctrl-desc">Synthetic fleet load when daemon is idle</span>
+                </div>
+                <div class="toggle-line">
+                  <div class="rocker is-off" data-toggle="demo">
+                    <span class="rocker-seg rocker-off">OFF</span>
+                    <span class="rocker-seg rocker-on">ON</span>
+                  </div>
+                  <span class="toggle-note">Overrides live T3-WAL feed for preview</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="dlg-footer">
+              <span class="dlg-path">PROFILE: ~/.config/vigilia/console.toml · OLED-SHIFT: AUTO</span>
+              <div class="dlg-actions">
+                <button type="button" class="hw-btn hw-btn-cancel">Cancel</button>
+                <button type="button" class="hw-btn hw-btn-save">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function setupCanvas(id, w, h) {
+    const c = document.getElementById(id);
+    c.width = w * DPR;
+    c.height = h * DPR;
+    c.style.width = w + 'px';
+    c.style.height = h + 'px';
+    const ctx = c.getContext('2d');
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    return ctx;
+  }
+
+  function drawLamp(ctx, x, y, w, h, color, coreColor, glowRgba, lit) {
+    ctx.fillStyle = '#040507';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+
+    if (!lit) {
+      ctx.fillStyle = '#14171D';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(x, y, w, 1);
+      return;
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const cx = x + w / 2, cy = y + h / 2, r = Math.max(w, h) * 1.1;
+    const g = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, r);
+    g.addColorStop(0, glowRgba);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.restore();
+
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+
+    const cg = ctx.createRadialGradient(x + w / 2, y + h / 2, 0.5, x + w / 2, y + h / 2, w * 0.5);
+    cg.addColorStop(0, coreColor);
+    cg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(x, y, w, h);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 0.75;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  }
+
+  /* =========================================================================
+     Q01: 3 HARDWARE EDITION MINI CONSOLE CANVASES (248 x 158 each)
+     ========================================================================= */
+  const edCtxs = [
+    setupCanvas('edCanvas1', 248, 158),
+    setupCanvas('edCanvas2', 248, 158),
+    setupCanvas('edCanvas3', 248, 158)
+  ];
+
+  const ED_CONFIG = [
+    {
+      bg: '#090C10',
+      scopeBg: '#030A05',
+      grid: 'rgba(56, 255, 122, 0.14)',
+      lampPrimary: ['#FFBD4A', '#FFF6DC', 'rgba(255,189,74,0.45)'],
+      lampAccent: ['#38FF7A', '#E4FFED', 'rgba(56,255,122,0.42)'],
+      lampAlert: ['#C8281E', '#FFD8D4', 'rgba(200,40,30,0.52)'],
+      trace1: '#38FF7A',
+      trace2: '#FFBD4A',
+      traceGlow: 'rgba(56,255,122,0.35)'
+    },
+    {
+      bg: '#0D0F12',
+      scopeBg: '#080B10',
+      grid: 'rgba(15, 98, 254, 0.18)',
+      lampPrimary: ['#F2F4F8', '#FFFFFF', 'rgba(242,244,248,0.38)'],
+      lampAccent: ['#0F62FE', '#C2D8FF', 'rgba(15,98,254,0.48)'],
+      lampAlert: ['#DA1E28', '#FFE0E2', 'rgba(218,30,40,0.52)'],
+      trace1: '#0F62FE',
+      trace2: '#F2F4F8',
+      traceGlow: 'rgba(15,98,254,0.38)'
+    },
+    {
+      bg: '#060607',
+      scopeBg: '#040405',
+      grid: 'rgba(255, 159, 28, 0.14)',
+      lampPrimary: ['#FFD280', '#FFF8E6', 'rgba(255,210,128,0.42)'],
+      lampAccent: ['#FF9F1C', '#FFEBC2', 'rgba(255,159,28,0.45)'],
+      lampAlert: ['#E53935', '#FFE0DF', 'rgba(229,57,53,0.50)'],
+      trace1: '#FF9F1C',
+      trace2: '#FFD280',
+      traceGlow: 'rgba(255,159,28,0.35)'
+    }
+  ];
+
+  const miniBits = [
+    [1,1,1,1, 1,1,0,1, 1,1,1,0, 1,0,1,0],
+    [1,1,1,1, 1,1,1,1, 2,2,2,0, 3,3,0,1],
+    [2,2,0,2, 1,0,1,1, 0,2,2,1, 0,0,1,2]
+  ];
+
+  function renderEditions(t) {
+    for (let e = 0; e < 3; e++) {
+      const ctx = edCtxs[e];
+      const cfg = ED_CONFIG[e];
+
+      // Upper mini lamp bank (0..72)
+      ctx.fillStyle = cfg.bg;
+      ctx.fillRect(0, 0, 248, 72);
+
+      // Bit ruler ticks
+      ctx.fillStyle = 'rgba(220,228,240,0.5)';
+      ctx.font = '600 7.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 16; i += 4) {
+        const x = 10 + i * 14.3 + Math.floor(i / 4) * 3;
+        ctx.fillText(i < 10 ? '0' + i : '' + i, x + 5, 11);
+      }
+
+      for (let r = 0; r < 3; r++) {
+        const y = 16 + r * 18;
+        for (let i = 0; i < 16; i++) {
+          const x = 10 + i * 13.8 + Math.floor(i / 4) * 3;
+          let st = miniBits[r][i];
+          if (t > 0 && i >= 10 && ((i * 5 + r * 3 + Math.floor(t * 3)) % 9 === 0)) {
+            st = st ? 0 : 1;
+          }
+          const pal = st === 3 ? cfg.lampAlert : (st === 2 ? cfg.lampAccent : cfg.lampPrimary);
+          drawLamp(ctx, x, y, 10, 11, pal[0], pal[1], pal[2], st > 0);
+        }
+      }
+
+      // Lower mini vector CRT scope (72..158)
+      ctx.fillStyle = cfg.scopeBg;
+      ctx.fillRect(0, 72, 248, 86);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(0, 72, 248, 1);
+
+      // Graticule
+      ctx.strokeStyle = cfg.grid;
+      ctx.lineWidth = 1;
+      for (let gx = 12; gx <= 236; gx += 28) {
+        ctx.beginPath(); ctx.moveTo(gx + 0.5, 78); ctx.lineTo(gx + 0.5, 150); ctx.stroke();
+      }
+      for (let gy = 82; gy <= 146; gy += 16) {
+        ctx.beginPath(); ctx.moveTo(12, gy + 0.5); ctx.lineTo(236, gy + 0.5); ctx.stroke();
+      }
+
+      // Two vector traces with phosphor glow
+      const drawMiniWave = (col, amp, base, freq, phase) => {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = cfg.traceGlow;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let px = 12; px <= 236; px += 3) {
+          const u = (px - 12) / 224;
+          const y = base - Math.sin(u * freq + phase + t * 1.4) * amp - Math.cos(u * freq * 2.1) * (amp * 0.35);
+          if (px === 12) ctx.moveTo(px, y); else ctx.lineTo(px, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawMiniWave(cfg.trace2, 10, 100, 11, 0.5 + e);
+      drawMiniWave(cfg.trace1, 12, 124, 9, 2.0 + e);
+
+      // Mini CRT corner label
+      ctx.fillStyle = cfg.trace1;
+      ctx.font = '600 8px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('2250 VEC', 15, 86);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = cfg.lampAlert[0];
+      ctx.fillText('89% HI', 233, 86);
+    }
+  }
+
+  /* =========================================================================
+     Q02: NIGHT WATCH STANDBY MODE CANVAS (799 x 222) — 0.60x DIMMED OLED
+     ========================================================================= */
+  const q2ctx = setupCanvas('q2Canvas', 799, 222);
+
+  function renderNightWatch(t) {
+    const ctx = q2ctx;
+    ctx.fillStyle = '#020203';
+    ctx.fillRect(0, 0, 799, 222);
+
+    // Top darkened gunmetal register panel (0..92)
+    ctx.fillStyle = '#07080A';
+    ctx.fillRect(0, 0, 799, 92);
+    ctx.fillStyle = '#12141A';
+    ctx.fillRect(0, 91, 799, 1);
+
+    // Dimmed silkscreen labels
+    ctx.fillStyle = 'rgba(180, 186, 198, 0.28)';
+    ctx.font = '600 9px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('NIGHT WATCH REGISTER BANK · 0.60× LUM', 18, 18);
+    ctx.textAlign = 'right';
+    ctx.fillText('HEARTBEAT: 0.4HZ · IDLE', 781, 18);
+
+    // 2 rows x 24 smoked polycarbonate lenses — all dark EXCEPT 1 slow breathing tungsten heartbeat lamp!
+    const breath = 0.55 + 0.45 * Math.sin(t * 1.8 + 0.4); // Starts bright enough at t=0
+    const rows = ['SYS / STBY', 'HEARTBEAT'];
+
+    for (let r = 0; r < 2; r++) {
+      const y = 30 + r * 28;
+      ctx.fillStyle = 'rgba(176, 184, 198, 0.26)';
+      ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(rows[r], 18, y + 12);
+
+      for (let i = 0; i < 24; i++) {
+        const x = 110 + i * 24 + Math.floor(i / 4) * 5;
+        const isHeartbeat = (r === 1 && i === 0);
+        const isDimPilot = (r === 0 && i === 0);
+
+        if (isHeartbeat) {
+          // Slow breathing warm tungsten heartbeat lamp (0.60x dimmed OLED ceiling)
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const cx = x + 9, cy = y + 7;
+          const rg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 34);
+          rg.addColorStop(0, `rgba(255, 184, 72, ${0.42 * breath})`);
+          rg.addColorStop(0.5, `rgba(255, 148, 32, ${0.14 * breath})`);
+          rg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(cx - 34, cy - 34, 68, 68);
+          ctx.restore();
+
+          ctx.fillStyle = `rgba(218, 152, 62, ${0.45 + 0.45 * breath})`;
+          ctx.fillRect(x, y, 18, 14);
+          ctx.fillStyle = `rgba(255, 232, 186, ${0.40 + 0.45 * breath})`;
+          ctx.fillRect(x + 4, y + 3, 10, 8);
+          ctx.strokeStyle = 'rgba(255, 200, 110, 0.35)';
+          ctx.strokeRect(x + 0.5, y + 0.5, 17, 13);
+        } else if (isDimPilot) {
+          ctx.fillStyle = 'rgba(130, 96, 44, 0.38)';
+          ctx.fillRect(x, y, 18, 14);
+          ctx.strokeStyle = 'rgba(255, 194, 92, 0.16)';
+          ctx.strokeRect(x + 0.5, y + 0.5, 17, 13);
+        } else {
+          // Dark unlit smoked acrylic
+          ctx.fillStyle = '#0C0E12';
+          ctx.fillRect(x, y, 18, 14);
+          ctx.fillStyle = 'rgba(255,255,255,0.025)';
+          ctx.fillRect(x, y, 18, 1);
+        }
+      }
+    }
+
+    // Dimmed right-side STBY tile
+    ctx.fillStyle = '#050608';
+    ctx.fillRect(722, 30, 58, 42);
+    ctx.fillStyle = `rgba(148, 102, 40, ${0.24 + 0.14 * breath})`;
+    ctx.fillRect(724, 32, 54, 38);
+    ctx.strokeStyle = 'rgba(210, 152, 70, 0.32)';
+    ctx.strokeRect(724.5, 32.5, 53, 37);
+    ctx.fillStyle = 'rgba(255, 214, 142, 0.65)';
+    ctx.font = '700 10px "IBM Plex Sans", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STBY', 751, 50);
+    ctx.font = '600 8px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = 'rgba(255, 200, 110, 0.45)';
+    ctx.fillText('0.60×', 751, 62);
+
+    // Lower calm flatline vector trace (92..222)
+    const sx = 24, sy = 108, sw = 752, sh = 96;
+
+    // Ultra-dim graticule
+    ctx.strokeStyle = 'rgba(160, 128, 72, 0.08)';
+    ctx.lineWidth = 1;
+    for (let d = 0; d <= 8; d++) {
+      const gx = Math.round(sx + (d / 8) * sw) + 0.5;
+      ctx.beginPath(); ctx.moveTo(gx, sy); ctx.lineTo(gx, sy + sh); ctx.stroke();
+    }
+    for (let d = 0; d <= 3; d++) {
+      const gy = Math.round(sy + (d / 3) * sh) + 0.5;
+      ctx.beginPath(); ctx.moveTo(sx, gy); ctx.lineTo(sx + sw, gy); ctx.stroke();
+    }
+
+    // Calm flatline trace with gentle periodic heartbeat blip
+    const baseY = sy + sh * 0.78;
+    const blipX = sx + ((0.64 + t * 0.06) % 0.88) * sw;
+
+    const drawQuietLine = (col, lw, alpha) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      for (let px = sx; px <= sx + sw; px += 2) {
+        const dx = px - blipX;
+        let dy = Math.sin(px * 0.04) * 0.7;
+        // Subtle EKG-like heartbeat bump
+        dy -= Math.exp(-Math.pow(dx / 7, 2)) * 14;
+        dy += Math.exp(-Math.pow((dx - 11) / 5, 2)) * 4;
+        if (px === sx) ctx.moveTo(px, baseY + dy);
+        else ctx.lineTo(px, baseY + dy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawQuietLine('rgba(255, 168, 56, 0.45)', 4.5, 0.22);
+    drawQuietLine('#C88D38', 1.4, 0.62);
+
+    // Calm dim CRT annotations
+    ctx.fillStyle = 'rgba(218, 174, 102, 0.44)';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('FLEET LOAD: 04% IDLE · ALL AGENTS QUIESCENT', sx + 6, sy + 13);
+    ctx.textAlign = 'right';
+    ctx.fillText('CALM TRACE · OLED SHIFT +4px/-2px', sx + sw - 4, sy + 13);
+  }
+
+  /* =========================================================================
+     Q03A: PUBLIC / REDACTED LIVE LAMP & LOAD METERS (771 x 54)
+     ========================================================================= */
+  const q3RedCtx = setupCanvas('q3RedactedCanvas', 771, 54);
+  const redBits = [1,1,1,1, 1,1,1,0, 1,1,0,1, 4,4,4,0, 3,3,0,1];
+
+  function renderQ3Redacted(t) {
+    const ctx = q3RedCtx;
+    ctx.fillStyle = '#0B0D11';
+    ctx.fillRect(0, 0, 771, 54);
+    ctx.strokeStyle = '#1E232D';
+    ctx.strokeRect(0.5, 0.5, 770, 53);
+
+    // Left: live polycarbonate lamp register (20 lenses)
+    ctx.fillStyle = '#9BA4B4';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('LIVE HARDWARE REGISTERS (UNMASKED)', 10, 14);
+
+    for (let i = 0; i < 20; i++) {
+      let st = redBits[i];
+      if (t > 0 && i >= 6 && ((i * 3 + Math.floor(t * 4)) % 8 === 0)) st = st ? 0 : 1;
+      const x = 10 + i * 19 + Math.floor(i / 4) * 4;
+      const col = st === 3 ? '#FF3B30' : (st === 4 ? '#33F07A' : '#FFC25C');
+      const core = st === 3 ? '#FFE5E2' : (st === 4 ? '#E6FFEF' : '#FFF7E0');
+      const glow = st === 3 ? 'rgba(255,59,48,0.45)' : (st === 4 ? 'rgba(51,240,122,0.42)' : 'rgba(255,194,92,0.42)');
+      drawLamp(ctx, x, 22, 14, 21, col, core, glow, st > 0);
+    }
+
+    // Right: crisp live load meters (CPU, RAM, GPU)
+    const meters = [
+      { lbl: 'CPU', val: 68, col: '#FFC25C' },
+      { lbl: 'RAM', val: 74, col: '#FFC25C' },
+      { lbl: 'GPU', val: 89, col: '#FF4B3E' }
+    ];
+    for (let m = 0; m < 3; m++) {
+      const mx = 428 + m * 112;
+      const mt = meters[m];
+      ctx.fillStyle = '#A8B2C2';
+      ctx.font = '700 9px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(mt.lbl, mx, 16);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = mt.col;
+      ctx.fillText(mt.val + '%', mx + 98, 16);
+
+      // Segmented LED bar
+      const segs = 12;
+      const litSegs = Math.round((mt.val / 100) * segs);
+      for (let s = 0; s < segs; s++) {
+        const sx = mx + s * 8.2;
+        ctx.fillStyle = s < litSegs ? (s >= 10 ? '#FF3B30' : mt.col) : '#181C24';
+        ctx.fillRect(sx, 24, 6, 18);
+      }
+    }
+  }
+
+  /* =========================================================================
+     Q03B: CLASSIC IBM RED WAIT / CHECK ANNUNCIATOR PANEL (214 x 152)
+     ========================================================================= */
+  const q3FaultCtx = setupCanvas('q3FaultCanvas', 214, 152);
+
+  function renderQ3Fault(t) {
+    const ctx = q3FaultCtx;
+    ctx.fillStyle = '#0B0C10';
+    ctx.fillRect(0, 0, 214, 152);
+    ctx.strokeStyle = '#262A34';
+    ctx.strokeRect(0.5, 0.5, 213, 151);
+
+    ctx.fillStyle = '#8E97A6';
+    ctx.font = '700 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('IBM S/370 FAULT ANNUNCIATORS', 107, 15);
+
+    const pulse = 0.82 + 0.18 * Math.sin(t * 5.0);
+
+    // Top row: Unlit RUN and SYS lamps for stark contrast
+    const drawDarkTile = (x, y, w, h, lbl) => {
+      ctx.fillStyle = '#040507';
+      ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+      ctx.fillStyle = '#12151B';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = '#242934';
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.fillStyle = '#424957';
+      ctx.font = '700 10.5px "IBM Plex Sans", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, x + w / 2, y + h / 2);
+    };
+
+    drawDarkTile(14, 24, 88, 34, 'RUN');
+    drawDarkTile(112, 24, 88, 34, 'SYS-OK');
+
+    // Bottom row: Illuminated crimson WAIT and CHECK hardware push-lamps
+    const drawRedTile = (x, y, w, h, lbl, sub, p) => {
+      ctx.fillStyle = '#040203';
+      ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.55 * p;
+      const rg = ctx.createRadialGradient(x + w / 2, y + h / 2, 4, x + w / 2, y + h / 2, w * 0.85);
+      rg.addColorStop(0, 'rgba(255, 59, 48, 0.72)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(x - 28, y - 28, w + 56, h + 56);
+      ctx.restore();
+
+      const g = ctx.createLinearGradient(x, y, x, y + h);
+      g.addColorStop(0, '#FF685E');
+      g.addColorStop(0.5, '#FF3B30');
+      g.addColorStop(1, '#C8221A');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+
+      const cg = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 2, x + w / 2, y + h * 0.45, w * 0.55);
+      cg.addColorStop(0, '#FFEAE8');
+      cg.addColorStop(0.55, 'rgba(255,255,255,0.12)');
+      cg.addColorStop(1, 'rgba(0,0,0,0.2)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = 'rgba(255,220,218,0.58)';
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      ctx.fillStyle = '#120303';
+      ctx.font = '800 14px "IBM Plex Sans", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, x + w / 2, y + h * 0.42);
+
+      ctx.font = '700 8px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillStyle = 'rgba(20, 4, 4, 0.82)';
+      ctx.fillText(sub, x + w / 2, y + h * 0.76);
+    };
+
+    drawRedTile(14, 70, 88, 66, 'WAIT', 'PSW-HALT', pulse);
+    drawRedTile(112, 70, 88, 66, 'CHECK', 'CH00-ERR', 0.94);
+  }
+
+  /* =========================================================================
+     INTERACTIVE SETTINGS CONTROLS (Q04)
+     ========================================================================= */
+  document.querySelectorAll('.seg-group').forEach((grp) => {
+    grp.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        grp.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+  });
+
+  document.querySelectorAll('.rocker').forEach((rk) => {
+    rk.addEventListener('click', () => {
+      rk.classList.toggle('is-on');
+      rk.classList.toggle('is-off');
+    });
+  });
+
+  /* =========================================================================
+     IMMEDIATE t=0 RENDER + SMOOTH ANIMATION
+     ========================================================================= */
+  renderEditions(0);
+  renderNightWatch(0);
+  renderQ3Redacted(0);
+  renderQ3Fault(0);
+
+  function frame(now) {
+    const t = now * 0.001;
+    renderEditions(t);
+    renderNightWatch(t);
+    renderQ3Redacted(t);
+    renderQ3Fault(t);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

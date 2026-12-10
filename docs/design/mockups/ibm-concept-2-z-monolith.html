@@ -1,0 +1,2507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1600, initial-scale=1.0" />
+<title>IBM Z / VIGILIA — CPC Fleet Monitor HMC-V1</title>
+<style>
+  :root {
+    --ti-void: #07090C;
+    --ti-dark: #0D0F12;
+    --ti-panel: #14171C;
+    --ti-raised: #1B2027;
+    --ti-bezel: #242A33;
+    --ti-rail: #2F3742;
+    --ti-hairline: #232932;
+    --ti-tick: #3B4452;
+
+    --ibm-blue: #0F62FE;
+    --ibm-blue-hi: #4589FF;
+    --ibm-blue-dim: rgba(15, 98, 254, 0.22);
+    --ice-white: #F2F4F8;
+    --ice-soft: #C6CDD6;
+    --steel-gray: #6F7782;
+    --steel-dim: #4C545F;
+    --amber: #F1C21B;
+    --amber-dim: rgba(241, 194, 27, 0.16);
+    --signal-red: #DA1E28;
+    --signal-red-hi: #FA4D56;
+    --signal-red-dim: rgba(218, 30, 40, 0.16);
+
+    --font-sans: "IBM Plex Sans", "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #050608;
+    color: var(--ice-white);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+    user-select: none;
+  }
+
+  /* =========================================================
+     EXACT 1600x900 IBM Z16 MONOLITH HARDWARE CHASSIS
+     ========================================================= */
+  #hmc-chassis {
+    position: relative;
+    width: 1600px;
+    height: 900px;
+    background: var(--ti-dark);
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px #2D343F,
+      0 0 0 2px #090B0E,
+      0 28px 90px rgba(0, 0, 0, 0.92);
+  }
+
+  /* Full-frame procedural perforated steel + directional specular canvas */
+  #chassis-bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1600px;
+    height: 900px;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .hmc-layer {
+    position: relative;
+    z-index: 2;
+    width: 1600px;
+    height: 900px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* =========================================================
+     1. TOP IBM Z MONOLITH FRAME BAR (EXACT 54px)
+     ========================================================= */
+  .top-frame-bar {
+    position: relative;
+    height: 54px;
+    width: 1600px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px 0 0;
+    border-bottom: 1px solid #2A313C;
+    background: linear-gradient(
+      90deg,
+      rgba(13, 15, 18, 0.42) 0%,
+      rgba(20, 23, 28, 0.88) 28%,
+      rgba(18, 21, 26, 0.95) 68%,
+      rgba(13, 15, 18, 0.98) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(242, 244, 248, 0.08),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.75);
+  }
+
+  .brand-cluster {
+    display: flex;
+    align-items: center;
+    height: 54px;
+  }
+
+  .ibm-blue-pillar {
+    width: 4px;
+    height: 54px;
+    background: var(--ibm-blue);
+    box-shadow:
+      0 0 14px rgba(15, 98, 254, 0.55),
+      inset -1px 0 0 rgba(255, 255, 255, 0.25);
+    margin-right: 16px;
+    flex-shrink: 0;
+  }
+
+  .brand-title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+
+  .brand-primary {
+    font-family: var(--font-sans);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ice-white);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-slash {
+    color: var(--ibm-blue);
+    font-weight: 400;
+  }
+
+  .brand-sep {
+    width: 1px;
+    height: 18px;
+    background: #353D49;
+    align-self: center;
+  }
+
+  .brand-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    color: var(--steel-gray);
+  }
+
+  .brand-sub strong {
+    color: var(--ice-soft);
+    font-weight: 600;
+  }
+
+  /* Right hardware annunciator strip */
+  .annunciator-strip {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    height: 32px;
+    border: 1px solid #28303B;
+    background: #0B0D10;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+  }
+
+  .ann-cell {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 13px;
+    border-right: 1px solid #222831;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ice-soft);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ann-cell:last-child {
+    border-right: none;
+  }
+
+  .ann-cell.clock-cell {
+    color: var(--ice-white);
+    min-width: 122px;
+    justify-content: center;
+  }
+
+  .ann-cell.alert-cell {
+    background: linear-gradient(180deg, rgba(218, 30, 40, 0.24) 0%, rgba(145, 16, 23, 0.28) 100%);
+    border-left: 1px solid var(--signal-red);
+    color: #FFE5E7;
+    padding: 0 14px;
+    box-shadow: inset 0 0 12px rgba(218, 30, 40, 0.28);
+  }
+
+  .led-dot {
+    width: 7px;
+    height: 7px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .led-dot.round {
+    border-radius: 50%;
+  }
+
+  .led-dot.square {
+    border-radius: 0;
+  }
+
+  .led-blue {
+    background: var(--ibm-blue-hi);
+    box-shadow: 0 0 6px var(--ibm-blue), inset 0 1px 1px #FFFFFF;
+  }
+
+  .led-white {
+    background: var(--ice-white);
+    box-shadow: 0 0 5px rgba(242, 244, 248, 0.65);
+  }
+
+  .led-red {
+    background: var(--signal-red-hi);
+    box-shadow: 0 0 7px var(--signal-red), inset 0 1px 1px #FFD4D7;
+  }
+
+  .led-amber {
+    background: var(--amber);
+    box-shadow: 0 0 6px rgba(241, 194, 27, 0.75);
+  }
+
+  .led-amber-dim {
+    background: #8D7012;
+    box-shadow: 0 0 4px rgba(241, 194, 27, 0.35);
+  }
+
+  /* =========================================================
+     CALIBRATION SEAM STRIP (12px)
+     ========================================================= */
+  .rack-seam {
+    height: 12px;
+    width: 1600px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.18em;
+    color: #565F6B;
+    border-bottom: 1px solid #1E232B;
+    background: rgba(9, 11, 14, 0.72);
+  }
+
+  /* =========================================================
+     2. UPPER SECTION: 5 PHYSICAL CPC / LPAR BLADES (344px)
+     ========================================================= */
+  .blades-bay {
+    height: 344px;
+    width: 1600px;
+    padding: 8px 12px 6px 12px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    position: relative;
+  }
+
+  .cpc-blade {
+    position: relative;
+    height: 330px;
+    background: linear-gradient(180deg, #171B21 0%, #12151A 42%, #0F1216 100%);
+    border: 1px solid #2A313C;
+    border-radius: 1px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow:
+      inset 0 1px 0 rgba(242, 244, 248, 0.08),
+      inset 1px 0 0 rgba(242, 244, 248, 0.03),
+      inset -1px 0 0 rgba(0, 0, 0, 0.65),
+      0 6px 14px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Machined vertical rail notch indicator on outer sides */
+  .cpc-blade::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--ibm-blue);
+    opacity: 0.85;
+  }
+
+  .cpc-blade.is-alert {
+    border-color: #6B2026;
+    background: linear-gradient(180deg, #1C1518 0%, #141317 44%, #101115 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(250, 77, 86, 0.22),
+      inset 0 0 22px rgba(218, 30, 40, 0.08),
+      0 6px 16px rgba(0, 0, 0, 0.6);
+  }
+
+  .cpc-blade.is-alert::before {
+    background: var(--signal-red);
+    height: 2px;
+    opacity: 1;
+    box-shadow: 0 0 10px rgba(218, 30, 40, 0.7);
+  }
+
+  .cpc-blade.is-offline {
+    background: linear-gradient(180deg, #0E1013 0%, #0A0C0F 100%);
+    border-color: #1F242C;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.03),
+      inset 0 0 24px rgba(0, 0, 0, 0.7);
+  }
+
+  .cpc-blade.is-offline::before {
+    background: #3A341C;
+    opacity: 0.8;
+  }
+
+  /* Blade top latch & silkscreened bay header */
+  .blade-latch-bar {
+    height: 24px;
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(180deg, #20252E 0%, #171B22 100%);
+    border-bottom: 1px solid #262D37;
+    margin-top: 2px;
+  }
+
+  .cpc-blade.is-offline .blade-latch-bar {
+    background: linear-gradient(180deg, #13161B 0%, #0E1014 100%);
+    border-bottom-color: #1B2028;
+  }
+
+  .latch-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .bay-id {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ice-soft);
+  }
+
+  .cpc-blade.is-offline .bay-id {
+    color: #545C68;
+  }
+
+  .latch-handle {
+    width: 28px;
+    height: 6px;
+    background: repeating-linear-gradient(
+      90deg,
+      #2F3743 0px,
+      #2F3743 2px,
+      #101318 2px,
+      #101318 4px
+    );
+    border: 1px solid #3A4351;
+  }
+
+  .cpc-blade.is-offline .latch-handle {
+    opacity: 0.45;
+  }
+
+  .latch-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .blade-state-tag {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--steel-gray);
+  }
+
+  .cpc-blade.is-alert .blade-state-tag {
+    color: var(--signal-red-hi);
+  }
+
+  .cpc-blade.is-offline .blade-state-tag {
+    color: #A5841A;
+  }
+
+  /* Blade Identity Block */
+  .blade-identity {
+    padding: 8px 10px 6px 10px;
+    border-bottom: 1px solid #1E242D;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .blade-name-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .blade-name {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ice-white);
+  }
+
+  .cpc-blade.is-offline .blade-name {
+    color: #636B77;
+  }
+
+  .blade-alert-flag {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 2px 5px;
+    background: var(--signal-red);
+    color: #FFFFFF;
+    line-height: 1;
+  }
+
+  .blade-agt-flag {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 2px 5px;
+    border: 1px solid #2B3441;
+    background: #0B0D10;
+    color: var(--ibm-blue-hi);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .blade-agt-flag.idle {
+    color: var(--steel-gray);
+  }
+
+  .blade-agt-flag.off {
+    color: #6E5914;
+    border-color: #2B2616;
+  }
+
+  .blade-meta {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.09em;
+    color: var(--steel-gray);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cpc-blade.is-alert .blade-meta .meta-hot {
+    color: var(--signal-red-hi);
+    font-weight: 700;
+  }
+
+  .cpc-blade.is-offline .blade-meta {
+    color: #5C636F;
+  }
+
+  /* Oscilloscope Canvas Well */
+  .scope-container {
+    padding: 7px 10px 5px 10px;
+  }
+
+  .scope-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.14em;
+    color: var(--steel-gray);
+  }
+
+  .scope-peak {
+    font-variant-numeric: tabular-nums;
+    color: var(--ice-soft);
+  }
+
+  .cpc-blade.is-alert .scope-peak {
+    color: var(--signal-red-hi);
+    font-weight: 700;
+  }
+
+  .scope-well {
+    width: 100%;
+    height: 106px;
+    background: #06080B;
+    border: 1px solid #262E39;
+    box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.9),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.75);
+    position: relative;
+  }
+
+  .cpc-blade.is-alert .scope-well {
+    border-color: #4D2126;
+  }
+
+  .cpc-blade.is-offline .scope-well {
+    border-color: #1B2027;
+    background: #050608;
+  }
+
+  .scope-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Segmented LED Bargraphs Canvas Container */
+  .bars-container {
+    padding: 4px 10px 5px 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .bars-canvas {
+    display: block;
+    width: 100%;
+    height: 82px;
+  }
+
+  /* Engraved Bottom Hardware Activity Strip */
+  .blade-activity-strip {
+    height: 30px;
+    padding: 0 10px;
+    background: #0A0C0F;
+    border-top: 1px solid #222933;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75);
+  }
+
+  .activity-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .activity-text {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ice-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cpc-blade.is-alert .activity-text {
+    color: #FFD7DA;
+  }
+
+  .cpc-blade.is-offline .activity-text {
+    color: #7D6A29;
+  }
+
+  .activity-tag {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+    color: var(--steel-dim);
+    flex-shrink: 0;
+  }
+
+  /* =========================================================
+     MIDDLE STRUCTURAL TITANIUM CROSSBAR (16px)
+     ========================================================= */
+  .mid-crossbar {
+    height: 16px;
+    width: 1600px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(180deg, #161A20 0%, #0D0F13 50%, #14181E 100%);
+    border-top: 1px solid #2B333F;
+    border-bottom: 1px solid #272E39;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.18em;
+    color: #5D6673;
+  }
+
+  .serial-plate {
+    color: #8892A0;
+    padding: 0 8px;
+    border-left: 1px solid #2F3743;
+    border-right: 1px solid #2F3743;
+  }
+
+  /* =========================================================
+     3. LOWER SECTION: SPLIT ARCHITECTURAL BAY (464px)
+     ========================================================= */
+  .lower-bay {
+    height: 464px;
+    width: 1600px;
+    padding: 8px 12px 8px 12px;
+    display: grid;
+    grid-template-columns: 562px 1fr;
+    gap: 12px;
+  }
+
+  /* LEFT 36% — REGISTER MATRIX & MISSION BRIEF BAY */
+  .left-bay {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 448px;
+  }
+
+  .hw-module {
+    background: linear-gradient(180deg, #151920 0%, #101318 100%);
+    border: 1px solid #2A313C;
+    border-radius: 1px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow:
+      inset 0 1px 0 rgba(242, 244, 248, 0.06),
+      0 6px 14px rgba(0, 0, 0, 0.5);
+  }
+
+  .module-bar {
+    height: 26px;
+    padding: 0 10px;
+    background: linear-gradient(180deg, #1D222A 0%, #151920 100%);
+    border-bottom: 1px solid #272E39;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .module-title {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ice-soft);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .module-accent-tick {
+    width: 3px;
+    height: 11px;
+    background: var(--ibm-blue);
+    display: inline-block;
+  }
+
+  .module-meta {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    color: var(--steel-gray);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Top Left: 16x4 Hardware Register Matrix */
+  .register-module {
+    height: 174px;
+  }
+
+  .register-body {
+    padding: 7px 10px 6px 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #0B0D11;
+  }
+
+  #register-canvas {
+    display: block;
+    width: 540px;
+    height: 110px;
+  }
+
+  .register-footer {
+    height: 20px;
+    border-top: 1px solid #1E242D;
+    padding-top: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--steel-gray);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrub-pill-sharp {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ice-white);
+    font-weight: 600;
+  }
+
+  /* Bottom Left: Mission Brief + Active Job Table */
+  .mission-module {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .mission-digest-block {
+    padding: 11px 12px 10px 12px;
+    border-bottom: 1px solid #232A34;
+    background: linear-gradient(90deg, rgba(15, 98, 254, 0.08) 0%, rgba(16, 19, 24, 0.2) 38%, rgba(13, 15, 18, 0.5) 100%);
+    position: relative;
+  }
+
+  .mission-digest-block::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--ibm-blue);
+  }
+
+  .mission-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.15em;
+    color: var(--ibm-blue-hi);
+    font-weight: 600;
+  }
+
+  .mission-kicker span.dim {
+    color: var(--steel-gray);
+    font-weight: 500;
+  }
+
+  .mission-headline {
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.32;
+    letter-spacing: 0.01em;
+    color: var(--ice-white);
+  }
+
+  /* Active Job Table */
+  .job-table-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: #0C0E12;
+  }
+
+  .job-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .job-table thead th {
+    height: 23px;
+    padding: 0 9px;
+    text-align: left;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: var(--steel-gray);
+    background: #12151B;
+    border-bottom: 1px solid #262E39;
+  }
+
+  .job-table thead th.num,
+  .job-table tbody td.num {
+    text-align: right;
+  }
+
+  .job-table tbody tr {
+    border-bottom: 1px solid #1A2029;
+  }
+
+  .job-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .job-table tbody td {
+    height: 27px;
+    padding: 0 9px;
+    font-size: 10.5px;
+    color: var(--ice-soft);
+    white-space: nowrap;
+  }
+
+  .job-table tbody td.job-id {
+    color: var(--ice-white);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .job-table tbody td.branch {
+    color: #96A1B0;
+  }
+
+  .job-table tbody td.engine {
+    color: var(--steel-gray);
+  }
+
+  .state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  .state-run { color: var(--ibm-blue-hi); }
+  .state-hot { color: var(--signal-red-hi); }
+  .state-inf { color: var(--ice-white); }
+  .state-idl { color: var(--steel-gray); }
+  .state-deg { color: var(--amber); }
+
+  /* RIGHT 64% — RECESSED MASTER OPERATOR CONSOLE (SYSLOG / T3-OPS) */
+  .console-bezel {
+    height: 448px;
+    background: linear-gradient(180deg, #1E232C 0%, #14181F 100%);
+    border: 1px solid #313946;
+    border-radius: 1px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    box-shadow:
+      inset 0 1px 0 rgba(242, 244, 248, 0.1),
+      0 8px 18px rgba(0, 0, 0, 0.65);
+  }
+
+  .console-well {
+    flex: 1;
+    background: var(--ti-void);
+    border: 1px solid #222933;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow:
+      inset 0 3px 12px rgba(0, 0, 0, 0.95),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.85);
+  }
+
+  .console-header {
+    height: 30px;
+    padding: 0 12px;
+    background: #0E1116;
+    border-bottom: 1px solid #222934;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .console-title {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ice-white);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .console-meta-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.11em;
+    color: var(--steel-gray);
+  }
+
+  .stream-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ibm-blue-hi);
+    font-weight: 700;
+  }
+
+  /* Syslog Grid */
+  .syslog-head {
+    height: 23px;
+    padding: 0 12px;
+    display: grid;
+    grid-template-columns: 92px 62px 72px 58px 82px 1fr 56px;
+    align-items: center;
+    gap: 8px;
+    background: #0B0E13;
+    border-bottom: 1px solid #232B36;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--steel-gray);
+  }
+
+  .syslog-head .col-status {
+    text-align: right;
+  }
+
+  .syslog-rows {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2px 0;
+    background:
+      repeating-linear-gradient(
+        180deg,
+        rgba(242, 244, 248, 0.012) 0px,
+        rgba(242, 244, 248, 0.012) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+  }
+
+  .syslog-row {
+    height: 25px;
+    padding: 0 12px;
+    display: grid;
+    grid-template-columns: 92px 62px 72px 58px 82px 1fr 56px;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid rgba(35, 42, 53, 0.55);
+    position: relative;
+  }
+
+  .syslog-row:last-child {
+    border-bottom: none;
+  }
+
+  .syslog-row.is-err {
+    background: rgba(218, 30, 40, 0.12);
+    border-bottom-color: rgba(218, 30, 40, 0.3);
+  }
+
+  .syslog-row.is-err::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--signal-red);
+  }
+
+  .syslog-row.is-warn {
+    background: rgba(241, 194, 27, 0.07);
+    border-bottom-color: rgba(241, 194, 27, 0.22);
+  }
+
+  .syslog-row.is-warn::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--amber);
+  }
+
+  .syslog-row.is-active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--ibm-blue);
+  }
+
+  .sl-time { color: #7C8594; font-size: 10.5px; }
+  .sl-sys { color: var(--ice-white); font-weight: 700; letter-spacing: 0.06em; }
+  .sl-msg { color: #677282; font-size: 10.5px; }
+  .sl-op { font-weight: 700; letter-spacing: 0.06em; font-size: 10px; }
+  .sl-sub { color: #9DA7B5; letter-spacing: 0.05em; font-size: 10.5px; }
+  .sl-text {
+    color: #DCE2EA;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sl-stat {
+    text-align: right;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    font-size: 10.5px;
+  }
+
+  .op-exec { color: var(--ibm-blue-hi); }
+  .op-edit { color: #C5D0DF; }
+  .op-agent { color: #78A9FF; }
+  .op-tool { color: #A6B2C2; }
+  .op-err { color: var(--signal-red-hi); }
+  .op-warn { color: var(--amber); }
+  .op-chkpt { color: #97A4B5; }
+
+  .stat-run { color: var(--ibm-blue-hi); }
+  .stat-ok { color: #B4BECB; }
+  .stat-err {
+    color: #FFFFFF;
+    background: var(--signal-red);
+    padding: 1px 5px;
+    display: inline-block;
+  }
+  .stat-warn {
+    color: #0D0F12;
+    background: var(--amber);
+    padding: 1px 5px;
+    display: inline-block;
+  }
+  .stat-delta { color: var(--ice-white); }
+
+  /* Recessed Bottom PF-Key Status Rule */
+  .console-status-rule {
+    height: 31px;
+    padding: 0 12px;
+    background: #0D1015;
+    border-top: 1px solid #262E3A;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--steel-gray);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+
+  .pf-keys {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .pf-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--ice-soft);
+  }
+
+  .pf-key {
+    background: #1B212B;
+    border: 1px solid #353F4E;
+    color: var(--ice-white);
+    padding: 1px 5px;
+    font-weight: 700;
+    font-size: 9.5px;
+  }
+
+  .pf-telemetry {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pf-telemetry strong {
+    color: var(--ice-white);
+    font-weight: 600;
+  }
+
+  .pf-telemetry .on-blue {
+    color: var(--ibm-blue-hi);
+    font-weight: 700;
+  }
+
+  /* Bottom Monolith Rail (10px) */
+  .bottom-chassis-rail {
+    height: 10px;
+    width: 1600px;
+    background: linear-gradient(180deg, #161A20 0%, #0A0C0F 100%);
+    border-top: 1px solid #2A313D;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+  }
+
+  .rail-ticks {
+    width: 100%;
+    height: 4px;
+    background: repeating-linear-gradient(
+      90deg,
+      #2F3744 0px,
+      #2F3744 1px,
+      transparent 1px,
+      transparent 20px
+    );
+    opacity: 0.65;
+  }
+
+  /* Micro SVG Hex Screw */
+  .hex-screw {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+</style>
+</head>
+<body>
+<div id="hmc-chassis">
+  <!-- Procedural Perforated IBM Z16 Hex Steel Grille & Brushed Specular Lighting -->
+  <canvas id="chassis-bg-canvas" width="1600" height="900"></canvas>
+
+  <div class="hmc-layer">
+    <!-- ======================================================
+         1. TOP IBM Z MONOLITH FRAME BAR (54px)
+         ====================================================== -->
+    <header class="top-frame-bar">
+      <div class="brand-cluster">
+        <div class="ibm-blue-pillar"></div>
+        <div class="brand-title-group">
+          <div class="brand-primary">
+            <span>IBM Z</span>
+            <span class="brand-slash">/</span>
+            <span>VIGILIA</span>
+          </div>
+          <div class="brand-sep"></div>
+          <div class="brand-sub">
+            <strong>CPC FLEET MONITOR</strong> &middot; HMC-V1 &middot; Z16-LPAR TELEMETRY
+          </div>
+        </div>
+      </div>
+
+      <div class="annunciator-strip">
+        <div class="ann-cell">
+          <span class="led-dot round led-blue"></span>
+          <span>ACTIVE OPS</span>
+        </div>
+        <div class="ann-cell">
+          <span class="led-dot round led-white"></span>
+          <span>4/5 CPC ONLINE</span>
+        </div>
+        <div class="ann-cell">
+          <span>06 AGENTS</span>
+        </div>
+        <div class="ann-cell clock-cell" id="hmc-clock">18:42:09 CST</div>
+        <div class="ann-cell alert-cell">
+          <span class="led-dot square led-red" id="top-alert-led"></span>
+          <span>GPU ALERT &middot; DARK HORSE</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Machined Calibration Seam (12px) -->
+    <div class="rack-seam">
+      <span>CEC-FRAME 01 // ANODIZED TI-64 CHASSIS // BAY 01 &ndash; BAY 05</span>
+      <span>PHOSPHOR PERSISTENCE 60S // DISCRETE LED METERING // T3-MESH TELEMETRY</span>
+      <span>SCALE 0&ndash;100% // REF 25 / 50 / 75</span>
+    </div>
+
+    <!-- ======================================================
+         2. UPPER SECTION: 5 PHYSICAL CPC / LPAR HARDWARE BLADES
+         ====================================================== -->
+    <section class="blades-bay" id="blades-bay">
+      <!-- CPC-01 : WORKSTATION -->
+      <article class="cpc-blade" data-blade="0">
+        <div class="blade-latch-bar">
+          <div class="latch-left">
+            <svg class="hex-screw" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#171B22" stroke="#3F4857" stroke-width="1"/><polygon points="6,2.8 8.7,4.4 8.7,7.6 6,9.2 3.3,7.6 3.3,4.4" fill="#0B0D10" stroke="#2D3542" stroke-width="0.8"/></svg>
+            <span class="bay-id">CPC-01</span>
+          </div>
+          <div class="latch-handle"></div>
+          <div class="latch-right">
+            <span class="blade-state-tag">ONLINE</span>
+            <span class="led-dot round led-blue"></span>
+          </div>
+        </div>
+        <div class="blade-identity">
+          <div class="blade-name-row">
+            <div class="blade-name">WORKSTATION</div>
+            <div class="blade-agt-flag">3 AGT</div>
+          </div>
+          <div class="blade-meta">WIN11 &middot; LOCAL &middot; 0ms &middot; LPAR-01</div>
+        </div>
+        <div class="scope-container">
+          <div class="scope-header">
+            <span>COMPOSITE LOAD // 60S</span>
+            <span class="scope-peak" id="peak-0">54% AVG / 68% PK</span>
+          </div>
+          <div class="scope-well">
+            <canvas class="scope-canvas" id="scope-0"></canvas>
+          </div>
+        </div>
+        <div class="bars-container">
+          <canvas class="bars-canvas" id="bars-0"></canvas>
+        </div>
+        <div class="blade-activity-strip">
+          <div class="activity-left">
+            <span class="led-dot square led-blue"></span>
+            <span class="activity-text">VIGILIA: D2D HUD</span>
+          </div>
+          <span class="activity-tag">JOB01</span>
+        </div>
+      </article>
+
+      <!-- CPC-02 : DARK HORSE (RED ALERT GPU 89%) -->
+      <article class="cpc-blade is-alert" data-blade="1">
+        <div class="blade-latch-bar">
+          <div class="latch-left">
+            <svg class="hex-screw" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#171B22" stroke="#5E353A" stroke-width="1"/><polygon points="6,2.8 8.7,4.4 8.7,7.6 6,9.2 3.3,7.6 3.3,4.4" fill="#0B0D10" stroke="#3D2226" stroke-width="0.8"/></svg>
+            <span class="bay-id">CPC-02</span>
+          </div>
+          <div class="latch-handle"></div>
+          <div class="latch-right">
+            <span class="blade-state-tag">ALERT</span>
+            <span class="led-dot square led-red" id="blade-alert-led"></span>
+          </div>
+        </div>
+        <div class="blade-identity">
+          <div class="blade-name-row">
+            <div class="blade-name">DARK HORSE</div>
+            <div class="blade-alert-flag">GPU 89%</div>
+          </div>
+          <div class="blade-meta">MACOS &middot; T3 &middot; 12ms &middot; 2 AGT &middot; <span class="meta-hot">RED ALERT</span></div>
+        </div>
+        <div class="scope-container">
+          <div class="scope-header">
+            <span>COMPOSITE LOAD // 60S</span>
+            <span class="scope-peak" id="peak-1">89% HOT / &gt;85% THR</span>
+          </div>
+          <div class="scope-well">
+            <canvas class="scope-canvas" id="scope-1"></canvas>
+          </div>
+        </div>
+        <div class="bars-container">
+          <canvas class="bars-canvas" id="bars-1"></canvas>
+        </div>
+        <div class="blade-activity-strip">
+          <div class="activity-left">
+            <span class="led-dot square led-red"></span>
+            <span class="activity-text">METAL SHADER BUILD</span>
+          </div>
+          <span class="activity-tag">JOB02</span>
+        </div>
+      </article>
+
+      <!-- CPC-03 : GROGU -->
+      <article class="cpc-blade" data-blade="2">
+        <div class="blade-latch-bar">
+          <div class="latch-left">
+            <svg class="hex-screw" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#171B22" stroke="#3F4857" stroke-width="1"/><polygon points="6,2.8 8.7,4.4 8.7,7.6 6,9.2 3.3,7.6 3.3,4.4" fill="#0B0D10" stroke="#2D3542" stroke-width="0.8"/></svg>
+            <span class="bay-id">CPC-03</span>
+          </div>
+          <div class="latch-handle"></div>
+          <div class="latch-right">
+            <span class="blade-state-tag">ONLINE</span>
+            <span class="led-dot round led-blue"></span>
+          </div>
+        </div>
+        <div class="blade-identity">
+          <div class="blade-name-row">
+            <div class="blade-name">GROGU</div>
+            <div class="blade-agt-flag">1 AGT</div>
+          </div>
+          <div class="blade-meta">MACOS &middot; T3 &middot; 9ms &middot; LPAR-03</div>
+        </div>
+        <div class="scope-container">
+          <div class="scope-header">
+            <span>COMPOSITE LOAD // 60S</span>
+            <span class="scope-peak" id="peak-2">62% AVG / 71% PK</span>
+          </div>
+          <div class="scope-well">
+            <canvas class="scope-canvas" id="scope-2"></canvas>
+          </div>
+        </div>
+        <div class="bars-container">
+          <canvas class="bars-canvas" id="bars-2"></canvas>
+        </div>
+        <div class="blade-activity-strip">
+          <div class="activity-left">
+            <span class="led-dot square led-blue"></span>
+            <span class="activity-text">QWEN3.8 INFER</span>
+          </div>
+          <span class="activity-tag">JOB03</span>
+        </div>
+      </article>
+
+      <!-- CPC-04 : LORE -->
+      <article class="cpc-blade" data-blade="3">
+        <div class="blade-latch-bar">
+          <div class="latch-left">
+            <svg class="hex-screw" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#171B22" stroke="#3F4857" stroke-width="1"/><polygon points="6,2.8 8.7,4.4 8.7,7.6 6,9.2 3.3,7.6 3.3,4.4" fill="#0B0D10" stroke="#2D3542" stroke-width="0.8"/></svg>
+            <span class="bay-id">CPC-04</span>
+          </div>
+          <div class="latch-handle"></div>
+          <div class="latch-right">
+            <span class="blade-state-tag">ONLINE</span>
+            <span class="led-dot round led-blue"></span>
+          </div>
+        </div>
+        <div class="blade-identity">
+          <div class="blade-name-row">
+            <div class="blade-name">LORE</div>
+            <div class="blade-agt-flag idle">0 AGT</div>
+          </div>
+          <div class="blade-meta">LINUX &middot; MAN &middot; 6ms &middot; LPAR-04</div>
+        </div>
+        <div class="scope-container">
+          <div class="scope-header">
+            <span>COMPOSITE LOAD // 60S</span>
+            <span class="scope-peak" id="peak-3">49% AVG / 74% PK</span>
+          </div>
+          <div class="scope-well">
+            <canvas class="scope-canvas" id="scope-3"></canvas>
+          </div>
+        </div>
+        <div class="bars-container">
+          <canvas class="bars-canvas" id="bars-3"></canvas>
+        </div>
+        <div class="blade-activity-strip">
+          <div class="activity-left">
+            <span class="led-dot square led-white"></span>
+            <span class="activity-text">LITELLM 27B</span>
+          </div>
+          <span class="activity-tag">SVC04</span>
+        </div>
+      </article>
+
+      <!-- CPC-05 : DARTH (OFFLINE / STANDBY) -->
+      <article class="cpc-blade is-offline" data-blade="4">
+        <div class="blade-latch-bar">
+          <div class="latch-left">
+            <svg class="hex-screw" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#111317" stroke="#282E38" stroke-width="1"/><polygon points="6,2.8 8.7,4.4 8.7,7.6 6,9.2 3.3,7.6 3.3,4.4" fill="#08090B" stroke="#1E232B" stroke-width="0.8"/></svg>
+            <span class="bay-id">CPC-05</span>
+          </div>
+          <div class="latch-handle"></div>
+          <div class="latch-right">
+            <span class="blade-state-tag">STANDBY</span>
+            <span class="led-dot round led-amber-dim" id="darth-standby-led"></span>
+          </div>
+        </div>
+        <div class="blade-identity">
+          <div class="blade-name-row">
+            <div class="blade-name">DARTH</div>
+            <div class="blade-agt-flag off">OFFLINE</div>
+          </div>
+          <div class="blade-meta">MACOS &middot; T3 &middot; NO TELEMETRY</div>
+        </div>
+        <div class="scope-container">
+          <div class="scope-header">
+            <span>COMPOSITE LOAD // 60S</span>
+            <span class="scope-peak" style="color:#8F7419;">LAST REACHED 18:19</span>
+          </div>
+          <div class="scope-well">
+            <canvas class="scope-canvas" id="scope-4"></canvas>
+          </div>
+        </div>
+        <div class="bars-container">
+          <canvas class="bars-canvas" id="bars-4"></canvas>
+        </div>
+        <div class="blade-activity-strip">
+          <div class="activity-left">
+            <span class="led-dot square led-amber-dim"></span>
+            <span class="activity-text">NO DAEMON</span>
+          </div>
+          <span class="activity-tag">18:19</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Middle Structural Crossbar (16px) -->
+    <div class="mid-crossbar">
+      <span>SYSTEM REGISTER BANK // HMC-DIAGNOSTIC BUS</span>
+      <span class="serial-plate">IBM Z16-A01 // SN 9942-VIGILIA // HMC CONSOLE</span>
+      <span>MASTER OPERATOR CONSOLE // SYSLOG STREAM 14-LINE WINDOW</span>
+    </div>
+
+    <!-- ======================================================
+         3. LOWER SECTION: SPLIT ARCHITECTURAL BAY (36% / 64%)
+         ====================================================== -->
+    <section class="lower-bay">
+      <!-- LEFT 36% — REGISTER MATRIX & MISSION BRIEF BAY -->
+      <div class="left-bay">
+        <!-- 16x4 Hardware Register Matrix -->
+        <div class="hw-module register-module">
+          <div class="module-bar">
+            <div class="module-title">
+              <span class="module-accent-tick"></span>
+              <span>HARDWARE REGISTER MATRIX // 16&times;4</span>
+            </div>
+            <div class="module-meta" id="reg-hex">REG 0xF4A2 &middot; SYNC 60HZ</div>
+          </div>
+          <div class="register-body">
+            <canvas id="register-canvas" width="540" height="110"></canvas>
+            <div class="register-footer">
+              <span>CHPID 14/16 &middot; LPAR-CPU 13/16 &middot; T3-WAL LOCK &middot; SSE-TX 4P</span>
+              <span class="scrub-pill-sharp">
+                <span class="led-dot square led-blue"></span>
+                <span>SCRUB: ENFORCED</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mission Control Briefing Block + Active Job Table -->
+        <div class="hw-module mission-module">
+          <div class="module-bar">
+            <div class="module-title">
+              <span class="module-accent-tick"></span>
+              <span>MISSION CONTROL BRIEFING</span>
+            </div>
+            <div class="module-meta">SYNTH &middot; QWEN3.8 &middot; 4.2S AGO</div>
+          </div>
+          <div class="mission-digest-block">
+            <div class="mission-kicker">
+              <span>MISSION DIGEST // LLM-SYNTH</span>
+              <span class="dim">FLEET-WIDE SCRUBBED</span>
+            </div>
+            <div class="mission-headline">
+              &ldquo;Building Vigilia dual-native Cyberdeck screen saver &amp; Rust fleet telemetry daemon&rdquo;
+            </div>
+          </div>
+          <div class="job-table-wrap">
+            <table class="job-table">
+              <thead>
+                <tr>
+                  <th>JOB</th>
+                  <th>BRANCH</th>
+                  <th>ENGINE</th>
+                  <th class="num">SUBAGT</th>
+                  <th class="num">STATE</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="job-id">VIG-HUD</td>
+                  <td class="branch">feat/d2d-hud</td>
+                  <td class="engine">RUST/D2D</td>
+                  <td class="num">03</td>
+                  <td class="num"><span class="state-chip state-run"><span class="led-dot square led-blue"></span>RUN</span></td>
+                </tr>
+                <tr>
+                  <td class="job-id">MTL-SHD</td>
+                  <td class="branch">feat/metal-fx</td>
+                  <td class="engine">METAL-3</td>
+                  <td class="num">02</td>
+                  <td class="num"><span class="state-chip state-hot"><span class="led-dot square led-red"></span>HOT</span></td>
+                </tr>
+                <tr>
+                  <td class="job-id">DIG-SYN</td>
+                  <td class="branch">main</td>
+                  <td class="engine">QWEN-3.8</td>
+                  <td class="num">01</td>
+                  <td class="num"><span class="state-chip state-inf"><span class="led-dot square led-white"></span>INF</span></td>
+                </tr>
+                <tr>
+                  <td class="job-id">LIT-GW</td>
+                  <td class="branch">ops/litellm</td>
+                  <td class="engine">PY/CUDA</td>
+                  <td class="num">00</td>
+                  <td class="num"><span class="state-chip state-idl">IDL</span></td>
+                </tr>
+                <tr>
+                  <td class="job-id">FLT-DMN</td>
+                  <td class="branch">feat/t3-wal</td>
+                  <td class="engine">TOKIO</td>
+                  <td class="num">00</td>
+                  <td class="num"><span class="state-chip state-deg"><span class="led-dot square led-amber"></span>DEG</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT 64% — RECESSED MASTER OPERATOR CONSOLE (SYSLOG / T3-OPS) -->
+      <div class="console-bezel">
+        <div class="console-well">
+          <div class="console-header">
+            <div class="console-title">
+              <span class="module-accent-tick"></span>
+              <span>MASTER OPERATOR CONSOLE // SYSLOG &middot; T3-OPS</span>
+            </div>
+            <div class="console-meta-right">
+              <span>RING 14/256</span>
+              <span>FACILITY LOCAL4</span>
+              <span class="stream-live"><span class="led-dot square led-blue"></span>LIVE STREAM</span>
+            </div>
+          </div>
+
+          <div class="syslog-head">
+            <span>TIME</span>
+            <span>SYSID</span>
+            <span>MSGID</span>
+            <span>OP</span>
+            <span>SUBSYS</span>
+            <span>MESSAGE</span>
+            <span class="col-status">STATUS</span>
+          </div>
+
+          <div class="syslog-rows">
+            <!-- 1 -->
+            <div class="syslog-row is-active">
+              <span class="sl-time">18:42:08.41</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG014I</span>
+              <span class="sl-op op-exec">EXEC</span>
+              <span class="sl-sub">VIGILIA</span>
+              <span class="sl-text">cargo test --workspace --release</span>
+              <span class="sl-stat stat-run">RUN</span>
+            </div>
+            <!-- 2 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:42:05.19</span>
+              <span class="sl-sys">DKHRS</span>
+              <span class="sl-msg">VIG018I</span>
+              <span class="sl-op op-exec">EXEC</span>
+              <span class="sl-sub">METAL</span>
+              <span class="sl-text">xcrun metal -O2 CyberGrid.metal</span>
+              <span class="sl-stat stat-ok">1.4s</span>
+            </div>
+            <!-- 3 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:59.84</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG011I</span>
+              <span class="sl-op op-edit">EDIT</span>
+              <span class="sl-sub">VIGILIA</span>
+              <span class="sl-text">windows/src/Vigilia.Windows/Hud.cs</span>
+              <span class="sl-stat stat-delta">+148</span>
+            </div>
+            <!-- 4 -->
+            <div class="syslog-row is-active">
+              <span class="sl-time">18:41:54.30</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG031I</span>
+              <span class="sl-op op-agent">AGENT</span>
+              <span class="sl-sub">VIGILIA</span>
+              <span class="sl-text">DISPATCH subagent: shader-verifier</span>
+              <span class="sl-stat stat-run">ACT</span>
+            </div>
+            <!-- 5 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:48.92</span>
+              <span class="sl-sys">LORE</span>
+              <span class="sl-msg">VIG022I</span>
+              <span class="sl-op op-tool">TOOL</span>
+              <span class="sl-sub">DIGEST</span>
+              <span class="sl-text">POST /v1/chat/completions (qwen3.8)</span>
+              <span class="sl-stat stat-ok">684m</span>
+            </div>
+            <!-- 6 -->
+            <div class="syslog-row is-err">
+              <span class="sl-time">18:41:41.06</span>
+              <span class="sl-sys">DARTH</span>
+              <span class="sl-msg">VIG099E</span>
+              <span class="sl-op op-err">ERR</span>
+              <span class="sl-sub">FLEET</span>
+              <span class="sl-text">PEER TIMEOUT 3000MS &middot; T3-LINK FALLBACK</span>
+              <span class="sl-stat"><span class="stat-err">ERR</span></span>
+            </div>
+            <!-- 7 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:35.51</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG040I</span>
+              <span class="sl-op op-chkpt">CHKPT</span>
+              <span class="sl-sub">VIGILIA</span>
+              <span class="sl-text">SNAPSHOT 9F4C2A1 (14 FILES)</span>
+              <span class="sl-stat stat-ok">OK</span>
+            </div>
+            <!-- 8 -->
+            <div class="syslog-row is-warn">
+              <span class="sl-time">18:41:29.14</span>
+              <span class="sl-sys">DKHRS</span>
+              <span class="sl-msg">VIG084W</span>
+              <span class="sl-op op-warn">THERM</span>
+              <span class="sl-sub">GPU-0</span>
+              <span class="sl-text">GPU LOAD 89.2% &middot; HIGH-WATER MARK 85% EXCEEDED</span>
+              <span class="sl-stat"><span class="stat-warn">WARN</span></span>
+            </div>
+            <!-- 9 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:22.77</span>
+              <span class="sl-sys">GROGU</span>
+              <span class="sl-msg">VIG025I</span>
+              <span class="sl-op op-tool">INFER</span>
+              <span class="sl-sub">MLX</span>
+              <span class="sl-text">kv_cache_alloc 6.4GB &middot; qwen3.8-14b-q4</span>
+              <span class="sl-stat stat-ok">OK</span>
+            </div>
+            <!-- 10 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:16.03</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG019I</span>
+              <span class="sl-op op-edit">EDIT</span>
+              <span class="sl-sub">DAEMON</span>
+              <span class="sl-text">crates/vigilia-daemon/src/t3_wal.rs</span>
+              <span class="sl-stat stat-delta">+62</span>
+            </div>
+            <!-- 11 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:41:08.45</span>
+              <span class="sl-sys">LORE</span>
+              <span class="sl-msg">VIG029I</span>
+              <span class="sl-op op-tool">SYNC</span>
+              <span class="sl-sub">SSE-TX</span>
+              <span class="sl-text">BROADCAST frame#88412 -&gt; 4 active peers</span>
+              <span class="sl-stat stat-ok">4ms</span>
+            </div>
+            <!-- 12 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:40:58.12</span>
+              <span class="sl-sys">WKSTN</span>
+              <span class="sl-msg">VIG051I</span>
+              <span class="sl-op op-chkpt">SCRUB</span>
+              <span class="sl-sub">POLICY</span>
+              <span class="sl-text">REDACTED 2 bearer tokens &middot; 1 local path</span>
+              <span class="sl-stat stat-ok">CLN</span>
+            </div>
+            <!-- 13 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:40:49.68</span>
+              <span class="sl-sys">DKHRS</span>
+              <span class="sl-msg">VIG016I</span>
+              <span class="sl-op op-exec">BUILD</span>
+              <span class="sl-sub">METAL</span>
+              <span class="sl-text">swift build -c release --product VigiliaSaver</span>
+              <span class="sl-stat stat-ok">3.8s</span>
+            </div>
+            <!-- 14 -->
+            <div class="syslog-row">
+              <span class="sl-time">18:40:41.20</span>
+              <span class="sl-sys">GROGU</span>
+              <span class="sl-msg">VIG007I</span>
+              <span class="sl-op op-chkpt">HEART</span>
+              <span class="sl-sub">FLEET</span>
+              <span class="sl-text">T3-MESH RTT 9.1ms &middot; CLOCK DRIFT +0.4ms</span>
+              <span class="sl-stat stat-ok">OK</span>
+            </div>
+          </div>
+
+          <div class="console-status-rule">
+            <div class="pf-keys">
+              <span class="pf-item"><span class="pf-key">PF1</span>=PALETTE</span>
+              <span class="pf-item"><span class="pf-key">PF2</span>=REDACT</span>
+              <span class="pf-item"><span class="pf-key">PF3</span>=MIRROR</span>
+            </div>
+            <div class="pf-telemetry">
+              <span>SCRUBBER=<span class="on-blue">ON</span></span>
+              <span>OLED-SHIFT=<strong>+2,-1</strong></span>
+              <span><strong id="fps-readout">60FPS</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Monolith Rail (10px) -->
+    <footer class="bottom-chassis-rail">
+      <div class="rail-ticks"></div>
+    </footer>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function setupHiDPI(canvas, logicalW, logicalH) {
+    canvas.width = Math.round(logicalW * DPR);
+    canvas.height = Math.round(logicalH * DPR);
+    canvas.style.width = logicalW + "px";
+    canvas.style.height = logicalH + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    return ctx;
+  }
+
+  /* =========================================================
+     1. PROCEDURAL IBM Z16 PERFORATED HEX STEEL GRILLE BACKDROP
+     ========================================================= */
+  function renderChassisBackdrop() {
+    const canvas = document.getElementById("chassis-bg-canvas");
+    const W = 1600;
+    const H = 900;
+    const ctx = setupHiDPI(canvas, W, H);
+
+    // Base anodized dark titanium metal gradient
+    const baseGrad = ctx.createLinearGradient(0, 0, W, H);
+    baseGrad.addColorStop(0.0, "#151920");
+    baseGrad.addColorStop(0.28, "#0F1217");
+    baseGrad.addColorStop(0.68, "#0C0E12");
+    baseGrad.addColorStop(1.0, "#090B0E");
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Procedural brushed metal micro-striations (horizontal anodized grain)
+    ctx.save();
+    for (let y = 0; y < H; y += 2) {
+      const v = Math.sin(y * 12.9898) * 43758.5453;
+      const frac = v - Math.floor(v);
+      ctx.fillStyle = frac > 0.5
+        ? `rgba(242, 244, 248, ${(frac - 0.5) * 0.026})`
+        : `rgba(0, 0, 0, ${frac * 0.05})`;
+      ctx.fillRect(0, y, W, 1);
+    }
+    ctx.restore();
+
+    // Procedural IBM Z perforated hexagonal rack grille pattern (offscreen tile)
+    const hexR = 4.2;
+    const pitchX = 11.5;
+    const pitchY = 10.0;
+    const tileW = pitchX * 2;
+    const tileH = pitchY * 2;
+    const tile = document.createElement("canvas");
+    tile.width = Math.ceil(tileW * 2);
+    tile.height = Math.ceil(tileH * 2);
+    const tctx = tile.getContext("2d");
+    tctx.scale(2, 2);
+
+    function drawHexHole(c, cx, cy, r) {
+      // Bottom-right specular bevel catch on stamped steel edge
+      c.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i + Math.PI / 6;
+        const x = cx + 0.55 + Math.cos(a) * r;
+        const y = cy + 0.65 + Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.closePath();
+      c.fillStyle = "rgba(180, 194, 214, 0.085)";
+      c.fill();
+
+      // Deep punched dark cavity
+      c.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i + Math.PI / 6;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.closePath();
+      c.fillStyle = "#050608";
+      c.fill();
+    }
+
+    // Staggered hexagonal lattice
+    for (let row = -1; row <= 3; row++) {
+      for (let col = -1; col <= 3; col++) {
+        const cx = col * pitchX + (row % 2 !== 0 ? pitchX * 0.5 : 0);
+        const cy = row * pitchY;
+        drawHexHole(tctx, cx, cy, hexR);
+      }
+    }
+
+    // Stamp perforated pattern across chassis with subtle directional intensity
+    ctx.save();
+    ctx.scale(0.5, 0.5);
+    const pat = ctx.createPattern(tile, "repeat");
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, W * 2, H * 2);
+    ctx.restore();
+
+    // Directional studio brushed specular sheen (upper-left key light)
+    const specGrad = ctx.createLinearGradient(0, 0, 920, 560);
+    specGrad.addColorStop(0.0, "rgba(218, 228, 245, 0.085)");
+    specGrad.addColorStop(0.18, "rgba(15, 98, 254, 0.055)");
+    specGrad.addColorStop(0.45, "rgba(255, 255, 255, 0.015)");
+    specGrad.addColorStop(1.0, "rgba(0, 0, 0, 0.34)");
+    ctx.fillStyle = specGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle vertical machined rack rail highlights between the 5 blade bays
+    const bayPad = 12;
+    const gap = 10;
+    const bladeW = (W - bayPad * 2 - gap * 4) / 5;
+    for (let i = 1; i < 5; i++) {
+      const railX = bayPad + i * bladeW + (i - 1) * gap + gap * 0.5;
+      ctx.fillStyle = "rgba(44, 52, 64, 0.65)";
+      ctx.fillRect(railX - 1.5, 66, 3, 338);
+      ctx.fillStyle = "rgba(242, 244, 248, 0.07)";
+      ctx.fillRect(railX - 1.5, 66, 1, 338);
+    }
+
+    // Subtle dark vignette around perimeter for studio photography depth
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.45, 420, W * 0.5, H * 0.5, 980);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.42)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  /* =========================================================
+     2. BLADE DATA MODEL (5 CPC NODES)
+     ========================================================= */
+  const BLADES = [
+    {
+      id: "CPC-01",
+      name: "WORKSTATION",
+      offline: false,
+      alert: false,
+      cpu: 48,
+      memPct: 67,
+      memText: "42.6/64G",
+      gpu: 54,
+      baseCurve: (i) =>
+        46 +
+        Math.sin(i * 0.22) * 8 +
+        Math.cos(i * 0.53) * 5 +
+        (i > 38 && i < 48 ? 14 * Math.sin(((i - 38) / 10) * Math.PI) : 0) +
+        Math.sin(i * 1.17) * 2.2,
+    },
+    {
+      id: "CPC-02",
+      name: "DARK HORSE",
+      offline: false,
+      alert: true,
+      cpu: 71,
+      memPct: 80,
+      memText: "51.4/64G",
+      gpu: 89,
+      baseCurve: (i) =>
+        76 +
+        Math.sin(i * 0.19 + 1.1) * 7 +
+        (i > 22 ? 10 * Math.min(1, (i - 22) / 14) : 0) +
+        (i > 42 ? 6 * Math.sin((i - 42) * 0.42) : 0) +
+        Math.cos(i * 0.91) * 2.8,
+    },
+    {
+      id: "CPC-03",
+      name: "GROGU",
+      offline: false,
+      alert: false,
+      cpu: 36,
+      memPct: 78,
+      memText: "24.8/32G",
+      gpu: 62,
+      baseCurve: (i) =>
+        55 +
+        Math.sin(i * 0.29 + 2.3) * 11 +
+        Math.cos(i * 0.67) * 4.5 +
+        Math.sin(i * 1.41) * 1.8,
+    },
+    {
+      id: "CPC-04",
+      name: "LORE",
+      offline: false,
+      alert: false,
+      cpu: 29,
+      memPct: 60,
+      memText: "38.2/64G",
+      gpu: 74,
+      baseCurve: (i) =>
+        44 +
+        Math.sin(i * 0.16 + 0.6) * 9 +
+        (i > 15 && i < 27 ? 20 * Math.sin(((i - 15) / 12) * Math.PI) : 0) +
+        (i > 44 && i < 55 ? 24 * Math.sin(((i - 44) / 11) * Math.PI) : 0) +
+        Math.cos(i * 0.88) * 2.0,
+    },
+    {
+      id: "CPC-05",
+      name: "DARTH",
+      offline: true,
+      alert: false,
+      cpu: 0,
+      memPct: 0,
+      memText: "0.0/32G",
+      gpu: 0,
+      baseCurve: () => 0,
+    },
+  ];
+
+  // Pre-seed 60 samples per blade (1 sample = 1 second)
+  const SAMPLES = 60;
+  BLADES.forEach((b) => {
+    b.history = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const val = b.offline ? 0 : Math.max(6, Math.min(96, b.baseCurve(i)));
+      b.history.push(val);
+    }
+  });
+
+  /* =========================================================
+     3. GPU PHOSPHOR OSCILLOSCOPE RENDERER (PER BLADE)
+     ========================================================= */
+  const scopeContexts = BLADES.map((_, idx) => {
+    const el = document.getElementById("scope-" + idx);
+    const rect = el.getBoundingClientRect();
+    const w = Math.round(rect.width) || 284;
+    const h = Math.round(rect.height) || 104;
+    return { ctx: setupHiDPI(el, w, h), w, h };
+  });
+
+  function drawScope(idx, phase) {
+    const blade = BLADES[idx];
+    const { ctx, w, h } = scopeContexts[idx];
+    const padL = 24;
+    const padR = 8;
+    const padT = 8;
+    const padB = 14;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Deep recessed phosphor CRT/OLED well background
+    const wellGrad = ctx.createLinearGradient(0, 0, 0, h);
+    wellGrad.addColorStop(0, "#05070A");
+    wellGrad.addColorStop(1, "#080B10");
+    ctx.fillStyle = wellGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Vertical time divisions (-60s, -40s, -20s, 0s)
+    ctx.strokeStyle = "rgba(111, 119, 130, 0.14)";
+    ctx.lineWidth = 1;
+    for (let t = 0; t <= 6; t++) {
+      const x = Math.round(padL + (plotW / 6) * t) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+    }
+
+    // Calibrated horizontal graticule at 25% / 50% / 75%
+    const levels = [25, 50, 75];
+    ctx.font = '600 8px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+
+    levels.forEach((lv) => {
+      const y = Math.round(padT + plotH * (1 - lv / 100)) + 0.5;
+      ctx.strokeStyle = lv === 50 ? "rgba(111, 119, 130, 0.28)" : "rgba(111, 119, 130, 0.17)";
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = blade.offline ? "#353C46" : "#5D6675";
+      ctx.fillText(String(lv), padL - 4, y);
+    });
+
+    // 85% alert threshold reference hairline on Dark Horse
+    if (blade.alert) {
+      const y85 = Math.round(padT + plotH * (1 - 0.85)) + 0.5;
+      ctx.strokeStyle = "rgba(218, 30, 40, 0.42)";
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y85);
+      ctx.lineTo(padL + plotW, y85);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Bottom axis baseline + time labels
+    const baseY = Math.round(padT + plotH) + 0.5;
+    ctx.strokeStyle = "rgba(111, 119, 130, 0.30)";
+    ctx.beginPath();
+    ctx.moveTo(padL, baseY);
+    ctx.lineTo(padL + plotW, baseY);
+    ctx.stroke();
+
+    ctx.fillStyle = blade.offline ? "#313842" : "#525B69";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const timeLabels = ["-60s", "-40s", "-20s", "NOW"];
+    timeLabels.forEach((lbl, ti) => {
+      const x = padL + (plotW / 3) * ti;
+      ctx.fillText(lbl, ti === 0 ? x + 8 : ti === 3 ? x - 8 : x, baseY + 3);
+    });
+
+    // Offline flatline carrier-lost display
+    if (blade.offline) {
+      const midY = Math.round(padT + plotH * 0.52) + 0.5;
+      ctx.strokeStyle = "rgba(165, 132, 26, 0.32)";
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, midY);
+      ctx.lineTo(padL + plotW, midY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#7D6822";
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("NO CARRIER // TELEMETRY HALTED", padL + plotW * 0.5, midY - 12);
+
+      ctx.fillStyle = "#48505C";
+      ctx.font = '500 8.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillText("STANDBY POWER ONLY · T3 POLL 30S", padL + plotW * 0.5, midY + 12);
+      return;
+    }
+
+    // Compute live waveform points (subtle breathing jitter around history)
+    const pts = [];
+    let peakVal = 0;
+    for (let i = 0; i < SAMPLES; i++) {
+      const jitter =
+        Math.sin(phase * 1.4 + i * 0.35 + idx * 1.7) * 1.15 +
+        Math.cos(phase * 0.9 - i * 0.2) * 0.65;
+      const v = Math.max(4, Math.min(97, blade.history[i] + jitter));
+      if (v > peakVal) peakVal = v;
+      const x = padL + (i / (SAMPLES - 1)) * plotW;
+      const y = padT + plotH * (1 - v / 100);
+      pts.push({ x, y, v });
+    }
+
+    // Subtle peak-hold hairline
+    const peakY = Math.round(padT + plotH * (1 - peakVal / 100)) + 0.5;
+    ctx.strokeStyle = peakVal > 85 ? "rgba(218, 30, 40, 0.25)" : "rgba(15, 98, 254, 0.22)";
+    ctx.beginPath();
+    ctx.moveTo(padL, peakY);
+    ctx.lineTo(padL + plotW, peakY);
+    ctx.stroke();
+
+    // Phosphor vertical color gradient (Signal Red >85%, Amber 75-85%, IBM Blue normal)
+    const strokeGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    if (blade.alert) {
+      strokeGrad.addColorStop(0.0, "#FA4D56");
+      strokeGrad.addColorStop(0.18, "#DA1E28");
+      strokeGrad.addColorStop(0.32, "#F1C21B");
+      strokeGrad.addColorStop(0.55, "#0F62FE");
+      strokeGrad.addColorStop(1.0, "#0F62FE");
+    } else {
+      strokeGrad.addColorStop(0.0, "#F1C21B");
+      strokeGrad.addColorStop(0.18, "#4589FF");
+      strokeGrad.addColorStop(0.45, "#0F62FE");
+      strokeGrad.addColorStop(1.0, "#0B4CC9");
+    }
+
+    // Phosphor area fill under trace
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, padT + plotH);
+    pts.forEach((p) => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(pts[pts.length - 1].x, padT + plotH);
+    ctx.closePath();
+
+    const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    if (blade.alert) {
+      fillGrad.addColorStop(0.0, "rgba(218, 30, 40, 0.28)");
+      fillGrad.addColorStop(0.38, "rgba(241, 194, 27, 0.10)");
+      fillGrad.addColorStop(1.0, "rgba(15, 98, 254, 0.02)");
+    } else {
+      fillGrad.addColorStop(0.0, "rgba(15, 98, 254, 0.26)");
+      fillGrad.addColorStop(0.65, "rgba(15, 98, 254, 0.07)");
+      fillGrad.addColorStop(1.0, "rgba(15, 98, 254, 0.01)");
+    }
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // Helper to trace polyline
+    function tracePath() {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+        else ctx.lineTo(pts[i].x, pts[i].y);
+      }
+    }
+
+    // Pass 1: Wide phosphor persistence bloom
+    ctx.save();
+    tracePath();
+    ctx.strokeStyle = blade.alert ? "rgba(218, 30, 40, 0.34)" : "rgba(15, 98, 254, 0.36)";
+    ctx.lineWidth = 5.5;
+    ctx.lineJoin = "round";
+    ctx.shadowColor = blade.alert ? "#DA1E28" : "#0F62FE";
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+    ctx.restore();
+
+    // Pass 2: Medium trace body
+    ctx.save();
+    tracePath();
+    ctx.strokeStyle = strokeGrad;
+    ctx.lineWidth = 2.0;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+
+    // Pass 3: Razor-sharp hot phosphor core
+    ctx.save();
+    tracePath();
+    ctx.strokeStyle = blade.alert ? "rgba(255, 224, 226, 0.65)" : "rgba(214, 232, 255, 0.58)";
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    ctx.restore();
+
+    // Leading live electron beam sample dot
+    const last = pts[pts.length - 1];
+    ctx.save();
+    ctx.fillStyle = last.v > 85 ? "#FA4D56" : last.v > 75 ? "#F1C21B" : "#78A9FF";
+    ctx.shadowColor = last.v > 85 ? "#DA1E28" : "#0F62FE";
+    ctx.shadowBlur = 8;
+    ctx.fillRect(last.x - 2, last.y - 2, 4, 4);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(last.x - 1, last.y - 1, 2, 2);
+    ctx.restore();
+  }
+
+  /* =========================================================
+     4. DISCRETE SEGMENTED HARDWARE LED BARGRAPHS (PER BLADE)
+     ========================================================= */
+  const barContexts = BLADES.map((_, idx) => {
+    const el = document.getElementById("bars-" + idx);
+    const rect = el.getBoundingClientRect();
+    const w = Math.round(rect.width) || 284;
+    const h = Math.round(rect.height) || 82;
+    return { ctx: setupHiDPI(el, w, h), w, h };
+  });
+
+  function drawLedBargraphs(idx, phase) {
+    const blade = BLADES[idx];
+    const { ctx, w, h } = barContexts[idx];
+    ctx.clearRect(0, 0, w, h);
+
+    const rows = [
+      {
+        label: "CPU",
+        pct: blade.offline ? 0 : blade.cpu + Math.sin(phase * 0.9 + idx) * 1.4,
+        valText: blade.offline ? "---" : Math.round(blade.cpu) + "%",
+        isHot: false,
+      },
+      {
+        label: "MEM",
+        pct: blade.offline ? 0 : blade.memPct,
+        valText: blade.memText,
+        isHot: false,
+      },
+      {
+        label: "GPU",
+        pct: blade.offline ? 0 : blade.gpu + Math.cos(phase * 1.1 + idx) * 1.2,
+        valText: blade.offline ? "---" : Math.round(blade.gpu) + "%",
+        isHot: blade.alert,
+      },
+    ];
+
+    const segCount = 24;
+    const labelW = 28;
+    const valW = 58;
+    const barX = labelW + 4;
+    const barW = w - barX - valW - 4;
+    const segGap = 2;
+    const segW = (barW - (segCount - 1) * segGap) / segCount;
+    const rowH = 26;
+
+    rows.forEach((r, ri) => {
+      const y = ri * rowH + 4;
+      const barH = 14;
+
+      // Engraved row label
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = blade.offline ? "#48505C" : r.isHot ? "#FA4D56" : "#8D96A3";
+      ctx.fillText(r.label, 0, y + barH * 0.5);
+
+      // Recessed LED bar trough
+      ctx.fillStyle = "#07090C";
+      ctx.fillRect(barX - 2, y - 2, barW + 4, barH + 4);
+      ctx.strokeStyle = blade.offline ? "#1B2027" : "#222934";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX - 1.5, y - 1.5, barW + 3, barH + 3);
+
+      const litCount = blade.offline
+        ? 0
+        : Math.max(1, Math.min(segCount, Math.round((r.pct / 100) * segCount)));
+
+      for (let s = 0; s < segCount; s++) {
+        const sx = barX + s * (segW + segGap);
+        const isLit = s < litCount;
+
+        if (!isLit) {
+          // Unlit dark physical LED lens cell
+          ctx.fillStyle = "#151920";
+          ctx.fillRect(sx, y, segW, barH);
+          ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+          ctx.fillRect(sx, y + barH - 2, segW, 2);
+        } else {
+          // Hardware VU zone color (strictly monotonic: Blue -> Amber -> Signal Red)
+          let mainCol = "#0F62FE";
+          let hiCol = "#78A9FF";
+          let glowCol = "rgba(15, 98, 254, 0.45)";
+
+          if (r.isHot) {
+            if (s >= 17) {
+              mainCol = "#DA1E28";
+              hiCol = "#FF8389";
+              glowCol = "rgba(218, 30, 40, 0.65)";
+            } else if (s >= 13) {
+              mainCol = "#F1C21B";
+              hiCol = "#FDE588";
+              glowCol = "rgba(241, 194, 27, 0.48)";
+            }
+          } else {
+            if (s >= 20) {
+              mainCol = "#DA1E28";
+              hiCol = "#FF8389";
+              glowCol = "rgba(218, 30, 40, 0.6)";
+            } else if (s >= 17) {
+              mainCol = "#F1C21B";
+              hiCol = "#FDE588";
+              glowCol = "rgba(241, 194, 27, 0.45)";
+            }
+          }
+
+          ctx.save();
+          ctx.shadowColor = glowCol;
+          ctx.shadowBlur = 4;
+          ctx.fillStyle = mainCol;
+          ctx.fillRect(sx, y, segW, barH);
+          ctx.restore();
+
+          // Crisp die highlight bar inside top of LED segment
+          ctx.fillStyle = hiCol;
+          ctx.fillRect(sx + 0.5, y + 1, Math.max(1, segW - 1), 2.5);
+        }
+      }
+
+      // Exact tabular readout on right
+      ctx.font = '600 10px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = blade.offline
+        ? "#4C535E"
+        : r.isHot
+        ? "#FA4D56"
+        : "#E3E8F0";
+      ctx.fillText(r.valText, w, y + barH * 0.5);
+    });
+  }
+
+  /* =========================================================
+     5. 16x4 HARDWARE REGISTER MATRIX WITH RECESSED LENS SHADING
+     ========================================================= */
+  const regCanvas = document.getElementById("register-canvas");
+  const regW = 540;
+  const regH = 110;
+  const regCtx = setupHiDPI(regCanvas, regW, regH);
+
+  // 4 rows x 16 cols hardware register state
+  // States: 0 = unlit dark lens, 1 = IBM Blue, 2 = Ice White, 3 = Signal Red, 4 = Amber
+  const REG_ROWS = [
+    {
+      label: "CHPID",
+      bits: [1, 1, 1, 2, 1, 1, 0, 1, 1, 1, 2, 1, 1, 0, 1, 1],
+    },
+    {
+      label: "LPAR-CPU",
+      bits: [1, 2, 1, 1, 3, 3, 1, 1, 2, 1, 1, 0, 1, 1, 0, 4],
+    },
+    {
+      label: "T3-WAL",
+      bits: [2, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1, 0, 1, 4, 0],
+    },
+    {
+      label: "SSE-TX",
+      bits: [1, 1, 2, 0, 1, 1, 1, 0, 2, 1, 1, 1, 1, 0, 0, 3],
+    },
+  ];
+
+  function drawRegisterMatrix(tick) {
+    const ctx = regCtx;
+    ctx.clearRect(0, 0, regW, regH);
+
+    const labelW = 68;
+    const cols = 16;
+    const rows = 4;
+    const cellW = 24;
+    const cellH = 17;
+    const gapX = 5.5;
+    const gapY = 6;
+    const startX = labelW + 4;
+    const startY = 16;
+
+    // Bit column index headers 00..0F
+    ctx.font = '600 8px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#56606E";
+    for (let c = 0; c < cols; c++) {
+      const cx = startX + c * (cellW + gapX) + cellW * 0.5;
+      ctx.fillText("0" + c.toString(16).toUpperCase(), cx, 7);
+    }
+
+    // Subtle vertical nibble separators every 4 bits
+    ctx.strokeStyle = "rgba(63, 73, 88, 0.35)";
+    ctx.lineWidth = 1;
+    for (let n = 1; n <= 3; n++) {
+      const gx = startX + n * 4 * (cellW + gapX) - gapX * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(gx) + 0.5, 13);
+      ctx.lineTo(Math.round(gx) + 0.5, startY + rows * (cellH + gapY) - gapY + 2);
+      ctx.stroke();
+    }
+
+    for (let r = 0; r < rows; r++) {
+      const rowData = REG_ROWS[r];
+      const ry = startY + r * (cellH + gapY);
+
+      // Engraved subsystem label
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#9AA4B2";
+      ctx.fillText(rowData.label, 0, ry + cellH * 0.5);
+
+      for (let c = 0; c < cols; c++) {
+        const cx = startX + c * (cellW + gapX);
+        let state = rowData.bits[c];
+
+        // Deterministic live register bus activity on selected non-fault bits
+        if (tick > 0 && state !== 3 && state !== 4) {
+          const hash = (r * 31 + c * 17 + tick) % 29;
+          if (hash === 0) state = state === 0 ? 1 : 2;
+          else if (hash === 13 && r === 3) state = state === 1 ? 0 : 1;
+        }
+
+        // 1) Recessed machined aluminum/titanium lens socket
+        ctx.fillStyle = "#06080B";
+        ctx.fillRect(cx - 1, ry - 1, cellW + 2, cellH + 2);
+        ctx.strokeStyle = "#252D38";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx - 0.5, ry - 0.5, cellW + 1, cellH + 1);
+
+        // 2) Inner LED lens die
+        const ix = cx + 2;
+        const iy = ry + 2;
+        const iw = cellW - 4;
+        const ih = cellH - 4;
+
+        if (state === 0) {
+          // Unlit dark tinted lens with subtle recessed bevel
+          const offGrad = ctx.createLinearGradient(ix, iy, ix, iy + ih);
+          offGrad.addColorStop(0, "#12161D");
+          offGrad.addColorStop(1, "#1A2029");
+          ctx.fillStyle = offGrad;
+          ctx.fillRect(ix, iy, iw, ih);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+          ctx.fillRect(ix, iy, iw, 1);
+        } else {
+          let base = "#0F62FE";
+          let center = "#6AA4FF";
+          let glow = "rgba(15, 98, 254, 0.55)";
+
+          if (state === 2) {
+            base = "#D5DCE6";
+            center = "#FFFFFF";
+            glow = "rgba(242, 244, 248, 0.45)";
+          } else if (state === 3) {
+            base = "#DA1E28";
+            center = "#FF8389";
+            glow = "rgba(218, 30, 40, 0.65)";
+          } else if (state === 4) {
+            base = "#F1C21B";
+            center = "#FFF0A6";
+            glow = "rgba(241, 194, 27, 0.50)";
+          }
+
+          ctx.save();
+          ctx.shadowColor = glow;
+          ctx.shadowBlur = 5;
+          ctx.fillStyle = base;
+          ctx.fillRect(ix, iy, iw, ih);
+          ctx.restore();
+
+          // Internal optical lens diffuser core
+          const lensGrad = ctx.createRadialGradient(
+            ix + iw * 0.42,
+            iy + ih * 0.35,
+            1,
+            ix + iw * 0.5,
+            iy + ih * 0.5,
+            iw * 0.72
+          );
+          lensGrad.addColorStop(0, center);
+          lensGrad.addColorStop(0.55, base);
+          lensGrad.addColorStop(1, "rgba(0, 0, 0, 0.32)");
+          ctx.fillStyle = lensGrad;
+          ctx.fillRect(ix, iy, iw, ih);
+
+          // Crisp top-left glass specular glint
+          ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+          ctx.fillRect(ix + 1, iy + 1, iw - 2, 1.2);
+        }
+      }
+    }
+  }
+
+  /* =========================================================
+     6. IMMEDIATE t=0 FULL RENDER + SMOOTH HARDWARE LIFE LOOP
+     ========================================================= */
+  renderChassisBackdrop();
+  for (let i = 0; i < BLADES.length; i++) {
+    drawScope(i, 0);
+    drawLedBargraphs(i, 0);
+  }
+  drawRegisterMatrix(0);
+
+  let phase = 0;
+  let regTick = 0;
+  let lastRegTime = 0;
+  const topAlertLed = document.getElementById("top-alert-led");
+  const bladeAlertLed = document.getElementById("blade-alert-led");
+  const darthLed = document.getElementById("darth-standby-led");
+  const regHexEl = document.getElementById("reg-hex");
+  const hexWords = ["0xF4A2", "0xF4B6", "0xF4A8", "0xF49E", "0xF4C1", "0xF4A2"];
+
+  function animate(ts) {
+    phase = ts * 0.0014;
+
+    for (let i = 0; i < BLADES.length; i++) {
+      if (!BLADES[i].offline) {
+        drawScope(i, phase);
+        drawLedBargraphs(i, phase);
+      }
+    }
+
+    // Subtle register bus cadence (~450ms)
+    if (ts - lastRegTime > 450) {
+      lastRegTime = ts;
+      regTick++;
+      drawRegisterMatrix(regTick);
+      regHexEl.textContent = "REG " + hexWords[regTick % hexWords.length] + " \u00B7 SYNC 60HZ";
+    }
+
+    // Authentic subtle hardware LED breathing on alert & standby jewels
+    const alertPulse = 0.72 + 0.28 * Math.sin(ts * 0.006);
+    topAlertLed.style.opacity = alertPulse.toFixed(2);
+    bladeAlertLed.style.opacity = alertPulse.toFixed(2);
+    darthLed.style.opacity = (0.45 + 0.35 * Math.sin(ts * 0.002)).toFixed(2);
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

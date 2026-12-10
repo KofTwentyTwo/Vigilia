@@ -1,0 +1,3242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vigilia — THE GIBSON HD // WebGL2 3D Mainframe Metropolis</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    background: #01040a;
+    overflow: hidden;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    background: #01040a;
+  }
+  canvas#gl {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #01040a;
+  }
+  canvas#hud {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="gl" width="1280" height="720" aria-label="Vigilia WebGL2 3D Mainframe Metropolis"></canvas>
+  <canvas id="hud" width="1280" height="720" aria-hidden="true"></canvas>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const W = 1280;
+  const H = 720;
+  const glCanvas = document.getElementById('gl');
+  const hudCanvas = document.getElementById('hud');
+  const hud = hudCanvas.getContext('2d');
+
+  const gl = glCanvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: true
+  });
+
+  if (!gl) {
+    hud.fillStyle = '#020610';
+    hud.fillRect(0, 0, W, H);
+    hud.fillStyle = '#6ad4ff';
+    hud.font = '600 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    hud.fillText('VIGILIA // WEBGL2 UNAVAILABLE IN THIS BROWSER CONTEXT', 48, 80);
+    console.error('WebGL2 context could not be initialized.');
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // CINEMATIC PALETTES & LIVE STATE API
+  // ---------------------------------------------------------------------------
+  const PALETTES = {
+    'gibson-cobalt': {
+      skyZenith:    [0.0015, 0.0045, 0.013],
+      skyHorizon:   [0.007,  0.024,  0.058],
+      fogColor:     [0.004,  0.012,  0.030],
+      primary:      [0.05,   0.46,   1.00],  // IBM Cobalt
+      bright:       [0.28,   0.86,   1.00],  // Electric Cyan
+      secondary:    [0.03,   0.92,   0.62],  // Emerald Bus
+      amber:        [1.00,   0.44,   0.05],  // Deep Molten Amber
+      crimson:      [1.00,   0.10,   0.05],  // Saturated Thermal Crimson
+      metalBase:    [0.024,  0.034,  0.054],
+      glassBase:    [0.006,  0.014,  0.028],
+      floorBase:    [0.004,  0.008,  0.016],
+      hudPrimary:   '#dcf4ff',
+      hudAccent:    '#48c8ff',
+      hudSecondary: '#1cf0aa',
+      hudAmber:     '#ffae24',
+      hudCrimson:   '#ff3c30',
+      hudDim:       'rgba(170, 218, 255, 0.86)',
+      hudLine:      'rgba(72, 200, 255, 0.65)'
+    },
+    's360-emerald': {
+      skyZenith:    [0.001,  0.007,  0.004],
+      skyHorizon:   [0.005,  0.038,  0.020],
+      fogColor:     [0.003,  0.016,  0.009],
+      primary:      [0.04,   0.86,   0.36],  // IBM 3270 Phosphor Green
+      bright:       [0.40,   1.00,   0.62],  // Electric Emerald
+      secondary:    [0.08,   0.96,   0.78],  // Mint Bus
+      amber:        [1.00,   0.46,   0.06],
+      crimson:      [1.00,   0.12,   0.06],
+      metalBase:    [0.020,  0.038,  0.028],
+      glassBase:    [0.006,  0.018,  0.011],
+      floorBase:    [0.003,  0.010,  0.006],
+      hudPrimary:   '#d8ffe6',
+      hudAccent:    '#4cff98',
+      hudSecondary: '#20f4c4',
+      hudAmber:     '#ffae24',
+      hudCrimson:   '#ff4232',
+      hudDim:       'rgba(150, 238, 186, 0.86)',
+      hudLine:      'rgba(76, 255, 152, 0.62)'
+    },
+    'amber-crt': {
+      skyZenith:    [0.009,  0.003,  0.001],
+      skyHorizon:   [0.048,  0.020,  0.005],
+      fogColor:     [0.020,  0.009,  0.002],
+      primary:      [1.00,   0.52,   0.06],  // IBM 3279 Amber
+      bright:       [1.00,   0.80,   0.32],  // Tungsten Gold
+      secondary:    [1.00,   0.34,   0.08],  // Copper Bus
+      amber:        [1.00,   0.68,   0.14],
+      crimson:      [1.00,   0.10,   0.04],
+      metalBase:    [0.042,  0.028,  0.018],
+      glassBase:    [0.020,  0.010,  0.004],
+      floorBase:    [0.011,  0.006,  0.002],
+      hudPrimary:   '#fff0d6',
+      hudAccent:    '#ffba3a',
+      hudSecondary: '#ff8a34',
+      hudAmber:     '#ffd264',
+      hudCrimson:   '#ff3820',
+      hudDim:       'rgba(248, 206, 146, 0.86)',
+      hudLine:      'rgba(255, 186, 58, 0.62)'
+    }
+  };
+
+  const PALETTE_ALIASES = {
+    'gibson-cobalt': 'gibson-cobalt',
+    'ibm-cobalt': 'gibson-cobalt',
+    'cobalt': 'gibson-cobalt',
+    's360-emerald': 's360-emerald',
+    's360-green': 's360-emerald',
+    'emerald': 's360-emerald',
+    'amber-crt': 'amber-crt',
+    'amber-3279': 'amber-crt',
+    'amber': 'amber-crt'
+  };
+
+  const state = {
+    palette: 'gibson-cobalt',
+    mode: 'active',       // 'active' | 'night'
+    spike: false,         // true = thermal overdrive & storm surge
+    redacted: false,      // true = masks hostnames & T3 commands
+    camera: 'flythrough', // 'flythrough' | 'canyon' | 'orbit'
+    timeOffset: 0,
+    paused: false
+  };
+
+  const params = new URLSearchParams(location.search);
+  if (params.has('palette') && PALETTE_ALIASES[params.get('palette')]) {
+    state.palette = PALETTE_ALIASES[params.get('palette')];
+  }
+  if (params.get('mode') === 'night' || params.get('mode') === 'active') {
+    state.mode = params.get('mode');
+  }
+  if (params.get('spike') === '1' || params.get('spike') === 'true') {
+    state.spike = true;
+  }
+  if (params.get('redacted') === '1' || params.get('redacted') === 'true') {
+    state.redacted = true;
+  }
+  if (['flythrough', 'canyon', 'orbit'].includes(params.get('camera'))) {
+    state.camera = params.get('camera');
+  }
+  if (params.has('t') && !Number.isNaN(Number(params.get('t')))) {
+    state.timeOffset = Number(params.get('t'));
+  }
+
+  window.setVigiliaState = function setVigiliaState(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    if (patch.palette && PALETTE_ALIASES[patch.palette]) {
+      state.palette = PALETTE_ALIASES[patch.palette];
+    }
+    if (patch.mode === 'active' || patch.mode === 'night') {
+      state.mode = patch.mode;
+    }
+    if (typeof patch.spike === 'boolean') {
+      state.spike = patch.spike;
+    }
+    if (typeof patch.redacted === 'boolean') {
+      state.redacted = patch.redacted;
+    }
+    if (['flythrough', 'canyon', 'orbit'].includes(patch.camera)) {
+      state.camera = patch.camera;
+    }
+    if (typeof patch.time === 'number' && Number.isFinite(patch.time)) {
+      state.timeOffset = patch.time;
+    }
+    if (typeof patch.paused === 'boolean') {
+      state.paused = patch.paused;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // DETERMINISTIC PRNG & MATH UTILITIES
+  // ---------------------------------------------------------------------------
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rand = mulberry32(0x360C1B57);
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  function mat4Create() { return new Float32Array(16); }
+
+  function mat4Perspective(out, fovyRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovyRad * 0.5);
+    const nf = 1.0 / (near - far);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1.0;
+    out[14] = 2.0 * far * near * nf;
+    return out;
+  }
+
+  function mat4LookAt(out, eye, center, up) {
+    let zx = eye[0] - center[0];
+    let zy = eye[1] - center[1];
+    let zz = eye[2] - center[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+
+    let yx = zy * xz - zz * xy;
+    let yy = zz * xx - zx * xz;
+    let yz = zx * xy - zy * xx;
+
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  function mat4Multiply(out, a, b) {
+    const a00=a[0],a01=a[1],a02=a[2],a03=a[3];
+    const a10=a[4],a11=a[5],a12=a[6],a13=a[7];
+    const a20=a[8],a21=a[9],a22=a[10],a23=a[11];
+    const a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+    for (let i = 0; i < 4; i++) {
+      const b0=b[i*4], b1=b[i*4+1], b2=b[i*4+2], b3=b[i*4+3];
+      out[i*4]   = b0*a00 + b1*a10 + b2*a20 + b3*a30;
+      out[i*4+1] = b0*a01 + b1*a11 + b2*a21 + b3*a31;
+      out[i*4+2] = b0*a02 + b1*a12 + b2*a22 + b3*a32;
+      out[i*4+3] = b0*a03 + b1*a13 + b2*a23 + b3*a33;
+    }
+    return out;
+  }
+
+  function mat4Invert(out, a) {
+    const a00=a[0],a01=a[1],a02=a[2],a03=a[3],
+          a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+          a20=a[8],a21=a[9],a22=a[10],a23=a[11],
+          a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+    const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10,
+          b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12,
+          b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30,
+          b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+    let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+    if (!det) return null;
+    det = 1.0 / det;
+    out[0]  = ( a11*b11 - a12*b10 + a13*b09) * det;
+    out[1]  = ( a02*b10 - a01*b11 - a03*b09) * det;
+    out[2]  = ( a31*b05 - a32*b04 + a33*b03) * det;
+    out[3]  = ( a22*b04 - a21*b05 - a23*b03) * det;
+    out[4]  = ( a12*b08 - a10*b11 - a13*b07) * det;
+    out[5]  = ( a00*b11 - a02*b08 + a03*b07) * det;
+    out[6]  = ( a32*b02 - a30*b05 - a33*b01) * det;
+    out[7]  = ( a20*b05 - a22*b02 + a23*b01) * det;
+    out[8]  = ( a10*b10 - a11*b08 + a13*b06) * det;
+    out[9]  = ( a01*b08 - a00*b10 - a03*b06) * det;
+    out[10] = ( a30*b04 - a31*b02 + a33*b00) * det;
+    out[11] = ( a21*b02 - a20*b04 - a23*b00) * det;
+    out[12] = ( a11*b07 - a10*b09 - a12*b06) * det;
+    out[13] = ( a00*b09 - a01*b07 + a02*b06) * det;
+    out[14] = ( a31*b01 - a30*b03 - a32*b00) * det;
+    out[15] = ( a20*b03 - a21*b01 + a22*b00) * det;
+    return out;
+  }
+
+  function projectWorldToScreen(world, vp) {
+    const x = world[0], y = world[1], z = world[2];
+    const cx = vp[0]*x + vp[4]*y + vp[8]*z + vp[12];
+    const cy = vp[1]*x + vp[5]*y + vp[9]*z + vp[13];
+    const cz = vp[2]*x + vp[6]*y + vp[10]*z + vp[14];
+    const cw = vp[3]*x + vp[7]*y + vp[11]*z + vp[15];
+    if (cw <= 0.1) return null;
+    const invW = 1.0 / cw;
+    const ndcX = cx * invW;
+    const ndcY = cy * invW;
+    const ndcZ = cz * invW;
+    if (ndcZ < -1.0 || ndcZ > 1.05) return null;
+    return {
+      x: (ndcX * 0.5 + 0.5) * W,
+      y: (0.5 - ndcY * 0.5) * H,
+      w: cw,
+      ndcX,
+      ndcY
+    };
+  }
+
+  function catmullRom3(pts, tNorm) {
+    const n = pts.length;
+    const s = ((tNorm % 1) + 1) % 1 * n;
+    const i1 = Math.floor(s) % n;
+    const i0 = (i1 - 1 + n) % n;
+    const i2 = (i1 + 1) % n;
+    const i3 = (i1 + 2) % n;
+    const t = s - Math.floor(s);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const p0 = pts[i0], p1 = pts[i1], p2 = pts[i2], p3 = pts[i3];
+    const res = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      res[k] = 0.5 * (
+        (2 * p1[k]) +
+        (-p0[k] + p2[k]) * t +
+        (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 +
+        (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3
+      );
+    }
+    return res;
+  }
+
+  function cubicBezier3(p0, p1, p2, p3, t) {
+    const u = 1.0 - t;
+    const u2 = u * u, u3 = u2 * u;
+    const t2 = t * t, t3 = t2 * t;
+    return [
+      u3*p0[0] + 3*u2*t*p1[0] + 3*u*t2*p2[0] + t3*p3[0],
+      u3*p0[1] + 3*u2*t*p1[1] + 3*u*t2*p2[1] + t3*p3[1],
+      u3*p0[2] + 3*u2*t*p1[2] + 3*u*t2*p2[2] + t3*p3[2]
+    ];
+  }
+
+  function cubicBezierTangent3(p0, p1, p2, p3, t) {
+    const a = cubicBezier3(p0, p1, p2, p3, clamp(t - 0.008, 0, 1));
+    const b = cubicBezier3(p0, p1, p2, p3, clamp(t + 0.008, 0, 1));
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    return [dx / l, dy / l, dz / l];
+  }
+
+  // ---------------------------------------------------------------------------
+  // WEBGL2 CAPABILITIES, SHADERS & HDR FBO PIPELINE
+  // ---------------------------------------------------------------------------
+  const extColorFloat = gl.getExtension('EXT_color_buffer_float');
+  const extFloatLinear = gl.getExtension('OES_texture_float_linear');
+  const extHalfLinear = gl.getExtension('OES_texture_half_float_linear');
+
+  function compileShader(type, src, label) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      console.error(`Shader compile error [${label}]:`, log);
+      throw new Error(`Shader compile error [${label}]: ${log}`);
+    }
+    return sh;
+  }
+
+  function createProgram(vsSrc, fsSrc, label) {
+    const vs = compileShader(gl.VERTEX_SHADER, vsSrc, `${label}.vs`);
+    const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc, `${label}.fs`);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(prog);
+      console.error(`Program link error [${label}]:`, log);
+      throw new Error(`Program link error [${label}]: ${log}`);
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    const uniforms = {};
+    const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) {
+      const info = gl.getActiveUniform(prog, i);
+      if (!info) continue;
+      const baseName = info.name.replace(/\[0\]$/, '');
+      uniforms[baseName] = gl.getUniformLocation(prog, info.name);
+      if (info.size > 1) {
+        for (let k = 0; k < info.size; k++) {
+          uniforms[`${baseName}[${k}]`] = gl.getUniformLocation(prog, `${baseName}[${k}]`);
+        }
+      }
+    }
+    return { prog, u: uniforms };
+  }
+
+  function createFBO(width, height, withDepth, preferHDR) {
+    const attempts = [];
+    if (preferHDR && extColorFloat) {
+      if (extHalfLinear) {
+        attempts.push({ internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.LINEAR, isHDR: true });
+      }
+      if (extFloatLinear) {
+        attempts.push({ internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.LINEAR, isHDR: true });
+      }
+      attempts.push({ internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, filter: gl.LINEAR, isHDR: true });
+    }
+    attempts.push({ internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, filter: gl.LINEAR, isHDR: false });
+
+    for (const cfg of attempts) {
+      const fbo = gl.createFramebuffer();
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, cfg.internal, width, height, 0, cfg.format, cfg.type, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, cfg.filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, cfg.filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+      let depthRB = null;
+      if (withDepth) {
+        depthRB = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRB);
+      }
+
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (status === gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return { fbo, tex, depthRB, width, height, isHDR: cfg.isHDR };
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      if (depthRB) gl.deleteRenderbuffer(depthRB);
+    }
+    throw new Error('Failed to create WebGL2 framebuffer.');
+  }
+
+  const sceneFBO    = createFBO(W, H, true, true);
+  const reflFBO     = createFBO(W >> 1, H >> 1, true, true);
+  const bloomTightA = createFBO(W >> 1, H >> 1, false, true);
+  const bloomTightB = createFBO(W >> 1, H >> 1, false, true);
+  const bloomWideA  = createFBO(W >> 2, H >> 2, false, true);
+  const bloomWideB  = createFBO(W >> 2, H >> 2, false, true);
+  const IS_HDR = sceneFBO.isHDR;
+
+  const fsVAO = gl.createVertexArray();
+
+  // ---------------------------------------------------------------------------
+  // GLSL ES 3.00 SHADERS
+  // ---------------------------------------------------------------------------
+
+  const FULLSCREEN_VS = `#version 300 es
+precision highp float;
+out vec2 v_uv;
+void main() {
+  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  v_uv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+
+  // 1) Dramatic Moody Storm-Cloud Sky Dome with Backlit Lightning Scatter
+  const SKY_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform mat4 u_invViewProj;
+uniform vec3 u_cameraPos;
+uniform float u_mirrorSign;
+uniform float u_time;
+uniform float u_night;
+uniform float u_stormFlash;
+uniform vec3 u_skyZenith;
+uniform vec3 u_skyHorizon;
+uniform vec3 u_primary;
+uniform vec3 u_bright;
+uniform vec3 u_amber;
+uniform vec3 u_crimson;
+uniform vec3 u_lightningPos;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.52;
+  for (int i = 0; i < 5; i++) {
+    v += amp * noise2(p);
+    p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.08;
+    amp *= 0.48;
+  }
+  return v;
+}
+
+void main() {
+  vec2 ndc = v_uv * 2.0 - 1.0;
+  vec4 nearP = u_invViewProj * vec4(ndc, -1.0, 1.0);
+  vec4 farP  = u_invViewProj * vec4(ndc,  1.0, 1.0);
+  vec3 dir = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
+  if (u_mirrorSign < 0.0) dir.y = -dir.y;
+
+  float elev = clamp(dir.y, -0.15, 1.0);
+  float hBand = exp(-max(elev, 0.0) * 5.2);
+  vec3 col = mix(u_skyZenith, u_skyHorizon, pow(hBand, 1.25));
+
+  // Dramatic churning thunderhead cloud canopy backlit by electric blue/cyan storm & Dark Horse glow
+  if (dir.y > -0.02) {
+    float projY = max(dir.y, 0.04) + 0.14;
+    vec2 cuv = dir.xz / projY * 0.52 + vec2(u_time * 0.009, -u_time * 0.006);
+    float cBase = fbm(cuv * 1.55);
+    float cDetail = fbm(cuv * 3.8 + vec2(cBase * 1.35, -u_time * 0.014));
+    float cloudDensity = smoothstep(0.28, 0.85, cBase * 0.6 + cDetail * 0.4);
+    float cloudMask = smoothstep(-0.02, 0.16, dir.y) * smoothstep(0.92, 0.14, dir.y);
+
+    // Silver-lining backlight near lightning strike & central canyon axis
+    vec3 boltDir = normalize(u_lightningPos - u_cameraPos);
+    float boltAlign = pow(max(dot(dir, boltDir), 0.0), 4.5);
+    float canyonCore = exp(-abs(dir.x) * 2.4) * exp(-max(elev - 0.12, 0.0) * 3.8);
+
+    // Cloud edges glow fiercely where density is medium (thin billowing rim), dark inside thick storm belly
+    float cloudRim = smoothstep(0.32, 0.62, cDetail) * (1.0 - smoothstep(0.58, 0.88, cBase));
+    vec3 stormCoreCol = mix(u_skyHorizon * 0.95, u_primary * 0.55 + u_bright * 0.25, 0.42)
+                      * (0.24 + 0.48 * canyonCore + u_stormFlash * (0.42 + 1.05 * boltAlign));
+    vec3 cloudBody = mix(u_skyZenith * 0.45, stormCoreCol, cloudRim * 0.78 + 0.08);
+
+    // Thermal orange-crimson cloud underglow above DARK HORSE sector
+    vec3 dhDir = normalize(vec3(15.0, 44.0, -10.0) - u_cameraPos);
+    float dhScatter = pow(max(dot(dir, dhDir), 0.0), 8.0);
+    cloudBody += mix(u_amber, u_crimson, 0.52) * dhScatter * (0.34 + 0.38 * cloudRim);
+
+    col = mix(col, cloudBody, cloudDensity * cloudMask * 0.88);
+    col += mix(u_primary, u_bright, 0.5) * boltAlign * (0.10 + 0.36 * u_stormFlash) * (0.35 + 0.65 * cloudRim);
+    // Volumetric searchlight/canyon atmospheric haze shafts rising between monoliths
+    float beam1 = pow(max(0.0, 1.0 - abs(dir.x + 0.24 - dir.y * 0.12) * 5.2), 3.0) * smoothstep(0.55, 0.05, dir.y);
+    float beam2 = pow(max(0.0, 1.0 - abs(dir.x - 0.18 + dir.y * 0.28) * 6.5), 3.0) * smoothstep(0.60, 0.05, dir.y);
+    col += u_bright * (beam1 * 0.055 + beam2 * 0.042) * (1.0 - 0.5 * u_night);
+  }
+
+  // Horizon volumetric mist band (dark moody steel-cobalt, never milky!)
+  float horizMist = exp(-abs(elev) * 15.0);
+  col += mix(u_skyHorizon, u_primary, 0.25) * horizMist * (0.18 * (1.0 - 0.45 * u_night));
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+  // 2) Hyper-Detailed Mainframe Skyscraper Shader
+  //    Fine IBM Z server-blade racks, interior parallax, dark brushed titanium,
+  //    molten jagged Voronoi fracture cracks on DARK HORSE, and dark lattice tower for DARTH!
+  const BLDG_VS = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_norm;
+layout(location = 2) in vec2 a_uv;
+layout(location = 3) in vec4 a_meta0; // x: bldgId, y: partType (0 glass/rack, 1 armor, 2 cornice, 3 vent, 4 beacon, 5 moltenCollar), z: loadBase, w: bldgHeight
+layout(location = 4) in vec4 a_meta1; // x: styleSeed, y: accentMode (0 primary, 1 emerald, 2 thermal, 3 offline), z: localYNorm, w: facadeScale
+
+uniform mat4 u_viewProj;
+uniform float u_mirrorSign;
+
+out vec3 v_worldPos;
+out vec3 v_norm;
+out vec2 v_uv;
+out vec4 v_meta0;
+out vec4 v_meta1;
+
+void main() {
+  v_worldPos = a_pos;
+  v_norm = a_norm;
+  v_uv = a_uv;
+  v_meta0 = a_meta0;
+  v_meta1 = a_meta1;
+  gl_Position = u_viewProj * vec4(a_pos.x, a_pos.y * u_mirrorSign, a_pos.z, 1.0);
+}
+`;
+
+  const BLDG_FS = `#version 300 es
+precision highp float;
+
+in vec3 v_worldPos;
+in vec3 v_norm;
+in vec2 v_uv;
+in vec4 v_meta0;
+in vec4 v_meta1;
+
+out vec4 fragColor;
+
+uniform vec3 u_cameraPos;
+uniform float u_mirrorSign;
+uniform float u_time;
+uniform float u_night;
+uniform float u_spike;
+
+uniform vec3 u_skyHorizon;
+uniform vec3 u_fogColor;
+uniform vec3 u_primary;
+uniform vec3 u_bright;
+uniform vec3 u_secondary;
+uniform vec3 u_amber;
+uniform vec3 u_crimson;
+uniform vec3 u_metalBase;
+uniform vec3 u_glassBase;
+
+uniform vec4 u_heroParams[5]; // x: load, y: thermal, z: pulse, w: online
+uniform vec4 u_lightPos[6];
+uniform vec4 u_lightCol[6];
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+// Cellular Voronoi crack edge distance — produces razor-sharp jagged lava-lightning fissures on DARK HORSE!
+float voronoiCrack(vec2 p) {
+  vec2 n = floor(p);
+  vec2 f = fract(p);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 o = hash22(n + g);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+      } else if (d < d2) {
+        d2 = d;
+      }
+    }
+  }
+  return sqrt(d2) - sqrt(d1);
+}
+
+void main() {
+  if (u_mirrorSign < 0.0 && v_worldPos.y < -0.02) discard;
+
+  vec3 N = normalize(v_norm);
+  vec3 V = normalize(u_cameraPos - v_worldPos);
+
+  int bldgId = int(v_meta0.x + 0.5);
+  int partType = int(v_meta0.y + 0.5);
+  float loadVal = v_meta0.z;
+  float bldgH = max(v_meta0.w, 1.0);
+  float seed = v_meta1.x;
+  int accentMode = int(v_meta1.y + 0.5);
+  float hNorm = clamp(v_worldPos.y / bldgH, 0.0, 1.0);
+
+  float thermal = 0.0;
+  float online = 1.0;
+  float pulse = 0.5 + 0.5 * sin(u_time * 2.4 + seed * 12.0);
+
+  if (bldgId >= 0 && bldgId < 5) {
+    vec4 hp = u_heroParams[bldgId];
+    loadVal = hp.x;
+    thermal = hp.y;
+    pulse = hp.z;
+    online = hp.w;
+  } else {
+    loadVal = clamp(loadVal * (1.0 - 0.35 * u_night + 0.22 * u_spike), 0.10, 0.92);
+    if (accentMode == 3) online = 0.0;
+  }
+
+  vec3 towerAccent = u_primary;
+  vec3 towerHi = u_bright;
+  if (accentMode == 1) {
+    towerAccent = mix(u_primary, u_secondary, 0.72);
+    towerHi = mix(u_bright, u_secondary, 0.65);
+  } else if (accentMode == 2) {
+    towerAccent = mix(u_primary, u_amber, 0.50);
+    towerHi = mix(u_bright, u_amber, 0.65);
+  } else if (accentMode == 3) {
+    towerAccent = vec3(0.14, 0.19, 0.28);
+    towerHi = vec3(0.24, 0.30, 0.42);
+  }
+
+  vec3 Lkey = normalize(vec3(-0.45, 0.74, 0.48));
+  vec3 Lrim = normalize(vec3(0.68, 0.36, -0.64));
+  float NdotL = max(dot(N, Lkey), 0.0);
+  float NdotRim = max(dot(N, Lrim), 0.0);
+  float NdotV = max(dot(N, V), 0.0);
+  float fresnel = pow(1.0 - NdotV, 4.2);
+
+  vec3 Hkey = normalize(Lkey + V);
+  vec3 Hrim = normalize(Lrim + V);
+
+  vec3 baseAlbedo = u_metalBase;
+  vec3 emissive = vec3(0.0);
+  float roughness = 0.30;
+  float metallic = 0.82;
+  float skyReflStrength = 0.26;
+
+  // -------------------------------------------------------------------------
+  // PART TYPE 0: HIGH-DENSITY DARK SMOKED GLASS + FINE IBM Z SERVER RACK BAYS
+  // -------------------------------------------------------------------------
+  if (partType == 0) {
+    vec3 upRef = abs(N.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 T = normalize(cross(upRef, N));
+    vec3 B = cross(N, T);
+    vec3 Vts = vec3(dot(V, T), dot(V, B), max(dot(V, N), 0.25));
+
+    // Fine realistic skyscraper architectural curtain wall (dense bays!)
+    vec2 mUV = v_uv;
+    vec2 baySize = vec2(1.05, 1.65);
+    vec2 bayCoord = mUV / baySize;
+    vec2 bayId = floor(bayCoord);
+    vec2 bayF = fract(bayCoord);
+
+    // Sleek dark titanium mullions + heavy spandrel beams
+    float vMullion = smoothstep(0.06, 0.11, bayF.x) * smoothstep(0.06, 0.11, 1.0 - bayF.x);
+    float hSpandrel = smoothstep(0.15, 0.22, bayF.y) * smoothstep(0.10, 0.16, 1.0 - bayF.y);
+    float glassMask = vMullion * hSpandrel;
+
+    // Fine horizontal server-rack cooling louver slats across glass
+    float louver = 0.72 + 0.28 * smoothstep(0.15, 0.35, fract(mUV.y * 4.2));
+    float paneRnd = hash12(bayId + vec2(seed * 37.1, float(bldgId) * 5.9));
+
+    baseAlbedo = mix(u_metalBase * 1.08, u_glassBase * (0.65 + 0.55 * paneRnd), glassMask);
+    roughness = mix(0.24, 0.07 + 0.05 * paneRnd, glassMask);
+    metallic = mix(0.92, 0.30, glassMask);
+    skyReflStrength = mix(0.22, 0.75, glassMask);
+
+    if (online > 0.5 && glassMask > 0.05 && abs(N.y) < 0.5) {
+      // Interior parallax layer 1: Deeply recessed fine IBM Z server-blade LED arrays
+      vec2 par1 = mUV - (Vts.xy / Vts.z) * 0.45;
+      vec2 rackCoord = par1 / baySize;
+      vec2 rackId = floor(rackCoord);
+      vec2 rackF = fract(rackCoord);
+
+      float colSpd = (0.75 + 2.1 * loadVal) * (0.5 + 0.9 * hash12(vec2(rackId.x, seed * 29.0)));
+      float scrollY = rackCoord.y * 8.0 + u_time * colSpd * (mod(rackId.x, 2.0) < 0.5 ? 1.0 : -0.65);
+      // High-density horizontal server-blade register LEDs (10 cols x fine rows per bay!)
+      vec2 ledCell = vec2(floor(rackF.x * 10.0), floor(scrollY));
+      vec2 ledF = vec2(fract(rackF.x * 10.0), fract(scrollY));
+
+      float bitVal = hash12(ledCell + vec2(rackId.x * 17.0, seed * 53.0));
+      float bitOn = step(1.0 - (0.14 + 0.46 * loadVal), bitVal);
+      float ledMask = smoothstep(0.16, 0.30, ledF.x) * smoothstep(0.16, 0.30, 1.0 - ledF.x)
+                    * smoothstep(0.24, 0.40, ledF.y) * smoothstep(0.24, 0.40, 1.0 - ledF.y);
+
+      // Authentic dark skyscraper architectural rhythm (clusters of active floors vs moody dark floors!)
+      float floorActive = step(0.46 - 0.24 * loadVal, hash12(vec2(floor(rackCoord.y), seed * 31.7 + float(bldgId) * 3.1)));
+      float paneActive  = step(0.32 - 0.15 * loadVal, paneRnd);
+      float majorDeck   = smoothstep(0.88, 0.98, sin(v_worldPos.y * 0.48 + seed * 14.0) * 0.5 + 0.5);
+      float bayAct = clamp(floorActive * paneActive * (0.45 + 0.55 * paneRnd) + majorDeck * 0.72, 0.0, 1.0);
+
+      // Sleek horizontal blade chassis status bar
+      float bladeLine = smoothstep(0.78, 0.84, rackF.y) * smoothstep(0.90, 0.85, rackF.y) * bayAct;
+
+      // Interior parallax layer 2: Subtle volumetric glowing core spine behind glass
+      vec2 par2 = mUV - (Vts.xy / Vts.z) * 1.35;
+      float coreWave = 0.5 + 0.5 * sin(par2.y * 0.36 - u_time * (1.4 + loadVal * 2.5) + seed * 7.0);
+      float innerSpine = exp(-abs(fract(par2.x * 0.16) - 0.5) * 9.0) * (0.22 + 0.78 * coreWave);
+
+      vec3 regCol = mix(towerAccent, towerHi, step(0.76, bitVal));
+      if (bldgId >= 5 && hash12(vec2(bayId.y, seed * 71.0)) > 0.86) {
+        regCol = mix(regCol, u_secondary, 0.65);
+      }
+
+      // DARK HORSE molten thermal transition on upper floors
+      float heatMask = 0.0;
+      if (thermal > 0.05) {
+        float hHeat = smoothstep(0.24, 0.84, hNorm);
+        heatMask = clamp(hHeat * thermal, 0.0, 1.0);
+        vec3 molten = mix(u_amber, u_crimson, smoothstep(0.38, 0.90, hNorm));
+        regCol = mix(regCol, molten, heatMask);
+      }
+
+      float nightDim = (bldgId < 5) ? (1.0 - 0.16 * u_night) : (1.0 - 0.45 * u_night);
+      float heroScale = (bldgId < 5) ? 1.25 : 0.78;
+
+      vec3 interior = vec3(0.0);
+      interior += regCol * bitOn * ledMask * bayAct * (1.25 + 0.75 * loadVal);
+      interior += mix(towerHi, u_amber, heatMask) * bladeLine * 0.48;
+      interior += mix(towerAccent, u_crimson, heatMask) * innerSpine * (0.28 + 0.38 * loadVal);
+
+      emissive += interior * glassMask * louver * nightDim * heroScale * (0.5 + 0.5 * NdotV);
+    }
+
+    // SIGNATURE NORTH STAR MOTIF: Blazing molten jagged Voronoi thermal cracks across DARK HORSE facade!
+    if (bldgId == 1 && thermal > 0.15 && abs(N.y) < 0.5) {
+      float crackZone = smoothstep(0.22, 0.44, hNorm) * smoothstep(0.96, 0.78, hNorm);
+      // Domain-warp UV slightly for lightning-bolt jaggedness
+      vec2 warp = vec2(sin(mUV.y * 0.85 + 1.2) * 0.45, cos(mUV.x * 0.72) * 0.35);
+      float cEdge1 = voronoiCrack((mUV + warp) * 0.24 + vec2(3.1, 1.7));
+      float cEdge2 = voronoiCrack((mUV - warp * 0.6) * 0.48 + vec2(7.4, 5.2));
+      float crackMain = (1.0 - smoothstep(0.0, 0.055 + 0.025 * u_spike, cEdge1));
+      float crackFine = (1.0 - smoothstep(0.0, 0.032, cEdge2)) * 0.65;
+      float crackMask = clamp(crackMain + crackFine, 0.0, 1.0) * crackZone;
+      // Glowing molten ember aura bordering the cracks
+      float crackGlow = exp(-cEdge1 * 7.5) * crackZone * 0.75;
+
+      float throb = 0.78 + 0.35 * sin(u_time * (4.6 + 3.0 * u_spike) - mUV.y * 0.45);
+      vec3 crackCol = mix(u_crimson, u_amber, smoothstep(0.25, 0.85, crackMain));
+      crackCol = mix(crackCol, vec3(1.0, 0.96, 0.82), pow(crackMain, 3.0) * 0.85);
+      emissive += (crackCol * crackMask * 4.4 + mix(u_crimson, u_amber, 0.35) * crackGlow * 1.45) * thermal * throb;
+    }
+  }
+  // -------------------------------------------------------------------------
+  // PART TYPE 1: BRUSHED DARK-TITANIUM EXOSKELETON, PIPES & DARTH LATTICE
+  // -------------------------------------------------------------------------
+  else if (partType == 1) {
+    float plateSeam = smoothstep(0.025, 0.06, fract(v_worldPos.y * 0.48));
+    baseAlbedo = u_metalBase * (0.72 + 0.36 * plateSeam);
+    roughness = 0.22;
+    metallic = 0.94;
+    skyReflStrength = 0.44;
+
+    // Subtle molten heat glow bleeding into titanium armor ribs on DARK HORSE upper torso
+    if (bldgId == 1 && thermal > 0.2) {
+      float heatBleed = smoothstep(0.42, 0.92, hNorm) * thermal;
+      emissive += mix(u_crimson, u_amber, 0.45) * pow(1.0 - NdotV, 2.6) * heatBleed * 0.55;
+    } else if (online > 0.5 && bldgId < 4) {
+      float edgePulse = 0.5 + 0.5 * sin(v_worldPos.y * 0.32 - u_time * 2.4 + seed * 6.0);
+      emissive += towerAccent * pow(1.0 - NdotV, 3.5) * (0.09 + 0.08 * edgePulse) * (1.0 - 0.3 * u_night);
+    }
+  }
+  // -------------------------------------------------------------------------
+  // PART TYPE 2: ILLUMINATED MECHANICAL CORNICE DECKS & SKYBRIDGE BANDS
+  // -------------------------------------------------------------------------
+  else if (partType == 2) {
+    baseAlbedo = u_metalBase * 0.85;
+    roughness = 0.18;
+    metallic = 0.88;
+    if (online > 0.5) {
+      float scan = 0.65 + 0.35 * sin(v_uv.x * 1.5 - u_time * 4.0 + seed * 8.0);
+      float seg = smoothstep(0.08, 0.18, fract(v_uv.x * 0.85));
+      vec3 bandCol = mix(towerAccent, towerHi, 0.55);
+      if (thermal > 0.15 && hNorm > 0.42) {
+        bandCol = mix(u_amber, u_crimson, smoothstep(0.50, 0.90, hNorm));
+      }
+      float str = (bldgId < 5 ? 1.55 : 0.82) * (1.0 - 0.28 * u_night);
+      emissive += bandCol * seg * scan * str;
+    }
+  }
+  // -------------------------------------------------------------------------
+  // PART TYPE 3: RECESSED COOLING LOUVERS / THERMAL RADIATOR BANKS
+  // -------------------------------------------------------------------------
+  else if (partType == 3) {
+    float slat = smoothstep(0.28, 0.44, fract(v_worldPos.y * 3.0));
+    baseAlbedo = u_metalBase * 0.45;
+    roughness = 0.32;
+    if (online > 0.5) {
+      vec3 ventCol = (thermal > 0.15 && hNorm > 0.28)
+        ? mix(u_amber, u_crimson, smoothstep(0.42, 0.88, hNorm))
+        : mix(towerAccent, u_secondary, 0.35);
+      float glow = (1.0 - slat) * (0.75 + 0.55 * pulse) * (0.95 + thermal * 1.65);
+      emissive += ventCol * glow * (1.0 - 0.25 * u_night);
+    }
+  }
+  // -------------------------------------------------------------------------
+  // PART TYPE 4: ROOFTOP AVIATION STROBES & DARTH SOLITARY CRIMSON BEACON
+  // -------------------------------------------------------------------------
+  else if (partType == 4) {
+    baseAlbedo = vec3(0.08);
+    roughness = 0.10;
+    if (bldgId == 4) {
+      // DARTH: intense solitary pulsing crimson aviation beacon atop wireframe lattice tower!
+      float slowBlink = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(u_time * 2.1), 2.5);
+      emissive = mix(u_crimson, vec3(1.0, 0.45, 0.38), 0.35) * (2.6 + 6.5 * slowBlink);
+    } else if (thermal > 0.25) {
+      float fastWarn = pow(0.5 + 0.5 * sin(u_time * (5.6 + 3.2 * u_spike) + seed * 10.0), 2.0);
+      emissive = mix(u_amber, u_crimson, 0.55) * (1.8 + 4.5 * fastWarn);
+    } else {
+      float strobe = pow(0.5 + 0.5 * sin(u_time * 2.8 + seed * 22.0), 4.0);
+      emissive = mix(towerHi, vec3(1.0), 0.4) * (1.1 + 3.2 * strobe);
+    }
+  }
+  // -------------------------------------------------------------------------
+  // PART TYPE 5: DARK HORSE BLAZING MOLTEN THERMAL COLLAR BAND
+  // -------------------------------------------------------------------------
+  else {
+    baseAlbedo = u_metalBase * 0.3;
+    roughness = 0.15;
+    float throb = 0.84 + 0.22 * sin(u_time * (5.2 + 3.0 * u_spike) + v_uv.x * 0.8);
+    vec3 molten = mix(u_crimson, u_amber, 0.42 + 0.20 * sin(v_uv.x * 1.6));
+    molten = mix(molten, vec3(1.0, 0.82, 0.46), 0.22 * throb);
+    emissive = molten * (2.05 + 1.15 * u_spike) * throb;
+  }
+
+  // -------------------------------------------------------------------------
+  // PHYSICALLY-INSPIRED LIGHTING, FRESNEL & REAL-TIME POINT LIGHTS
+  // -------------------------------------------------------------------------
+  float ambScale = mix(1.0, 0.45, u_night);
+  vec3 hemiAmb = mix(u_fogColor * 0.55, u_skyHorizon * 1.15, N.y * 0.5 + 0.5) * ambScale;
+  vec3 col = baseAlbedo * hemiAmb;
+
+  float specPow = mix(112.0, 20.0, roughness);
+  float specKey = pow(max(dot(N, Hkey), 0.0), specPow);
+  float specRim = pow(max(dot(N, Hrim), 0.0), specPow * 0.75);
+  vec3 specTint = mix(vec3(0.4), baseAlbedo * 2.8 + towerHi * 0.32, metallic);
+
+  col += baseAlbedo * (NdotL * 0.42 + NdotRim * 0.22) * u_skyHorizon * 2.0 * ambScale;
+  col += specTint * (specKey * 0.52 + specRim * 0.95) * mix(u_skyHorizon, u_bright, 0.48) * (1.0 - 0.28 * u_night);
+
+  // Fresnel sky/canyon grazing reflection
+  vec3 R = reflect(-V, N);
+  float reflH = exp(-abs(R.y) * 5.2);
+  vec3 envRefl = mix(u_fogColor * 0.9, u_skyHorizon * 2.1 + u_bright * 0.22, reflH);
+  col += envRefl * fresnel * skyReflStrength * (1.0 - 0.25 * u_night);
+
+  // 6 real-time dynamic point lights (Dark Horse thermal core + Workstation + active lightning flashes!)
+  for (int i = 0; i < 6; i++) {
+    float intensity = u_lightCol[i].a;
+    if (intensity <= 0.001) continue;
+    vec3 toL = u_lightPos[i].xyz - v_worldPos;
+    float distSq = dot(toL, toL) + 10.0;
+    float radius = max(u_lightPos[i].w, 1.0);
+    float atten = intensity / (1.0 + distSq / (radius * radius));
+    vec3 L = normalize(toL);
+    float diff = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float sp = pow(max(dot(N, H), 0.0), specPow * 0.82);
+    col += (baseAlbedo * diff * 1.85 + specTint * sp * 1.65) * u_lightCol[i].rgb * atten;
+  }
+
+  // Street-level plinth AO
+  float groundAO = smoothstep(0.0, 3.8, v_worldPos.y);
+  col *= (0.45 + 0.55 * groundAO);
+  col += emissive;
+
+  // Deep volumetric atmospheric depth + low-altitude canyon mist (keeps DARTH haunting in the mist!)
+  float dist = length(u_cameraPos - v_worldPos);
+  float distFog = 1.0 - exp(-pow(dist * 0.0066, 1.55));
+  float lowMist = exp(-max(v_worldPos.y, 0.0) * 0.085) * (1.0 - exp(-dist * 0.015)) * 0.62;
+  float fogAmt = clamp(distFog + lowMist, 0.0, 0.90);
+
+  vec3 fogTarget = mix(u_fogColor, u_skyHorizon * 0.72, smoothstep(0.0, 36.0, v_worldPos.y));
+  col = mix(col, fogTarget, fogAmt);
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+  // 3) Glossy Wet-Obsidian Circuit-Board Canyon Floor Shader
+  //    Mirror-sharp planar reflections + razor-crisp 45°/90° cyan/copper PCB traces
+  const FLOOR_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_pos;
+uniform mat4 u_viewProj;
+out vec3 v_worldPos;
+void main() {
+  v_worldPos = a_pos;
+  gl_Position = u_viewProj * vec4(a_pos, 1.0);
+}
+`;
+
+  const FLOOR_FS = `#version 300 es
+precision highp float;
+
+in vec3 v_worldPos;
+out vec4 fragColor;
+
+uniform sampler2D u_reflTex;
+uniform vec2 u_resolution;
+uniform vec3 u_cameraPos;
+uniform float u_time;
+uniform float u_night;
+uniform float u_spike;
+
+uniform vec3 u_fogColor;
+uniform vec3 u_skyHorizon;
+uniform vec3 u_primary;
+uniform vec3 u_bright;
+uniform vec3 u_secondary;
+uniform vec3 u_amber;
+uniform vec3 u_crimson;
+uniform vec3 u_floorBase;
+
+uniform vec4 u_lightPos[6];
+uniform vec4 u_lightCol[6];
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float gridLine(float coord, float width) {
+  float d = abs(fract(coord - 0.5) - 0.5);
+  float fw = max(fwidth(coord), 0.0012);
+  return 1.0 - smoothstep(width - fw, width + fw, d);
+}
+
+void main() {
+  vec2 p = v_worldPos.xz;
+  vec3 V = normalize(u_cameraPos - v_worldPos);
+  float dist = length(u_cameraPos - v_worldPos);
+
+  float detailFade = exp(-dist * 0.011);
+  float midFade = exp(-dist * 0.0052);
+
+  // -------------------------------------------------------------------------
+  // 1. MULTI-LANE 45°/90° PRINTED CIRCUIT BOARD TRACES (NORTH STAR CANYON FLOOR!)
+  // -------------------------------------------------------------------------
+  // Parallel longitudinal data bus bundles sweeping down the grand boulevard
+  float absX = abs(p.x);
+  // Crisp parallel PCB trace buses every 1.1m with 45-degree chicane jogs along Z!
+  float jog = clamp(sin(p.y * 0.14) * 1.4, -0.8, 0.8);
+  float busCoord = p.x * 0.85 + jog * smoothstep(2.0, 10.0, absX);
+  float busTraces = gridLine(busCoord, 0.045) * smoothstep(26.0, 2.0, absX);
+
+  // Macro 8m obsidian circuit slab seams
+  float macroGrid = max(gridLine(p.x / 8.0, 0.018), gridLine(p.y / 8.0, 0.018));
+
+  // Medium 2.8m PCB trace cells with crisp 45° mitered bends + solder via rings
+  vec2 cellUV = p * 0.36;
+  vec2 cellId = floor(cellUV);
+  vec2 cf = fract(cellUV) - 0.5;
+  float rnd = hash21(cellId);
+
+  float trace = 0.0;
+  float viaPad = 0.0;
+  if (rnd < 0.38) {
+    // Dual parallel 45-degree chamfered PCB bus traces
+    float d1 = abs(abs(cf.x) + abs(cf.y) - 0.44);
+    float d2 = abs(abs(cf.x) + abs(cf.y) - 0.28);
+    trace = max(1.0 - smoothstep(0.014, 0.032, d1), 1.0 - smoothstep(0.014, 0.032, d2));
+  } else if (rnd < 0.72) {
+    // 3-lane parallel micro-bus + circular via terminal
+    float ax = (rnd < 0.55) ? cf.x : cf.y;
+    float b1 = 1.0 - smoothstep(0.012, 0.025, abs(ax));
+    float b2 = 1.0 - smoothstep(0.012, 0.025, abs(abs(ax) - 0.14));
+    trace = max(b1, b2);
+    float vr = length(cf - vec2(0.14, 0.22));
+    viaPad = (1.0 - smoothstep(0.045, 0.065, vr)) * smoothstep(0.018, 0.030, vr);
+  } else {
+    // Orthogonal L-elbow trace + glowing via pad
+    float l1 = (1.0 - smoothstep(0.014, 0.028, abs(cf.x - 0.16))) * step(-0.16, cf.y);
+    float l2 = (1.0 - smoothstep(0.014, 0.028, abs(cf.y + 0.16))) * step(cf.x, 0.16);
+    trace = max(l1, l2);
+    float vr = length(cf - vec2(0.16, -0.16));
+    viaPad = (1.0 - smoothstep(0.052, 0.072, vr)) * smoothstep(0.022, 0.034, vr);
+  }
+  trace *= detailFade;
+  viaPad *= detailFade;
+
+  // Wet obsidian puddle roughness variation (mirror-smooth puddles vs etched satin traces)
+  float puddle = smoothstep(0.28, 0.72, noise2(p * 0.22));
+  float microN = noise2(p * 1.45);
+  float fineN  = noise2(p * 4.8);
+  vec2 normalPerturb = vec2(
+    (microN - 0.5) * 0.008 * (1.0 - 0.6 * puddle) + (trace + busTraces) * 0.006,
+    (fineN  - 0.5) * 0.008 * (1.0 - 0.6 * puddle) + (trace + busTraces) * 0.006
+  );
+  vec3 N = normalize(vec3(normalPerturb.x * 5.0, 1.0, normalPerturb.y * 5.0));
+  float NdotV = max(dot(N, V), 0.02);
+  float fresnel = pow(1.0 - NdotV, 3.6);
+
+  // -------------------------------------------------------------------------
+  // 2. MIRROR-SHARP REAL-TIME PLANAR REFLECTION OF TOWERS & LIGHTNING
+  // -------------------------------------------------------------------------
+  vec2 screenUV = gl_FragCoord.xy / u_resolution;
+  vec2 reflUV = clamp(screenUV + normalPerturb * (0.45 + 0.55 * detailFade), vec2(0.002), vec2(0.998));
+  vec3 reflCol = texture(u_reflTex, reflUV).rgb * 0.56
+               + texture(u_reflTex, clamp(reflUV + vec2(0.0018, 0.0024), vec2(0.002), vec2(0.998))).rgb * 0.22
+               + texture(u_reflTex, clamp(reflUV - vec2(0.0018, 0.0024), vec2(0.002), vec2(0.998))).rgb * 0.22;
+
+  float wetness = mix(0.88, 0.46, clamp(trace * 0.6 + (1.0 - puddle) * 0.35, 0.0, 1.0));
+  float reflStrength = mix(0.28, 0.82, fresnel) * wetness;
+
+  vec3 col = u_floorBase * (0.55 + 0.40 * microN);
+  col += min(reflCol, vec3(2.2)) * reflStrength * 0.76;
+
+  // Dynamic point light specular pools on wet obsidian (capped to keep rich jet-black wet contrast!)
+  float roughFloor = mix(0.11, 0.34, (1.0 - puddle) * 0.65 + trace * 0.35);
+  float specPow = mix(130.0, 24.0, roughFloor);
+  for (int i = 0; i < 6; i++) {
+    float intensity = u_lightCol[i].a;
+    if (intensity <= 0.001) continue;
+    vec3 toL = u_lightPos[i].xyz - v_worldPos;
+    float distSq = dot(toL, toL) + 18.0;
+    float radius = max(u_lightPos[i].w, 1.0);
+    float atten = intensity / (1.0 + distSq / (radius * radius));
+    vec3 L = normalize(toL);
+    float diff = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float sp = pow(max(dot(N, H), 0.0), specPow);
+    col += (u_floorBase * 2.2 * diff + wetness * min(sp * 0.85, 1.15)) * u_lightCol[i].rgb * atten;
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. NORTH STAR LEFT-CYAN / RIGHT-COPPER-AMBER PCB TRACE ILLUMINATION!
+  // -------------------------------------------------------------------------
+  float nightScale = mix(1.0, 0.55, u_night);
+  // Left canyon side (WORKSTATION) glows electric cobalt-cyan; right side (DARK HORSE) glows warm copper-amber!
+  float rightSide = smoothstep(-2.0, 14.0, p.x);
+  float dhProx = exp(-length(p - vec2(15.0, -10.0)) * 0.055);
+  vec3 coolTrace = mix(u_primary, u_bright, 0.45);
+  vec3 warmTrace = mix(u_amber, u_crimson, 0.25 + 0.45 * dhProx);
+  vec3 traceCol = mix(coolTrace, warmTrace, clamp(rightSide * 0.78 + dhProx * 0.65, 0.0, 1.0));
+
+  float travelPulse1 = pow(0.5 + 0.5 * sin(p.y * 0.36 + u_time * (4.8 + 2.8 * u_spike) + p.x * 0.5), 6.0);
+  float travelPulse2 = pow(0.5 + 0.5 * sin(length(p) * 0.22 - u_time * 3.2), 5.0);
+
+  vec3 pcbGlow = vec3(0.0);
+  pcbGlow += traceCol * busTraces * (0.34 + 1.15 * travelPulse1) * midFade;
+  pcbGlow += traceCol * trace * (0.38 + 0.85 * travelPulse2);
+  pcbGlow += mix(traceCol, vec3(1.0, 0.96, 0.90), 0.35) * viaPad * 1.25;
+  pcbGlow += traceCol * macroGrid * 0.28 * midFade;
+
+  // Center canyon specular lightning reflection corridor glow
+  float centerShimmer = exp(-absX * 0.28) * (0.14 + 0.35 * travelPulse1) * midFade;
+  pcbGlow += mix(u_primary, u_bright, 0.55) * centerShimmer;
+
+  // Thermal lava bleed beneath DARK HORSE base
+  pcbGlow += mix(u_amber, u_crimson, 0.55) * dhProx * (0.28 + 0.75 * trace + 0.55 * busTraces) * (1.0 + 0.85 * u_spike);
+
+  col += pcbGlow * nightScale;
+
+  // Smooth atmospheric distance mist into horizon
+  float fogAmt = clamp(1.0 - exp(-pow(dist * 0.0072, 1.50)), 0.0, 0.96);
+  vec3 fogTarget = mix(u_fogColor, u_skyHorizon * 0.65, 0.35);
+  col = mix(col, fogTarget, fogAmt);
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+  // 4) Elevated Curved Multi-Lane Fiber-Optic Data Highways Shader (North Star Aerial Motif!)
+  const HIGHWAY_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_norm;
+layout(location = 2) in vec4 a_uvKind; // x: arcT (0..1), y: across (-1..1), z: kind (0 cyan/emerald, 1 cyan/amber, 2 bottleneck->DH), w: speed
+uniform mat4 u_viewProj;
+uniform float u_mirrorSign;
+out vec3 v_worldPos;
+out vec3 v_norm;
+out vec4 v_uvKind;
+void main() {
+  v_worldPos = a_pos;
+  v_norm = a_norm;
+  v_uvKind = a_uvKind;
+  gl_Position = u_viewProj * vec4(a_pos.x, a_pos.y * u_mirrorSign, a_pos.z, 1.0);
+}
+`;
+
+  const HIGHWAY_FS = `#version 300 es
+precision highp float;
+in vec3 v_worldPos;
+in vec3 v_norm;
+in vec4 v_uvKind;
+out vec4 fragColor;
+
+uniform vec3 u_cameraPos;
+uniform float u_mirrorSign;
+uniform float u_time;
+uniform float u_night;
+uniform float u_spike;
+uniform vec3 u_fogColor;
+uniform vec3 u_primary;
+uniform vec3 u_bright;
+uniform vec3 u_secondary;
+uniform vec3 u_amber;
+uniform vec3 u_crimson;
+
+void main() {
+  if (u_mirrorSign < 0.0 && v_worldPos.y < -0.02) discard;
+
+  float t = v_uvKind.x;
+  float across = v_uvKind.y; // -1..+1 across multi-lane highway deck
+  int kind = int(v_uvKind.z + 0.5);
+  float spd = v_uvKind.w * (1.0 + 0.55 * u_spike);
+
+  float absA = abs(across);
+  // Dark structural highway deck + 4 razor-sharp glowing fiber-optic traffic lanes!
+  float railEdge = smoothstep(0.84, 0.96, absA);
+  float lane1 = exp(-abs(across + 0.58) * 18.0);
+  float lane2 = exp(-abs(across + 0.18) * 20.0);
+  float lane3 = exp(-abs(across - 0.18) * 20.0);
+  float lane4 = exp(-abs(across - 0.58) * 18.0);
+
+  // High-speed directional light-trail pulses racing along each lane in opposite directions!
+  float flowF1 = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * 48.0 - u_time * spd * 1.15), 4.0);
+  float flowF2 = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * 62.0 - u_time * spd * 1.45 + 2.1), 5.0);
+  float flowR1 = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * 54.0 + u_time * spd * 1.25 + 4.0), 4.0);
+  float flowR2 = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * 40.0 + u_time * spd * 0.95 + 1.3), 5.0);
+
+  vec3 colA = u_bright;
+  vec3 colB = u_secondary;
+  if (kind == 1) {
+    colA = u_bright;
+    colB = u_amber;
+  } else if (kind == 2) {
+    // Bottleneck feed curving into DARK HORSE: transitions into glowing crimson-amber congestion!
+    float jam = smoothstep(0.55, 0.95, t);
+    colA = mix(u_bright, u_amber, jam);
+    colB = mix(u_secondary, u_crimson, jam);
+  }
+
+  vec3 deckBase = vec3(0.015, 0.025, 0.042);
+  vec3 emissive = vec3(0.0);
+  emissive += colA * (lane1 * flowF1 + lane2 * flowF2) * 1.65;
+  emissive += colB * (lane3 * flowR1 + lane4 * flowR2) * 1.65;
+  emissive += mix(colA, vec3(1.0), 0.35) * railEdge * 0.78;
+
+  // Fade highway ends smoothly into tower docking ports
+  float endFade = smoothstep(0.0, 0.04, t) * smoothstep(1.0, 0.96, t);
+  vec3 col = deckBase + emissive * (0.45 + 0.55 * endFade) * mix(1.0, 0.70, u_night);
+
+  float dist = length(u_cameraPos - v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * 0.0066, 1.50)), 0.0, 0.92);
+  col = mix(col, u_fogColor, fogAmt);
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+  // 5) Translucent Volumetric Rings Shader (Additive HDR!)
+  //    Used for: (a) WORKSTATION Volumetric Holographic Halo Rings
+  //              (b) DARK HORSE Molten Crimson Bottleneck Shockwave Discs
+  //              (c) WORKSTATION Rising Vertical Code-Matrix Wisps
+  const HOLO_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec2 a_uv;
+uniform mat4 u_viewProj;
+uniform mat4 u_model;
+uniform float u_mirrorSign;
+out vec3 v_worldPos;
+out vec2 v_uv;
+void main() {
+  vec4 wp = u_model * vec4(a_pos, 1.0);
+  v_worldPos = wp.xyz;
+  v_uv = a_uv;
+  gl_Position = u_viewProj * vec4(wp.x, wp.y * u_mirrorSign, wp.z, 1.0);
+}
+`;
+
+  const HOLO_FS = `#version 300 es
+precision highp float;
+in vec3 v_worldPos;
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform float u_mirrorSign;
+uniform float u_time;
+uniform float u_mode;    // 0: Workstation Holo Halo, 1: Dark Horse Shockwave Disc, 2: Vertical Code Wisp
+uniform float u_night;
+uniform float u_spike;
+uniform vec3 u_primary;
+uniform vec3 u_bright;
+uniform vec3 u_amber;
+uniform vec3 u_crimson;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  if (u_mirrorSign < 0.0 && v_worldPos.y < -0.02) discard;
+
+  vec2 c = v_uv * 2.0 - 1.0;
+  float r = length(c);
+  float ang = atan(c.y, c.x);
+
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+
+  if (u_mode < 0.5) {
+    // WORKSTATION VOLUMETRIC HOLOGRAPHIC TELEMETRY HALO RINGS (North Star Canyon Dive!)
+    if (r > 1.0 || r < 0.52) discard;
+    float ring1 = exp(-abs(r - 0.94) * 58.0);
+    float ring2 = exp(-abs(r - 0.80) * 44.0);
+    float ring3 = exp(-abs(r - 0.66) * 52.0);
+    // Fine telemetry tick-marks & segmented arc dashes
+    float ticks = step(0.45, fract(ang * 24.0 / 6.28318 + u_time * 0.12));
+    float dashes = smoothstep(0.15, 0.25, fract(ang * 6.0 / 6.28318 - u_time * 0.18));
+    float sweep = 0.45 + 0.55 * sin(ang * 2.0 - u_time * 2.4);
+    float softSheet = smoothstep(0.54, 0.78, r) * smoothstep(1.0, 0.84, r) * 0.14;
+
+    float pat = ring1 * (0.45 + 0.55 * dashes) + ring2 * (0.35 + 0.65 * ticks) + ring3 * 0.75 + softSheet;
+    col = mix(u_primary, u_bright, 0.55 + 0.45 * ring1);
+    col = mix(col, vec3(0.88, 0.98, 1.0), ring1 * 0.45);
+    alpha = pat * sweep * 1.15 * mix(1.0, 0.72, u_night);
+  }
+  else if (u_mode < 1.5) {
+    // DARK HORSE MOLTEN CRIMSON BOTTLENECK SHOCKWAVE RINGS (North Star Aerial!)
+    if (r > 1.0 || r < 0.26) discard;
+    float wave1 = exp(-abs(r - (0.34 + fract(u_time * (0.28 + 0.14 * u_spike)) * 0.64)) * 28.0);
+    float wave2 = exp(-abs(r - (0.34 + fract(u_time * (0.28 + 0.14 * u_spike) + 0.5) * 0.64)) * 24.0);
+    float coreRing = exp(-abs(r - 0.45) * 20.0);
+    float swirl = 0.55 + 0.45 * sin(ang * 5.0 + r * 14.0 - u_time * (3.6 + 2.5 * u_spike));
+    float outerFade = smoothstep(1.0, 0.55, r) * smoothstep(0.26, 0.36, r);
+
+    float energy = (coreRing * 1.05 + (wave1 + wave2) * 0.85 + outerFade * 0.16) * swirl * outerFade;
+    col = mix(u_crimson, u_amber, clamp(coreRing * 0.55 + wave1 * 0.30, 0.0, 1.0));
+    col = mix(col, vec3(1.0, 0.78, 0.52), pow(coreRing, 3.0) * 0.35);
+    alpha = energy * (1.05 + 0.52 * u_spike) * mix(1.0, 0.72, u_night);
+  }
+  else {
+    // WORKSTATION RISING VOLUMETRIC CODE-MATRIX WISPS (North Star Canyon Dive!)
+    float edgeX = smoothstep(0.0, 0.22, v_uv.x) * smoothstep(1.0, 0.78, v_uv.x);
+    float edgeY = smoothstep(0.0, 0.18, v_uv.y) * smoothstep(1.0, 0.18, v_uv.y);
+    vec2 grid = vec2(v_uv.x * 16.0, v_uv.y * 34.0 - u_time * 3.8);
+    vec2 cid = floor(grid);
+    vec2 cf = fract(grid);
+    float colOn = step(0.45, hash12(vec2(cid.x, 11.3)));
+    float glyph = step(0.42, hash12(cid))
+                * smoothstep(0.18, 0.34, cf.x) * smoothstep(0.18, 0.34, 1.0 - cf.x)
+                * smoothstep(0.22, 0.38, cf.y) * smoothstep(0.22, 0.38, 1.0 - cf.y);
+    float wispBeam = exp(-abs(v_uv.x - 0.5) * 4.5) * 0.16;
+    col = mix(u_primary, u_bright, 0.65);
+    alpha = (glyph * colOn * 0.85 + wispBeam) * edgeX * edgeY * 0.85 * mix(1.0, 0.65, u_night);
+  }
+
+  fragColor = vec4(col * alpha, 1.0);
+}
+`;
+
+  // 6) Instanced 3D Luminous Data Packets, Drones & Tiny Spark Embers (Additive HDR)
+  const STREAK_VS = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 a_quad;
+layout(location = 1) in vec3 a_instPos;
+layout(location = 2) in vec3 a_instDir;
+layout(location = 3) in vec2 a_instSize;
+layout(location = 4) in vec4 a_instColor;
+
+uniform mat4 u_viewProj;
+uniform vec3 u_cameraPos;
+uniform float u_mirrorSign;
+
+out vec2 v_uv;
+out vec4 v_color;
+out float v_worldY;
+
+void main() {
+  vec3 pos = a_instPos;
+  v_worldY = pos.y;
+  vec3 mPos = vec3(pos.x, pos.y * u_mirrorSign, pos.z);
+  vec3 mDir = normalize(vec3(a_instDir.x, a_instDir.y * u_mirrorSign, a_instDir.z) + vec3(0.0001));
+  vec3 toCam = normalize(u_cameraPos - mPos);
+  vec3 side = normalize(cross(mDir, toCam));
+  if (length(side) < 0.001) side = vec3(1.0, 0.0, 0.0);
+
+  vec3 worldOff = mDir * (a_quad.x * a_instSize.x) + side * (a_quad.y * a_instSize.y);
+  gl_Position = u_viewProj * vec4(mPos + worldOff, 1.0);
+  v_uv = a_quad;
+  v_color = a_instColor;
+}
+`;
+
+  const STREAK_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec4 v_color;
+in float v_worldY;
+out vec4 fragColor;
+
+uniform float u_mirrorSign;
+
+void main() {
+  if (u_mirrorSign < 0.0 && v_worldY < -0.05) discard;
+  float r2 = dot(v_uv, v_uv);
+  if (r2 > 1.0) discard;
+  float core = exp(-r2 * 7.5);
+  float halo = pow(1.0 - r2, 2.6);
+  float taper = smoothstep(-1.0, 0.45, v_uv.x);
+  vec3 col = mix(v_color.rgb, vec3(1.0, 0.99, 0.96), core * 0.72);
+  float alpha = (core * 1.45 + halo * 0.58) * (0.42 + 0.58 * taper) * v_color.a;
+  fragColor = vec4(col * alpha, 1.0);
+}
+`;
+
+  // 7) Razor-Sharp 3D Multi-Branch Forked Plasma Lightning Ribbon Shader (Additive HDR)
+  const BOLT_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_tangent;
+layout(location = 2) in vec2 a_sideWidth;
+layout(location = 3) in vec4 a_color;
+
+uniform mat4 u_viewProj;
+uniform vec3 u_cameraPos;
+uniform float u_mirrorSign;
+
+out float v_side;
+out vec4 v_color;
+out float v_worldY;
+
+void main() {
+  v_worldY = a_pos.y;
+  vec3 mPos = vec3(a_pos.x, a_pos.y * u_mirrorSign, a_pos.z);
+  vec3 mTan = normalize(vec3(a_tangent.x, a_tangent.y * u_mirrorSign, a_tangent.z) + vec3(0.0001));
+  vec3 toCam = normalize(u_cameraPos - mPos);
+  vec3 right = normalize(cross(mTan, toCam));
+  gl_Position = u_viewProj * vec4(mPos + right * (a_sideWidth.x * a_sideWidth.y), 1.0);
+  v_side = a_sideWidth.x;
+  v_color = a_color;
+}
+`;
+
+  const BOLT_FS = `#version 300 es
+precision highp float;
+in float v_side;
+in vec4 v_color;
+in float v_worldY;
+out vec4 fragColor;
+
+uniform float u_mirrorSign;
+
+void main() {
+  if (u_mirrorSign < 0.0 && v_worldY < -0.05) discard;
+  float d = abs(v_side);
+  // Blinding thin white-hot plasma filament + luminous ionized outer glow sheath
+  float core = exp(-d * d * 36.0);
+  float sheath = exp(-d * 4.2);
+  vec3 col = mix(v_color.rgb, vec3(1.0, 0.99, 1.0), clamp(core * 1.25, 0.0, 1.0));
+  float energy = (core * 3.8 + sheath * 0.92) * v_color.a;
+  fragColor = vec4(col * energy, 1.0);
+}
+`;
+
+  // 8) Soft-Knee HDR Bright Extraction
+  const BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_tex;
+uniform float u_threshold;
+uniform float u_knee;
+
+void main() {
+  vec3 c = texture(u_tex, v_uv).rgb;
+  float br = max(c.r, max(c.g, c.b));
+  float soft = clamp(br - u_threshold + u_knee, 0.0, 2.0 * u_knee);
+  soft = (soft * soft) / (4.0 * u_knee + 0.0001);
+  float contrib = max(soft, br - u_threshold) / max(br, 0.0001);
+  fragColor = vec4(c * max(contrib, 0.0), 1.0);
+}
+`;
+
+  // 9) 9-Tap Separable Gaussian Blur
+  const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_tex;
+uniform vec2 u_dir;
+
+void main() {
+  const float w0 = 0.2270270270;
+  const float w1 = 0.1945945946;
+  const float w2 = 0.1216216216;
+  const float w3 = 0.0540540541;
+  const float w4 = 0.0162162162;
+  vec3 sum = texture(u_tex, v_uv).rgb * w0;
+  sum += (texture(u_tex, v_uv + u_dir * 1.0).rgb + texture(u_tex, v_uv - u_dir * 1.0).rgb) * w1;
+  sum += (texture(u_tex, v_uv + u_dir * 2.0).rgb + texture(u_tex, v_uv - u_dir * 2.0).rgb) * w2;
+  sum += (texture(u_tex, v_uv + u_dir * 3.0).rgb + texture(u_tex, v_uv - u_dir * 3.0).rgb) * w3;
+  sum += (texture(u_tex, v_uv + u_dir * 4.0).rgb + texture(u_tex, v_uv - u_dir * 4.0).rgb) * w4;
+  fragColor = vec4(sum, 1.0);
+}
+`;
+
+  // 10) Final Cinematic ACES Filmic Composite + Dual-Stage Bloom + Subtle Edge Chromatic Aberration
+  const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_sceneTex;
+uniform sampler2D u_bloomTight;
+uniform sampler2D u_bloomWide;
+uniform float u_time;
+uniform float u_exposure;
+uniform float u_stormFlash;
+
+vec3 acesFilm(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  vec2 centered = v_uv - 0.5;
+  float r2 = dot(centered, centered);
+
+  // Subtle cinema lens edge chromatic aberration
+  vec2 caOff = centered * r2 * (0.0040 + 0.0020 * u_stormFlash);
+  float r = texture(u_sceneTex, v_uv + caOff).r;
+  float g = texture(u_sceneTex, v_uv).g;
+  float b = texture(u_sceneTex, v_uv - caOff).b;
+  vec3 col = vec3(r, g, b);
+
+  // Energy-balanced dual-stage HDR bloom (tight crisp halo + wide atmospheric scatter)
+  vec3 bTight = texture(u_bloomTight, v_uv).rgb;
+  vec3 bWide  = texture(u_bloomWide,  v_uv).rgb;
+  col += bTight * 0.38 + bWide * 0.42;
+
+  col *= u_exposure;
+  col = acesFilm(col);
+
+  // Subtle dark cinematic edge vignette
+  float vig = smoothstep(0.92, 0.24, r2 * 1.15);
+  col *= mix(0.72, 1.0, vig);
+
+  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+  col += (hash12(gl_FragCoord.xy + fract(u_time) * 100.0) - 0.5) / 255.0;
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+  const progSky       = createProgram(FULLSCREEN_VS, SKY_FS,       'sky');
+  const progBldg      = createProgram(BLDG_VS,       BLDG_FS,      'bldg');
+  const progFloor     = createProgram(FLOOR_VS,      FLOOR_FS,     'floor');
+  const progHighway   = createProgram(HIGHWAY_VS,    HIGHWAY_FS,   'highway');
+  const progHolo      = createProgram(HOLO_VS,       HOLO_FS,      'holo');
+  const progStreak    = createProgram(STREAK_VS,     STREAK_FS,    'streak');
+  const progBolt      = createProgram(BOLT_VS,       BOLT_FS,      'bolt');
+  const progBright    = createProgram(FULLSCREEN_VS, BRIGHT_FS,    'bright');
+  const progBlur      = createProgram(FULLSCREEN_VS, BLUR_FS,      'blur');
+  const progComposite = createProgram(FULLSCREEN_VS, COMPOSITE_FS, 'composite');
+
+  // ---------------------------------------------------------------------------
+  // HERO FLEET MEGASTRUCTURES & 75-TOWER METROPOLIS GEOMETRY BUILDER
+  // ---------------------------------------------------------------------------
+  const HERO_TOWERS = [
+    {
+      id: 0,
+      name: 'WORKSTATION',
+      redactedName: 'NODE-01',
+      x: -13.5, z: -6.0,
+      w: 8.6, d: 8.6, h: 46.0,
+      accentMode: 0,
+      baseLoad: 0.62,
+      tag: '46% CPU · 58% GPU · 3 AGT'
+    },
+    {
+      id: 1,
+      name: 'DARK HORSE',
+      redactedName: 'NODE-02',
+      x: 14.5, z: -9.5,
+      w: 9.8, d: 9.6, h: 50.0,
+      accentMode: 2,
+      baseLoad: 0.91,
+      tag: '74% CPU · 89% GPU [BOTTLENECK]'
+    },
+    {
+      id: 2,
+      name: 'GROGU',
+      redactedName: 'NODE-03',
+      x: -29.0, z: -24.0,
+      w: 7.4, d: 7.4, h: 38.0,
+      accentMode: 1,
+      baseLoad: 0.44,
+      tag: '31% CPU · 44% GPU · 1 AGT'
+    },
+    {
+      id: 3,
+      name: 'LORE',
+      redactedName: 'NODE-04',
+      x: 28.5, z: -28.0,
+      w: 7.2, d: 7.2, h: 43.0,
+      accentMode: 1,
+      baseLoad: 0.84,
+      tag: '48% CPU · 84% GPU',
+      twinOffset: [10.4, -2.5],
+      twinH: 39.0
+    },
+    {
+      id: 4,
+      name: 'DARTH',
+      redactedName: 'NODE-05',
+      x: -1.5, z: -56.0,
+      w: 8.4, d: 8.4, h: 46.0,
+      accentMode: 3,
+      baseLoad: 0.0,
+      tag: 'OFFLINE · T3-LINKED'
+    }
+  ];
+
+  const STRIDE_FLOATS = 16;
+  const cityVerts = [];
+  const cityIndices = [];
+  let cityVertCount = 0;
+
+  function pushBox(cx, y0, cz, wx, hy, dz, meta0, meta1, skipBottom = true) {
+    const hx = wx * 0.5, hz = dz * 0.5;
+    const y1 = y0 + hy;
+    const faces = [
+      { n: [0, 0, 1],  pts: [[cx-hx,y0,cz+hz],[cx+hx,y0,cz+hz],[cx+hx,y1,cz+hz],[cx-hx,y1,cz+hz]], uSpan: wx, v0: y0, v1: y1 },
+      { n: [0, 0, -1], pts: [[cx+hx,y0,cz-hz],[cx-hx,y0,cz-hz],[cx-hx,y1,cz-hz],[cx+hx,y1,cz-hz]], uSpan: wx, v0: y0, v1: y1 },
+      { n: [1, 0, 0],  pts: [[cx+hx,y0,cz+hz],[cx+hx,y0,cz-hz],[cx+hx,y1,cz-hz],[cx+hx,y1,cz+hz]], uSpan: dz, v0: y0, v1: y1 },
+      { n: [-1, 0, 0], pts: [[cx-hx,y0,cz-hz],[cx-hx,y0,cz+hz],[cx-hx,y1,cz+hz],[cx-hx,y1,cz-hz]], uSpan: dz, v0: y0, v1: y1 },
+      { n: [0, 1, 0],  pts: [[cx-hx,y1,cz+hz],[cx+hx,y1,cz+hz],[cx+hx,y1,cz-hz],[cx-hx,y1,cz-hz]], uSpan: wx, v0: 0,  v1: dz }
+    ];
+    if (!skipBottom) {
+      faces.push({ n: [0, -1, 0], pts: [[cx-hx,y0,cz-hz],[cx+hx,y0,cz-hz],[cx+hx,y0,cz+hz],[cx-hx,y0,cz+hz]], uSpan: wx, v0: 0, v1: dz });
+    }
+    for (const f of faces) {
+      const base = cityVertCount;
+      const uvs = [[0, f.v0], [f.uSpan, f.v0], [f.uSpan, f.v1], [0, f.v1]];
+      for (let i = 0; i < 4; i++) {
+        const p = f.pts[i];
+        cityVerts.push(
+          p[0], p[1], p[2],
+          f.n[0], f.n[1], f.n[2],
+          uvs[i][0], uvs[i][1],
+          meta0[0], meta0[1], meta0[2], meta0[3],
+          meta1[0], meta1[1], meta1[2], meta1[3]
+        );
+      }
+      cityIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      cityVertCount += 4;
+    }
+  }
+
+  // Oriented 3D structural strut between arbitrary 3D points (for DARTH wireframe lattice & trusses!)
+  function pushStrut(p0, p1, radius, meta0, meta1) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.01) return;
+    const tx = dx / len, ty = dy / len, tz = dz / len;
+    const up = Math.abs(ty) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    let rx = up[1]*tz - up[2]*ty, ry = up[2]*tx - up[0]*tz, rz = up[0]*ty - up[1]*tx;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; ry /= rl; rz /= rl;
+    const bx = ty*rz - tz*ry, by = tz*rx - tx*rz, bz = tx*ry - ty*rx;
+
+    const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (let i = 0; i < 4; i++) {
+      const a = dirs[i], b = dirs[(i + 1) % 4];
+      const ax = (rx*a[0] + bx*a[1]) * radius, ay = (ry*a[0] + by*a[1]) * radius, az = (rz*a[0] + bz*a[1]) * radius;
+      const bpx = (rx*b[0] + bx*b[1]) * radius, bpy = (ry*b[0] + by*b[1]) * radius, bpz = (rz*b[0] + bz*b[1]) * radius;
+      let nx = ax + bpx, ny = ay + bpy, nz = az + bpz;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+
+      const pts = [
+        [p0[0] + ax,  p0[1] + ay,  p0[2] + az],
+        [p0[0] + bpx, p0[1] + bpy, p0[2] + bpz],
+        [p1[0] + bpx, p1[1] + bpy, p1[2] + bpz],
+        [p1[0] + ax,  p1[1] + ay,  p1[2] + az]
+      ];
+      const base = cityVertCount;
+      for (let k = 0; k < 4; k++) {
+        cityVerts.push(
+          pts[k][0], pts[k][1], pts[k][2],
+          nx, ny, nz,
+          k === 1 || k === 2 ? 1.0 : 0.0, k >= 2 ? len : 0.0,
+          meta0[0], meta0[1], meta0[2], meta0[3],
+          meta1[0], meta1[1], meta1[2], meta1[3]
+        );
+      }
+      cityIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      cityVertCount += 4;
+    }
+  }
+
+  function pushTaperedSpire(cx, y0, cz, rBottom, rTop, hy, meta0, meta1) {
+    const y1 = y0 + hy;
+    const dirs = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+    for (let i = 0; i < 4; i++) {
+      const a = dirs[i], b = dirs[(i + 1) % 4];
+      const p0 = [cx + a[0]*rBottom, y0, cz + a[1]*rBottom];
+      const p1 = [cx + b[0]*rBottom, y0, cz + b[1]*rBottom];
+      const p2 = [cx + b[0]*rTop,    y1, cz + b[1]*rTop];
+      const p3 = [cx + a[0]*rTop,    y1, cz + a[1]*rTop];
+      const e1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
+      const e2 = [p3[0]-p0[0], p3[1]-p0[1], p3[2]-p0[2]];
+      let nx = e1[1]*e2[2] - e1[2]*e2[1];
+      let ny = e1[2]*e2[0] - e1[0]*e2[2];
+      let nz = e1[0]*e2[1] - e1[1]*e2[0];
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+      const base = cityVertCount;
+      const pts = [p0, p1, p2, p3];
+      for (let k = 0; k < 4; k++) {
+        cityVerts.push(
+          pts[k][0], pts[k][1], pts[k][2],
+          nx, ny, nz,
+          k === 1 || k === 2 ? 1.0 : 0.0, k >= 2 ? y1 : y0,
+          meta0[0], meta0[1], meta0[2], meta0[3],
+          meta1[0], meta1[1], meta1[2], meta1[3]
+        );
+      }
+      cityIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      cityVertCount += 4;
+    }
+  }
+
+  function addExoskeletonRibs(cx, cz, y0, hy, w, d, ribCount, ribThick, ribDepth, metaArmor, meta1) {
+    const cw = ribThick * 1.48;
+    const hw = w * 0.5, hd = d * 0.5;
+    pushBox(cx - hw, y0, cz - hd, cw, hy, cw, metaArmor, meta1);
+    pushBox(cx + hw, y0, cz - hd, cw, hy, cw, metaArmor, meta1);
+    pushBox(cx - hw, y0, cz + hd, cw, hy, cw, metaArmor, meta1);
+    pushBox(cx + hw, y0, cz + hd, cw, hy, cw, metaArmor, meta1);
+
+    if (ribCount > 0) {
+      for (let i = 1; i <= ribCount; i++) {
+        const f = i / (ribCount + 1) - 0.5;
+        pushBox(cx + f * w, y0, cz + hd + ribDepth * 0.35, ribThick, hy, ribDepth, metaArmor, meta1);
+        pushBox(cx + f * w, y0, cz - hd - ribDepth * 0.35, ribThick, hy, ribDepth, metaArmor, meta1);
+        pushBox(cx + hw + ribDepth * 0.35, y0, cz + f * d, ribDepth, hy, ribThick, metaArmor, meta1);
+        pushBox(cx - hw - ribDepth * 0.35, y0, cz + f * d, ribDepth, hy, ribThick, metaArmor, meta1);
+      }
+    }
+  }
+
+  // SIGNATURE NORTH STAR MOTIF: DARTH as an Unlit Tapering Steel Wireframe Lattice Tower with Solitary Crimson Beacon!
+  function buildDarthLatticeTower(ht) {
+    const { id, x, z, h } = ht;
+    const mArmor  = [id, 1, 0, h];
+    const mBeacon = [id, 4, 0, h];
+    const meta1   = [0.91, 3, 0, 1];
+
+    // Heavy unlit concrete/titanium foundation plinth
+    pushBox(x, 0, z, 9.2, 2.2, 9.2, mArmor, meta1);
+    pushBox(x, 2.2, z, 7.8, 1.4, 7.8, mArmor, meta1);
+
+    // 9 tapering steel lattice truss bays with corner legs, horizontal braces & diagonal X-cross-bracing!
+    const bays = 9;
+    const baseY = 3.6;
+    const topY = h;
+    const cornerSigns = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+    function bayHalfSize(f) {
+      // Graceful Eiffel/radio-tower parabolic taper
+      return lerp(3.6, 1.05, Math.pow(f, 0.72));
+    }
+
+    for (let b = 0; b < bays; b++) {
+      const f0 = b / bays;
+      const f1 = (b + 1) / bays;
+      const y0 = lerp(baseY, topY, f0);
+      const y1 = lerp(baseY, topY, f1);
+      const r0 = bayHalfSize(f0);
+      const r1 = bayHalfSize(f1);
+      const legRad = lerp(0.28, 0.14, f0);
+      const braceRad = lerp(0.14, 0.08, f0);
+
+      for (let c = 0; c < 4; c++) {
+        const cn = (c + 1) % 4;
+        const p00 = [x + cornerSigns[c][0] * r0,  y0, z + cornerSigns[c][1] * r0];
+        const p10 = [x + cornerSigns[cn][0] * r0, y0, z + cornerSigns[cn][1] * r0];
+        const p01 = [x + cornerSigns[c][0] * r1,  y1, z + cornerSigns[c][1] * r1];
+        const p11 = [x + cornerSigns[cn][0] * r1, y1, z + cornerSigns[cn][1] * r1];
+
+        // Corner main leg
+        pushStrut(p00, p01, legRad, mArmor, meta1);
+        // Horizontal girder ring
+        pushStrut(p01, p11, braceRad * 1.15, mArmor, meta1);
+        // Diagonal X-bracing
+        pushStrut(p00, p11, braceRad, mArmor, meta1);
+        pushStrut(p10, p01, braceRad, mArmor, meta1);
+      }
+
+      // Observation collar deck at bay 6
+      if (b === 6) {
+        pushBox(x, y1 - 0.35, z, r1 * 2.9, 0.75, r1 * 2.9, mArmor, meta1, false);
+      }
+    }
+
+    // Upper dark communications cage + tapering antenna mast + blazing crimson aviation strobe
+    pushBox(x, topY, z, 2.8, 1.1, 2.8, mArmor, meta1, false);
+    pushTaperedSpire(x, topY + 1.1, z, 0.34, 0.05, 8.8, mArmor, meta1);
+    pushBox(x, topY + 9.7, z, 0.72, 0.86, 0.72, mBeacon, meta1, false);
+  }
+
+  function buildDetailedMainframeTower(cfg) {
+    const { id, x, z, w, d, h, load, seed, accentMode, isHero, isDarkHorse, isWorkstation } = cfg;
+    const mGlass   = [id, 0, load, h];
+    const mArmor   = [id, 1, load, h];
+    const mCornice = [id, 2, load, h];
+    const mVent    = [id, 3, load, h];
+    const mBeacon  = [id, 4, load, h];
+    const mMolten  = [id, 5, load, h];
+    const meta1    = [seed, accentMode, 0, 1];
+
+    // 1. Heavy terraced plinth + street-level glowing cooling intake bays + exterior conduit pipes
+    const plinthH = isHero ? 3.8 : 2.2;
+    pushBox(x, 0.0, z, w * 1.24, 1.15, d * 1.24, mArmor, meta1);
+    pushBox(x, 1.15, z, w * 1.12, plinthH - 1.15, d * 1.12, mArmor, meta1);
+    pushBox(x, 1.40, z, w * 1.15, 1.35, d * 0.72, mVent, meta1);
+    pushBox(x, 1.40, z, w * 0.72, 1.35, d * 1.15, mVent, meta1);
+    pushBox(x, plinthH, z, w * 1.16, 0.38, d * 1.16, mCornice, meta1);
+
+    // 2. Stepped architectural setbacks
+    const tiers = isHero
+      ? [
+          { f0: 0.00, f1: 0.38, scale: 1.00, ribs: 3 },
+          { f0: 0.38, f1: 0.68, scale: 0.85, ribs: 3 },
+          { f0: 0.68, f1: 0.88, scale: 0.68, ribs: 2 },
+          { f0: 0.88, f1: 1.00, scale: 0.48, ribs: 1 }
+        ]
+      : [
+          { f0: 0.00, f1: 0.52, scale: 1.00, ribs: 2 },
+          { f0: 0.52, f1: 0.82, scale: 0.80, ribs: 1 },
+          { f0: 0.82, f1: 1.00, scale: 0.58, ribs: 0 }
+        ];
+
+    const usableH = h - plinthH - 0.38;
+    for (let ti = 0; ti < tiers.length; ti++) {
+      const tr = tiers[ti];
+      const y0 = plinthH + 0.38 + usableH * tr.f0;
+      const th = usableH * (tr.f1 - tr.f0);
+      const tw = w * tr.scale;
+      const td = d * tr.scale;
+
+      pushBox(x, y0, z, tw, th, td, mGlass, meta1);
+
+      const ribThick = isHero ? 0.44 : 0.32;
+      const ribDepth = isHero ? 0.56 : 0.34;
+      addExoskeletonRibs(x, z, y0, th, tw, td, tr.ribs, ribThick, ribDepth, mArmor, meta1);
+
+      // Horizontal cornice + cantilevered armor lip
+      pushBox(x, y0 + th - 0.48, z, tw * 1.08, 0.50, td * 1.08, mArmor, meta1);
+      pushBox(x, y0 + th - 0.30, z, tw * 1.11, 0.22, td * 1.11, mCornice, meta1);
+
+      // DARK HORSE signature blazing molten collar band & heavy thermal radiator fins!
+      if (isDarkHorse && ti === 1) {
+        pushBox(x, y0 + th - 1.35, z, tw * 1.15, 1.35, td * 1.15, mMolten, meta1);
+      }
+      if (isDarkHorse && ti >= 1 && ti <= 2) {
+        const finCount = 4;
+        for (let fi = 0; fi < finCount; fi++) {
+          const fy = y0 + th * (0.16 + 0.62 * (fi / (finCount - 1)));
+          pushBox(x, fy, z, tw + 1.35, 0.40, td * 0.68, mVent, meta1);
+          pushBox(x, fy, z, tw * 0.68, 0.40, td + 1.35, mVent, meta1);
+        }
+      }
+
+      // WORKSTATION cantilevered command balcony & side server rack pods
+      if (isWorkstation && ti === 2) {
+        pushBox(x, y0 + th - 0.80, z, tw * 1.34, 0.52, td * 1.34, mArmor, meta1);
+        pushBox(x, y0 + th - 0.60, z, tw * 1.38, 0.20, td * 1.38, mCornice, meta1);
+      }
+    }
+
+    // 3. Rooftop penthouse, louvers & needle spires
+    const roofW = w * (isHero ? 0.38 : 0.42);
+    const roofD = d * (isHero ? 0.38 : 0.42);
+    const pentH = isHero ? 2.8 : (1.4 + (seed % 1) * 1.6);
+    pushBox(x, h, z, roofW, pentH, roofD, mArmor, meta1);
+    pushBox(x, h + 0.45, z, roofW * 1.04, pentH * 0.55, roofD * 0.68, mVent, meta1);
+
+    const spireBaseY = h + pentH;
+    if (isWorkstation) {
+      pushTaperedSpire(x - 0.85, spireBaseY, z - 0.45, 0.32, 0.04, 11.8, mArmor, meta1);
+      pushBox(x - 0.85, spireBaseY + 11.7, z - 0.45, 0.40, 0.48, 0.40, mBeacon, meta1);
+      pushTaperedSpire(x + 1.05, spireBaseY, z + 0.65, 0.22, 0.03, 7.8, mArmor, meta1);
+      pushBox(x + 1.05, spireBaseY + 7.7, z + 0.65, 0.30, 0.38, 0.30, mBeacon, meta1);
+    } else if (isDarkHorse) {
+      const prongOffsets = [[-1.7, -1.3], [1.7, 1.3], [-1.7, 1.3], [1.7, -1.3]];
+      for (const po of prongOffsets) {
+        pushTaperedSpire(x + po[0], h + 0.4, z + po[1], 0.34, 0.08, 9.6, mArmor, meta1);
+        pushBox(x + po[0], h + 9.9, z + po[1], 0.42, 0.52, 0.42, mBeacon, meta1);
+      }
+      pushTaperedSpire(x, spireBaseY, z, 0.48, 0.10, 11.2, mArmor, meta1);
+      pushBox(x, spireBaseY + 11.1, z, 0.56, 0.66, 0.56, mBeacon, meta1);
+    } else if (isHero) {
+      pushTaperedSpire(x, spireBaseY, z, 0.26, 0.04, 8.8, mArmor, meta1);
+      pushBox(x, spireBaseY + 8.7, z, 0.36, 0.44, 0.36, mBeacon, meta1);
+    } else if (h > 22.0) {
+      const sh = 4.2 + ((seed * 17.3) % 1) * 5.8;
+      pushTaperedSpire(x, spireBaseY, z, 0.18, 0.03, sh, mArmor, meta1);
+      if (h > 28.0) {
+        pushBox(x, spireBaseY + sh - 0.1, z, 0.28, 0.32, 0.28, mBeacon, meta1);
+      }
+    }
+  }
+
+  // Build all 5 Hero Megastructures (with DARTH as an unlit steel wireframe lattice tower!)
+  for (const ht of HERO_TOWERS) {
+    if (ht.id === 4) {
+      buildDarthLatticeTower(ht);
+      continue;
+    }
+    buildDetailedMainframeTower({
+      id: ht.id,
+      x: ht.x, z: ht.z,
+      w: ht.w, d: ht.d, h: ht.h,
+      load: ht.baseLoad,
+      seed: 0.17 * (ht.id + 1),
+      accentMode: ht.accentMode,
+      isHero: true,
+      isDarkHorse: ht.id === 1,
+      isWorkstation: ht.id === 0
+    });
+
+    // LORE Twin Monolith + 3 Elevated Illuminated Skybridges
+    if (ht.id === 3 && ht.twinOffset) {
+      const tx = ht.x + ht.twinOffset[0];
+      const tz = ht.z + ht.twinOffset[1];
+      buildDetailedMainframeTower({
+        id: ht.id,
+        x: tx, z: tz,
+        w: 6.6, d: 6.6, h: ht.twinH,
+        load: ht.baseLoad,
+        seed: 0.81,
+        accentMode: 1,
+        isHero: true,
+        isDarkHorse: false,
+        isWorkstation: false
+      });
+
+      const bridgeHeights = [13.5, 22.5, 31.5];
+      const mArmor   = [3, 1, ht.baseLoad, ht.h];
+      const mGlass   = [3, 0, ht.baseLoad, ht.h];
+      const mCornice = [3, 2, ht.baseLoad, ht.h];
+      const meta1    = [0.81, 1, 0, 1];
+      const mx = (ht.x + tx) * 0.5;
+      const mz = (ht.z + tz) * 0.5;
+      const span = Math.hypot(tx - ht.x, tz - ht.z) - 4.0;
+      for (const bh of bridgeHeights) {
+        pushBox(mx, bh, mz, span, 0.58, 2.8, mArmor, meta1, false);
+        pushBox(mx, bh + 0.58, mz, span, 1.75, 2.3, mGlass, meta1, false);
+        pushBox(mx, bh + 2.33, mz, span, 0.42, 2.9, mArmor, meta1, false);
+        pushBox(mx, bh + 0.16, mz, span + 0.4, 0.22, 3.05, mCornice, meta1, false);
+        pushBox(mx, bh + 2.45, mz, span + 0.4, 0.18, 3.05, mCornice, meta1, false);
+      }
+    }
+  }
+
+  // Street-level foreground dark server-rack cabinets flanking the grand canyon boulevard (like North Star Canyon Dive!)
+  const rackMetaA = [99, 0, 0.72, 16];
+  const rackArmor = [99, 1, 0.72, 16];
+  const rackSeed  = [0.42, 0, 0, 1];
+  for (let i = 0; i < 6; i++) {
+    const rz = 28.0 - i * 8.5;
+    // Left flank server-rack bays
+    pushBox(-19.5, 0, rz, 4.4, 12.5 + (i % 2) * 3.5, 5.8, rackMetaA, rackSeed);
+    addExoskeletonRibs(-19.5, rz, 0, 12.5 + (i % 2) * 3.5, 4.4, 5.8, 1, 0.28, 0.30, rackArmor, rackSeed);
+    // Right flank server-rack bays
+    pushBox(19.5, 0, rz, 4.4, 12.0 + ((i + 1) % 2) * 4.0, 5.8, [99, 0, 0.68, 16], [0.77, 1, 0, 1]);
+    addExoskeletonRibs(19.5, rz, 0, 12.0 + ((i + 1) % 2) * 4.0, 4.4, 5.8, 1, 0.28, 0.30, rackArmor, [0.77, 1, 0, 1]);
+  }
+
+  // Generate 70+ dense surrounding mainframe skyscrapers along the urban circuit grid
+  const bgTowers = [];
+  const occupiedCircles = [
+    { x: -13.5, z: -6.0,  r: 11.5 }, // WORKSTATION
+    { x: 14.5,  z: -9.5,  r: 12.5 }, // DARK HORSE
+    { x: -29.0, z: -24.0, r: 10.5 }, // GROGU
+    { x: 28.5,  z: -28.0, r: 10.5 }, // LORE A
+    { x: 38.9,  z: -30.5, r: 10.0 }, // LORE B
+    { x: -1.5,  z: -56.0, r: 13.0 }  // DARTH (keep mist clearing around lattice tower!)
+  ];
+
+  const candidateSlots = [];
+  const xBands = [-68, -56, -44, -33, -24, 24, 33, 44, 56, 68];
+  const zBands = [40, 26, 12, -2, -16, -30, -45, -62, -80, -98];
+  for (const gx of xBands) {
+    for (const gz of zBands) {
+      // Keep dramatic wide grand central circuit boulevard & camera approach open!
+      if (gz > 14 && Math.abs(gx) < 23) continue;
+      if (gz > -60 && Math.abs(gx) < 16) continue;
+      const jx = gx + (rand() - 0.5) * 3.4;
+      const jz = gz + (rand() - 0.5) * 3.4;
+      let clear = true;
+      for (const oc of occupiedCircles) {
+        if (Math.hypot(jx - oc.x, jz - oc.z) < oc.r) { clear = false; break; }
+      }
+      if (!clear) continue;
+      candidateSlots.push({ x: jx, z: jz });
+    }
+  }
+  // Distant metropolis skyline beyond DARTH
+  for (let i = 0; i < 14; i++) {
+    const sx = -76 + i * 11.5 + (rand() - 0.5) * 3.0;
+    const sz = -86 - rand() * 34;
+    if (Math.abs(sx + 1.5) < 12 && sz > -102) continue;
+    candidateSlots.push({ x: sx, z: sz });
+  }
+
+  let nextId = 5;
+  for (const slot of candidateSlots) {
+    if (bgTowers.length >= 76) break;
+    const canyonBoost = Math.abs(slot.x) < 38 ? 1.15 : 0.86;
+    const h = clamp((13 + rand() * 25) * canyonBoost + (slot.z < -72 ? 8 : 0), 11, 43);
+    const w = 4.8 + rand() * 4.4;
+    const d = 4.8 + rand() * 4.4;
+    const seed = rand();
+    const accentMode = rand() < 0.26 ? 1 : 0;
+    const load = 0.25 + rand() * 0.56;
+
+    bgTowers.push({ id: nextId, x: slot.x, z: slot.z, w, d, h });
+    buildDetailedMainframeTower({
+      id: nextId,
+      x: slot.x, z: slot.z,
+      w, d, h,
+      load,
+      seed,
+      accentMode,
+      isHero: false,
+      isDarkHorse: false,
+      isWorkstation: false
+    });
+    occupiedCircles.push({ x: slot.x, z: slot.z, r: Math.max(w, d) * 0.85 });
+    nextId++;
+  }
+
+  const cityVAO = gl.createVertexArray();
+  gl.bindVertexArray(cityVAO);
+  const cityVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cityVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cityVerts), gl.STATIC_DRAW);
+  const cityIBO = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cityIBO);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(cityIndices), gl.STATIC_DRAW);
+
+  const strideBytes = STRIDE_FLOATS * 4;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, strideBytes, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, strideBytes, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, strideBytes, 24);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, strideBytes, 32);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, strideBytes, 48);
+  gl.bindVertexArray(null);
+  const cityIndexCount = cityIndices.length;
+
+  // ---------------------------------------------------------------------------
+  // FLOOR PLANE GEOMETRY
+  // ---------------------------------------------------------------------------
+  const floorVAO = gl.createVertexArray();
+  gl.bindVertexArray(floorVAO);
+  const floorVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, floorVBO);
+  const FEXT = 340.0;
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -FEXT, 0,  FEXT,
+     FEXT, 0,  FEXT,
+     FEXT, 0, -FEXT,
+    -FEXT, 0,  FEXT,
+     FEXT, 0, -FEXT,
+    -FEXT, 0, -FEXT
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+  gl.bindVertexArray(null);
+
+  // ---------------------------------------------------------------------------
+  // SWEEPING ELEVATED CURVED MULTI-LANE FIBER-OPTIC DATA HIGHWAYS (NORTH STAR AERIAL!)
+  // ---------------------------------------------------------------------------
+  const HIGHWAY_DEFS = [
+    // 0: Sweeping cyan-amber bottleneck highway curving from WORKSTATION -> DARK HORSE intake
+    {
+      p0: [-9.2, 26.5, -5.0], p1: [-1.0, 29.0, 7.5], p2: [7.5, 31.5, 4.0], p3: [10.0, 34.0, -7.5],
+      width: 2.1, kind: 2, speed: 4.8, congested: true
+    },
+    // 1: High-altitude graceful sweeping cyan-emerald S-curve highway: GROGU -> WORKSTATION -> LORE
+    {
+      p0: [-26.5, 21.0, -21.0], p1: [-19.5, 24.5, -2.0], p2: [-10.0, 24.0, -14.0], p3: [-9.2, 29.5, -7.5],
+      width: 2.0, kind: 0, speed: 5.2, congested: false
+    },
+    // 2: Sweeping grand aerial viaduct curving from deep front-left through central canyon to LORE
+    {
+      p0: [-42.0, 14.5, 32.0], p1: [-12.0, 17.5, 16.0], p2: [8.0, 21.0, -22.0], p3: [25.5, 25.0, -26.5],
+      width: 2.4, kind: 0, speed: 5.8, congested: false
+    },
+    // 3: Sweeping secondary viaduct curving from front-right into DARK HORSE thermal bottleneck!
+    {
+      p0: [44.0, 15.0, 26.0], p1: [24.0, 20.0, 12.0], p2: [20.0, 29.0, -1.0], p3: [15.5, 34.5, -7.5],
+      width: 2.2, kind: 2, speed: 4.5, congested: true
+    },
+    // 4: Graceful emerald-cyan loop arching between LORE and DARK HORSE upper flank
+    {
+      p0: [25.5, 28.0, -26.0], p1: [27.0, 32.0, -16.0], p2: [22.0, 34.0, -11.5], p3: [17.5, 35.5, -10.5],
+      width: 1.9, kind: 2, speed: 4.6, congested: true
+    },
+    // 5: Sweeping mid-altitude emerald canyon bypass linking GROGU <-> LORE
+    {
+      p0: [-25.5, 19.0, -24.5], p1: [-6.0, 18.0, -34.0], p2: [10.0, 20.0, -34.0], p3: [25.5, 22.0, -28.0],
+      width: 2.0, kind: 1, speed: 5.0, congested: false
+    }
+  ];
+
+  function buildHighwayRibbonMesh(defs) {
+    const verts = [];
+    const indices = [];
+    let vBase = 0;
+    const segs = 56;
+    const thick = 0.28;
+
+    for (const d of defs) {
+      const hw = d.width * 0.5;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const p = cubicBezier3(d.p0, d.p1, d.p2, d.p3, t);
+        const tan = cubicBezierTangent3(d.p0, d.p1, d.p2, d.p3, t);
+        // Horizontal lateral right vector (keeps road deck flat/banked smoothly!)
+        let rx = -tan[2], ry = 0, rz = tan[0];
+        const rl = Math.hypot(rx, rz) || 1;
+        rx /= rl; rz /= rl;
+
+        // Top deck left & right vertices (visible from above and canyon dive!)
+        const pL = [p[0] - rx * hw, p[1], p[2] - rz * hw];
+        const pR = [p[0] + rx * hw, p[1], p[2] + rz * hw];
+        // Underside deck left & right vertices (gives real 3D viaduct thickness when seen from below!)
+        const pLb = [pL[0], pL[1] - thick, pL[2]];
+        const pRb = [pR[0], pR[1] - thick, pR[2]];
+
+        // 4 vertices per cross-section: top-L, top-R, bot-L, bot-R
+        verts.push(
+          pL[0],  pL[1],  pL[2],   0,  1, 0,  t, -1.0, d.kind, d.speed,
+          pR[0],  pR[1],  pR[2],   0,  1, 0,  t,  1.0, d.kind, d.speed,
+          pLb[0], pLb[1], pLb[2],  0, -1, 0,  t, -1.0, d.kind, d.speed,
+          pRb[0], pRb[1], pRb[2],  0, -1, 0,  t,  1.0, d.kind, d.speed
+        );
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = vBase + i * 4;
+        const b = vBase + (i + 1) * 4;
+        // Top glowing surface
+        indices.push(a, b, b + 1, a, b + 1, a + 1);
+        // Bottom glowing underside (for dramatic canyon look-up reflections!)
+        indices.push(a + 2, a + 3, b + 3, a + 2, b + 3, b + 2);
+        // Left & right structural edge rails
+        indices.push(a, a + 2, b + 2, a, b + 2, b);
+        indices.push(a + 1, b + 1, b + 3, a + 1, b + 3, a + 3);
+      }
+      vBase += (segs + 1) * 4;
+    }
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    gl.bindVertexArray(null);
+    return { vao, count: indices.length };
+  }
+
+  const highwayMesh = buildHighwayRibbonMesh(HIGHWAY_DEFS);
+
+  // ---------------------------------------------------------------------------
+  // VOLUMETRIC HOLOGRAPHIC RINGS, SHOCKWAVE DISCS & VERTICAL CODE WISPS GEOMETRY
+  // ---------------------------------------------------------------------------
+  // Unit XZ horizontal quad (-1..1, 0, -1..1) for holographic rings & shockwave discs
+  const discVAO = gl.createVertexArray();
+  gl.bindVertexArray(discVAO);
+  const discVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, discVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1, 0, -1,  0, 0,
+     1, 0, -1,  1, 0,
+     1, 0,  1,  1, 1,
+    -1, 0, -1,  0, 0,
+     1, 0,  1,  1, 1,
+    -1, 0,  1,  0, 1
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+  gl.bindVertexArray(null);
+
+  // Vertical crossed quad planes for WORKSTATION rising volumetric code-matrix wisps
+  const wispVAO = gl.createVertexArray();
+  gl.bindVertexArray(wispVAO);
+  const wispVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, wispVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    // Plane 1 (XY)
+    -1, 0, 0,  0, 0,
+     1, 0, 0,  1, 0,
+     1, 1, 0,  1, 1,
+    -1, 0, 0,  0, 0,
+     1, 1, 0,  1, 1,
+    -1, 1, 0,  0, 1,
+    // Plane 2 (ZY)
+    0, 0, -1,  0, 0,
+    0, 0,  1,  1, 0,
+    0, 1,  1,  1, 1,
+    0, 0, -1,  0, 0,
+    0, 1,  1,  1, 1,
+    0, 1, -1,  0, 1
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+  gl.bindVertexArray(null);
+
+  function mat4TRScale(out, tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+    const cx = Math.cos(rx), sxr = Math.sin(rx);
+    const cy = Math.cos(ry), syr = Math.sin(ry);
+    const cz = Math.cos(rz), szr = Math.sin(rz);
+    out[0]  = (cy * cz) * sx;
+    out[1]  = (cy * szr) * sx;
+    out[2]  = (-syr) * sx;
+    out[3]  = 0;
+    out[4]  = (sxr * syr * cz - cx * szr) * sy;
+    out[5]  = (sxr * syr * szr + cx * cz) * sy;
+    out[6]  = (sxr * cy) * sy;
+    out[7]  = 0;
+    out[8]  = (cx * syr * cz + sxr * szr) * sz;
+    out[9]  = (cx * syr * szr - sxr * cz) * sz;
+    out[10] = (cx * cy) * sz;
+    out[11] = 0;
+    out[12] = tx;
+    out[13] = ty;
+    out[14] = tz;
+    out[15] = 1;
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // INSTANCED 3D LUMINOUS DATA PACKETS, ELEVATORS, DRONES & FINE THERMAL SPARKS
+  // ---------------------------------------------------------------------------
+  const NUM_HWY_PACKETS = 540;
+  const NUM_ELEVATORS   = 150;
+  const NUM_QUEUE_PKTS  = 110;
+  const NUM_SPARKS      = 340;
+  const NUM_DRONES      = 4;
+  const MAX_STREAKS     = NUM_HWY_PACKETS + NUM_ELEVATORS + NUM_QUEUE_PKTS + NUM_SPARKS + NUM_DRONES * 8;
+
+  const streakQuadVAO = gl.createVertexArray();
+  gl.bindVertexArray(streakQuadVAO);
+  const quadVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1, -1,  1, -1,  1,  1,
+    -1, -1,  1,  1, -1,  1
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+
+  const STREAK_FLOATS = 12;
+  const streakData = new Float32Array(MAX_STREAKS * STREAK_FLOATS);
+  const streakInstVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, streakInstVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, streakData.byteLength, gl.DYNAMIC_DRAW);
+
+  const sStride = STREAK_FLOATS * 4;
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, sStride, 0);  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, sStride, 12); gl.vertexAttribDivisor(2, 1);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, sStride, 24); gl.vertexAttribDivisor(3, 1);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, sStride, 32); gl.vertexAttribDivisor(4, 1);
+  gl.bindVertexArray(null);
+
+  const hwyPackets = [];
+  for (let i = 0; i < NUM_HWY_PACKETS; i++) {
+    const hwyIdx = i % HIGHWAY_DEFS.length;
+    const laneIdx = i % 4;
+    const laneOff = [-0.62, -0.20, 0.20, 0.62][laneIdx];
+    const dirSign = (laneIdx < 2 || HIGHWAY_DEFS[hwyIdx].congested) ? 1 : -1;
+    hwyPackets.push({
+      hwyIdx,
+      laneOff,
+      dirSign,
+      phase: rand(),
+      speed: 0.14 + rand() * 0.22,
+      len: 1.1 + rand() * 1.8,
+      wid: 0.10 + rand() * 0.08
+    });
+  }
+
+  const elevatorStreams = [];
+  for (let i = 0; i < NUM_ELEVATORS; i++) {
+    const ht = HERO_TOWERS[i % 4];
+    elevatorStreams.push({
+      tower: ht,
+      face: i % 4,
+      offset: (rand() - 0.5) * (ht.w * 0.78),
+      phase: rand(),
+      speed: 0.07 + rand() * 0.15,
+      dirUp: rand() > 0.35 ? 1 : -1
+    });
+  }
+
+  const queuePackets = [];
+  for (let i = 0; i < NUM_QUEUE_PKTS; i++) {
+    queuePackets.push({
+      angle: (i / NUM_QUEUE_PKTS) * Math.PI * 2 + rand() * 0.2,
+      radius: 7.4 + rand() * 5.2,
+      yOff: (rand() - 0.5) * 3.4,
+      speed: 0.42 + rand() * 0.55,
+      size: 0.14 + rand() * 0.14
+    });
+  }
+
+  const sparks = [];
+  for (let i = 0; i < NUM_SPARKS; i++) {
+    const isThermalSpark = i < 180;
+    sparks.push({
+      isThermalSpark,
+      x: isThermalSpark ? 14.5 + (rand() - 0.5) * 16.0 : (rand() - 0.5) * 76.0,
+      z: isThermalSpark ? -9.5 + (rand() - 0.5) * 16.0 : -56.0 + rand() * 96.0,
+      yPhase: rand(),
+      yMax: isThermalSpark ? 68.0 : 48.0,
+      yMin: isThermalSpark ? 26.0 : 1.0,
+      speed: isThermalSpark ? (0.08 + rand() * 0.14) : (0.02 + rand() * 0.04),
+      swirl: rand() * Math.PI * 2,
+      size: isThermalSpark ? (0.06 + rand() * 0.09) : (0.05 + rand() * 0.06)
+    });
+  }
+
+  const drones = [
+    { host: HERO_TOWERS[0], radius: 8.6,  y: 41.5, speed:  0.72, phase: 0.4, tilt:  0.18, colKind: 0 },
+    { host: HERO_TOWERS[0], radius: 10.2, y: 45.0, speed: -0.58, phase: 2.6, tilt: -0.22, colKind: 1 },
+    { host: HERO_TOWERS[0], radius: 7.8,  y: 37.5, speed:  0.94, phase: 4.5, tilt:  0.14, colKind: 0 },
+    { host: HERO_TOWERS[2], radius: 7.2,  y: 33.0, speed:  0.68, phase: 1.3, tilt:  0.18, colKind: 1 }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // 3D MULTI-BRANCH FORKED PLASMA LIGHTNING GENERATOR (NORTH STAR CANYON & AERIAL!)
+  // ---------------------------------------------------------------------------
+  const MAX_BOLT_VERTS = 20000;
+  const BOLT_FLOATS = 12;
+  const boltVertBuf = new Float32Array(MAX_BOLT_VERTS * BOLT_FLOATS);
+  const boltVAO = gl.createVertexArray();
+  gl.bindVertexArray(boltVAO);
+  const boltVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, boltVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, boltVertBuf.byteLength, gl.DYNAMIC_DRAW);
+  const bStride = BOLT_FLOATS * 4;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, bStride, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, bStride, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, bStride, 24);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, bStride, 32);
+  gl.bindVertexArray(null);
+
+  const BOLT_ROUTES = [
+    // 0: Dramatic central canyon sky-to-mist lightning bolt (North Star Canyon Dive centerpiece!)
+    { a: [1.5, 62.0, -34.0],  b: [6.5, 4.0, -30.0],    warm: 0.04, width: 0.34, alwaysHero: true },
+    // 1: Crimson-amber bottleneck discharge arcing DARK HORSE -> WORKSTATION (North Star Aerial!)
+    { a: [11.0, 39.0, -9.0],  b: [-9.5, 38.5, -6.2],   warm: 0.78, width: 0.30, alwaysHero: true },
+    // 2: Sky thunderhead -> DARK HORSE thermal crown prong
+    { a: [24.0, 74.0, -14.0], b: [16.2, 54.5, -10.5],  warm: 0.14, width: 0.36, alwaysHero: true },
+    // 3: Sky storm cloud -> WORKSTATION upper spire left flank
+    { a: [-25.0, 68.0, -10.0], b: [-14.5, 49.0, -6.5], warm: 0.02, width: 0.30, alwaysHero: false },
+    // 4: DARK HORSE molten crown -> LORE twin monolith
+    { a: [17.0, 48.0, -12.5], b: [27.5, 44.0, -27.5],  warm: 0.65, width: 0.28, alwaysHero: false },
+    // 5: Secondary crimson plasma arc DARK HORSE -> WORKSTATION upper shaft
+    { a: [10.5, 45.0, -9.8],  b: [-9.2, 43.0, -6.5],   warm: 0.85, width: 0.24, alwaysHero: false }
+  ];
+
+  function buildLightningVertices(t, pal) {
+    let vCount = 0;
+    const activeLights = [];
+
+    function pushSegmentRibbon(p0, p1, halfW, r, g, b, intensity) {
+      if (vCount + 6 > MAX_BOLT_VERTS) return;
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const tx = dx / len, ty = dy / len, tz = dz / len;
+      const writeVert = (p, side) => {
+        const o = vCount * BOLT_FLOATS;
+        boltVertBuf[o]     = p[0]; boltVertBuf[o + 1] = p[1]; boltVertBuf[o + 2] = p[2];
+        boltVertBuf[o + 3] = tx;   boltVertBuf[o + 4] = ty;   boltVertBuf[o + 5] = tz;
+        boltVertBuf[o + 6] = side; boltVertBuf[o + 7] = halfW;
+        boltVertBuf[o + 8] = r;    boltVertBuf[o + 9] = g;    boltVertBuf[o + 10] = b; boltVertBuf[o + 11] = intensity;
+        vCount++;
+      };
+      writeVert(p0, -1); writeVert(p0,  1); writeVert(p1,  1);
+      writeVert(p0, -1); writeVert(p1,  1); writeVert(p1, -1);
+    }
+
+    function generatePolyline(a, b, depth, jitterScale, rng) {
+      let pts = [a, b];
+      let j = jitterScale;
+      for (let d = 0; d < depth; d++) {
+        const next = [pts[0]];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          const mx = (p0[0] + p1[0]) * 0.5 + (rng() - 0.5) * j;
+          const my = (p0[1] + p1[1]) * 0.5 + (rng() - 0.5) * j * 0.78;
+          const mz = (p0[2] + p1[2]) * 0.5 + (rng() - 0.5) * j;
+          next.push([mx, my, mz], p1);
+        }
+        pts = next;
+        j *= 0.55;
+      }
+      return pts;
+    }
+
+    const rateMult = state.spike ? 1.55 : 1.0;
+    const activeThreshold = state.spike ? 0.28 : (state.mode === 'night' ? 0.58 : 0.44);
+
+    for (let bi = 0; bi < BOLT_ROUTES.length; bi++) {
+      const route = BOLT_ROUTES[bi];
+      const period = (1.75 + bi * 0.34) / rateMult;
+      const offset = route.alwaysHero ? (0.42 + bi * 0.09) : (bi * 0.57);
+      const cyclePos = (t + offset) / period;
+      const strikeIdx = Math.floor(cyclePos);
+      const frac = cyclePos - strikeIdx;
+      const activeDur = 1.0 - activeThreshold;
+      if (frac > activeDur) continue;
+
+      const localU = frac / activeDur;
+      const flicker = 0.60 + 0.40 * Math.sin(localU * 38.0 + bi * 5.0);
+      const env = Math.sin(localU * Math.PI) * flicker;
+      if (env < 0.08) continue;
+
+      const snapSeed = (strikeIdx * 977 + Math.floor(t * 16.5) * 31 + bi * 131) >>> 0;
+      const rng = mulberry32(snapSeed ^ 0xA5319C);
+
+      const mainPts = generatePolyline(route.a, route.b, 5, 5.2, rng);
+      const warmMix = clamp(route.warm + (state.spike ? 0.24 : 0.0), 0, 1);
+      const hotCol = [
+        lerp(pal.amber[0], pal.crimson[0], 0.55),
+        lerp(pal.amber[1], pal.crimson[1], 0.55),
+        lerp(pal.amber[2], pal.crimson[2], 0.55)
+      ];
+      const cr = lerp(pal.bright[0], hotCol[0], warmMix);
+      const cg = lerp(pal.bright[1], hotCol[1], warmMix);
+      const cb = lerp(pal.bright[2], hotCol[2], warmMix);
+      const intensity = (1.85 + 1.65 * env) * (state.spike ? 1.3 : 1.0);
+
+      for (let i = 0; i < mainPts.length - 1; i++) {
+        pushSegmentRibbon(mainPts[i], mainPts[i + 1], route.width * (0.76 + 0.35 * env), cr, cg, cb, intensity);
+      }
+
+      // 3-4 jagged forked branches per bolt for authentic hyper-detailed plasma arcs
+      const branchCount = state.spike ? 4 : 3;
+      for (let br = 0; br < branchCount; br++) {
+        const pick = 4 + Math.floor(rng() * (mainPts.length - 8));
+        const origin = mainPts[pick];
+        const bEnd = [
+          origin[0] + (rng() - 0.5) * 16.0,
+          origin[1] - 3.0 - rng() * 12.0,
+          origin[2] + (rng() - 0.5) * 14.0
+        ];
+        const brPts = generatePolyline(origin, bEnd, 3, 2.8, rng);
+        for (let i = 0; i < brPts.length - 1; i++) {
+          const taper = 1.0 - i / brPts.length;
+          pushSegmentRibbon(brPts[i], brPts[i + 1], route.width * 0.42 * taper, cr, cg, cb, intensity * 0.72 * taper);
+        }
+      }
+
+      const midPt = mainPts[mainPts.length >> 1];
+      activeLights.push({
+        pos: midPt,
+        col: [cr, cg, cb],
+        intensity: env * (state.spike ? 4.4 : 3.4),
+        radius: 44.0
+      });
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, boltVBO);
+    if (vCount > 0) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, boltVertBuf.subarray(0, vCount * BOLT_FLOATS));
+    }
+    return { vCount, activeLights };
+  }
+
+  // ---------------------------------------------------------------------------
+  // UPDATE INSTANCED STREAKS (HIGHWAY PACKETS, ELEVATORS, QUEUE, DRONES, SPARKS)
+  // ---------------------------------------------------------------------------
+  function updateStreaks(t, pal) {
+    let idx = 0;
+    const speedScale = (state.spike ? 1.55 : 1.0) * (state.mode === 'night' ? 0.62 : 1.0);
+
+    function writeStreak(px, py, pz, dx, dy, dz, len, wid, r, g, b, intensity) {
+      if (idx >= MAX_STREAKS) return;
+      const o = idx * STREAK_FLOATS;
+      streakData[o]     = px; streakData[o + 1] = py; streakData[o + 2] = pz;
+      streakData[o + 3] = dx; streakData[o + 4] = dy; streakData[o + 5] = dz;
+      streakData[o + 6] = len; streakData[o + 7] = wid;
+      streakData[o + 8] = r; streakData[o + 9] = g; streakData[o + 10] = b; streakData[o + 11] = intensity;
+      idx++;
+    }
+
+    // 1. Multi-lane elevated curved fiber-optic highway data packets + DARK HORSE bottleneck jam!
+    for (let i = 0; i < hwyPackets.length; i++) {
+      const pk = hwyPackets[i];
+      const def = HIGHWAY_DEFS[pk.hwyIdx];
+      let u = (pk.phase + t * pk.speed * speedScale * pk.dirSign) % 1.0;
+      if (u < 0) u += 1.0;
+
+      let congest = 0.0;
+      if (def.congested) {
+        u = u < 0.56 ? (u / 0.56) * 0.72 : 0.72 + Math.pow((u - 0.56) / 0.44, 0.50) * 0.28;
+        congest = smoothstep(0.60, 0.96, u);
+      }
+
+      const pos = cubicBezier3(def.p0, def.p1, def.p2, def.p3, u);
+      const tan = cubicBezierTangent3(def.p0, def.p1, def.p2, def.p3, u);
+      let rx = -tan[2], rz = tan[0];
+      const rl = Math.hypot(rx, rz) || 1;
+      rx /= rl; rz /= rl;
+
+      const lat = pk.laneOff * def.width * 0.5;
+      const px = pos[0] + rx * lat;
+      const py = pos[1] + 0.16;
+      const pz = pos[2] + rz * lat;
+
+      let r = pal.bright[0], g = pal.bright[1], b = pal.bright[2];
+      if (pk.laneOff > 0) {
+        const sc = def.kind === 1 ? pal.amber : pal.secondary;
+        r = sc[0]; g = sc[1]; b = sc[2];
+      }
+      if (congest > 0.01) {
+        const hotR = lerp(pal.amber[0], pal.crimson[0], smoothstep(0.45, 1.0, congest));
+        const hotG = lerp(pal.amber[1], pal.crimson[1], smoothstep(0.45, 1.0, congest));
+        const hotB = lerp(pal.amber[2], pal.crimson[2], smoothstep(0.45, 1.0, congest));
+        r = lerp(r, hotR, congest);
+        g = lerp(g, hotG, congest);
+        b = lerp(b, hotB, congest);
+      }
+
+      const len = pk.len * lerp(1.0, 0.45, congest);
+      const wid = pk.wid * lerp(1.0, 1.50, congest);
+      const bright = lerp(1.6, 2.8 + (state.spike ? 0.9 : 0.0), congest);
+      writeStreak(px, py, pz, tan[0] * pk.dirSign, tan[1] * pk.dirSign, tan[2] * pk.dirSign, len, wid, r, g, b, bright);
+    }
+
+    // 2. Exterior vertical tower elevator data streams
+    for (let i = 0; i < elevatorStreams.length; i++) {
+      const es = elevatorStreams[i];
+      const ht = es.tower;
+      let u = (es.phase + t * es.speed * speedScale * es.dirUp) % 1.0;
+      if (u < 0) u += 1.0;
+      const y = 4.2 + u * (ht.h - 6.5);
+      const hw = ht.w * 0.54, hd = ht.d * 0.54;
+      let px = ht.x, pz = ht.z;
+      if (es.face === 0) { px += es.offset; pz += hd; }
+      else if (es.face === 1) { px += es.offset; pz -= hd; }
+      else if (es.face === 2) { px += hw; pz += es.offset; }
+      else { px -= hw; pz += es.offset; }
+
+      const isDH = ht.id === 1;
+      const hot = isDH ? smoothstep(0.35, 0.90, u) : 0.0;
+      const baseC = ht.accentMode === 1 ? pal.secondary : pal.bright;
+      writeStreak(
+        px, y, pz, 0, es.dirUp, 0, 1.2, 0.11,
+        lerp(baseC[0], pal.amber[0], hot),
+        lerp(baseC[1], pal.crimson[1], hot * 0.85),
+        lerp(baseC[2], pal.crimson[2], hot),
+        1.25 + hot * 1.1
+      );
+    }
+
+    // 3. Swirling congested bottleneck packet vortex around DARK HORSE shockwave zone
+    const dh = HERO_TOWERS[1];
+    for (let i = 0; i < queuePackets.length; i++) {
+      const qp = queuePackets[i];
+      const ang = qp.angle + t * qp.speed * (state.spike ? 1.5 : 0.95);
+      const px = dh.x + Math.cos(ang) * qp.radius;
+      const pz = dh.z + Math.sin(ang) * qp.radius;
+      const py = 33.5 + qp.yOff + Math.sin(ang * 3.0 + t * 2.2) * 0.55;
+      const tx = -Math.sin(ang), tz = Math.cos(ang);
+      const heat = 0.5 + 0.5 * Math.sin(ang * 2.0 + t * 4.5);
+      writeStreak(
+        px, py, pz, tx, 0.04, tz, 1.15, qp.size,
+        lerp(pal.amber[0], pal.crimson[0], heat),
+        lerp(pal.amber[1], pal.crimson[1], heat),
+        lerp(pal.amber[2], pal.crimson[2], heat),
+        (1.65 + 1.0 * heat) * (state.spike ? 1.35 : 1.0)
+      );
+    }
+
+    // 4. Orbiting luminous T3 subagent drones with sleek orbital trails
+    for (let d = 0; d < drones.length; d++) {
+      const dr = drones[d];
+      const baseC = dr.colKind === 1 ? pal.secondary : pal.bright;
+      for (let tr = 0; tr < 7; tr++) {
+        const ang = dr.phase + (t - tr * 0.06) * dr.speed;
+        const px = dr.host.x + Math.cos(ang) * dr.radius;
+        const pz = dr.host.z + Math.sin(ang) * dr.radius;
+        const py = dr.y + Math.sin(ang) * dr.radius * dr.tilt;
+        const tx = -Math.sin(ang) * Math.sign(dr.speed);
+        const tz = Math.cos(ang) * Math.sign(dr.speed);
+        const fade = Math.pow(1.0 - tr / 7.0, 1.8);
+        writeStreak(
+          px, py, pz, tx, 0, tz,
+          tr === 0 ? 0.52 : 0.95 * fade,
+          tr === 0 ? 0.28 : 0.14 * fade,
+          baseC[0], baseC[1], baseC[2],
+          tr === 0 ? 3.2 : 1.45 * fade
+        );
+      }
+    }
+
+    // 5. Fine rising incandescent thermal sparks & subtle canyon embers (tiny pinpoints, never chunky blocks!)
+    for (let i = 0; i < sparks.length; i++) {
+      const em = sparks[i];
+      const u = (em.yPhase + t * em.speed * (em.isThermalSpark && state.spike ? 1.65 : 1.0)) % 1.0;
+      const py = lerp(em.yMin, em.yMax, u);
+      const px = em.x + Math.sin(t * 0.95 + em.swirl) * (em.isThermalSpark ? 2.0 : 1.0);
+      const pz = em.z + Math.cos(t * 0.75 + em.swirl) * 1.0;
+      const life = Math.sin(u * Math.PI);
+      if (em.isThermalSpark) {
+        writeStreak(
+          px, py, pz, 0.14 * Math.cos(t + em.swirl), 1.0, 0.0,
+          em.size * 3.8, em.size * 0.72,
+          lerp(pal.amber[0], pal.crimson[0], u * 0.75),
+          lerp(pal.amber[1], pal.crimson[1], u * 0.85),
+          lerp(pal.amber[2], pal.crimson[2], u),
+          life * (1.85 + (state.spike ? 1.1 : 0.0))
+        );
+      } else {
+        const c = (i % 3 === 0) ? pal.secondary : pal.bright;
+        writeStreak(
+          px, py, pz, 0.0, 1.0, 0.0,
+          em.size * 2.2, em.size * 0.72,
+          c[0], c[1], c[2],
+          life * (state.mode === 'night' ? 0.35 : 0.65)
+        );
+      }
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, streakInstVBO);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, streakData.subarray(0, idx * STREAK_FLOATS));
+    return idx;
+  }
+
+  // ---------------------------------------------------------------------------
+  // CINEMATIC CAMERA RIG (CANYON DIVE HERO SHOT AT t=0 -> AERIAL METROPOLIS SWEEP!)
+  // ---------------------------------------------------------------------------
+  const FLY_EYE_PTS = [
+    [  0.4,  8.6,  56.5 ], // t=0.00: North Star Canyon Dive — wet reflective circuit floor + ALL 5 hero spires + storm!
+    [ -3.8, 13.5,  24.0 ], // Low sweeping bank down the reflective obsidian circuit boulevard
+    [  2.0, 32.0,  14.0 ], // Rising smoothly through the canyon between WORKSTATION & DARK HORSE
+    [ 27.5, 45.0,  14.0 ], // Sweeping around DARK HORSE thermal shockwave rings & plasma lightning
+    [ 42.0, 44.0,  -8.0 ], // Gliding past LORE's twin skybridge monoliths & glowing fiber highways
+    [  6.0, 62.0,  58.0 ], // North Star Aerial Metropolis Vista — full highways, crimson shockwaves & DARTH!
+    [-36.0, 42.0, -16.0 ], // Diving past GROGU & atmospheric mist towers
+    [-19.0, 17.5,  32.0 ]  // Sweeping gracefully back down into the grand reflective canyon
+  ];
+
+  const FLY_TARGET_PTS = [
+    [  0.8, 25.2, -14.0 ], // Hero look framing bottom 28% glossy floor + full WORKSTATION/DARK HORSE/DARTH spires!
+    [  1.5, 25.5, -15.0 ],
+    [  9.0, 34.0, -10.0 ],
+    [ 14.5, 35.0,  -9.5 ],
+    [ 20.0, 27.0, -24.0 ],
+    [  2.0, 21.0, -16.0 ], // Aerial metropolis centerpiece
+    [ -4.0, 26.0, -12.0 ],
+    [  0.8, 24.5, -14.0 ]
+  ];
+
+  function evaluateCamera(t) {
+    let eye, target, rollRad, fovDeg = 59.0;
+    if (state.camera === 'canyon') {
+      eye = [
+        0.4 + Math.sin(t * 0.22) * 3.4,
+        8.6 + Math.sin(t * 0.30) * 1.2,
+        56.5 - Math.sin(t * 0.16) * 7.5
+      ];
+      target = [0.8 + Math.sin(t * 0.18) * 1.2, 25.2 + Math.cos(t * 0.24) * 1.0, -14.0];
+      rollRad = Math.sin(t * 0.22) * -0.028;
+      fovDeg = 59.0;
+    } else if (state.camera === 'orbit') {
+      const ang = t * 0.15 + 1.38;
+      const rad = 58.0 + Math.sin(t * 0.24) * 5.0;
+      eye = [2.0 + Math.cos(ang) * rad, 36.0 + Math.sin(t * 0.26) * 12.0, -12.0 + Math.sin(ang) * rad];
+      target = [2.0, 24.0, -14.0];
+      rollRad = Math.cos(t * 0.24) * 0.03;
+      fovDeg = 52.0;
+    } else {
+      const loopDur = 56.0;
+      const u = (t / loopDur) % 1.0;
+      eye = catmullRom3(FLY_EYE_PTS, u);
+      target = catmullRom3(FLY_TARGET_PTS, u);
+      const eyeNext = catmullRom3(FLY_EYE_PTS, (u + 0.008) % 1.0);
+      const eyePrev = catmullRom3(FLY_EYE_PTS, (u - 0.008 + 1.0) % 1.0);
+      const latAccel = (eyeNext[0] - 2 * eye[0] + eyePrev[0]);
+      rollRad = clamp(-latAccel * 0.075 - 0.018 * Math.cos(u * Math.PI * 2), -0.075, 0.075);
+      fovDeg = lerp(59.0, 49.0, smoothstep(10.0, 52.0, eye[1]));
+    }
+    const up = [Math.sin(rollRad), Math.cos(rollRad), 0];
+    return { eye, target, up, fovDeg };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3D WORLD-SPACE TYPOGRAPHY OVERLAY (SUB-PIXEL LOCKED, ZERO DASHBOARD BOXES)
+  // ---------------------------------------------------------------------------
+  const T3_OPERATIONS = [
+    { kind: 'EXEC',  text: 'cargo test --workspace',        redacted: '[REDACTED // OP-4102]', host: 0, phase: 0.08, xOff: -5.4, zOff:  2.2 },
+    { kind: 'EDIT',  text: 'Direct3DWorldRenderer.cs',      redacted: '[REDACTED // OP-4108]', host: 0, phase: 0.34, xOff:  4.2, zOff:  1.4 },
+    { kind: 'AGENT', text: 'metal-shader-verifier',         redacted: '[REDACTED // OP-4115]', host: 0, phase: 0.62, xOff: -4.8, zOff: -2.5 },
+    { kind: 'TOOL',  text: 't3_environment_links',          redacted: '[REDACTED // OP-4121]', host: 2, phase: 0.22, xOff:  3.0, zOff:  2.2 },
+    { kind: 'CHKPT', text: '9f4c2a1 · shader-pipeline',     redacted: '[REDACTED // OP-4129]', host: 3, phase: 0.52, xOff: -4.2, zOff:  2.5 },
+    { kind: 'QUEUE', text: 'backpressure: 89% GPU thermal', redacted: '[REDACTED // OP-4134]', host: 1, phase: 0.44, xOff: -5.6, zOff:  3.2 }
+  ];
+
+  function drawWorldHUD(t, vp, pal) {
+    hud.clearRect(0, 0, W, H);
+    hud.textBaseline = 'middle';
+
+    // 1. Hairline architectural spire callout pointers
+    for (const ht of HERO_TOWERS) {
+      const spireY = ht.h + (ht.id === 1 ? 8.8 : ht.id === 0 ? 9.5 : ht.id === 4 ? 10.6 : 11.0);
+      const anchor = projectWorldToScreen([ht.x, spireY, ht.z], vp);
+      if (!anchor || anchor.x < 30 || anchor.x > W - 30 || anchor.y < 14 || anchor.y > H - 48) continue;
+
+      const isDH = ht.id === 1;
+      const isOff = ht.id === 4;
+      const depthFade = clamp(1.38 - anchor.w * 0.0068, isOff ? 0.65 : 0.72, 1.0);
+      const side = (ht.id === 0 || ht.id === 2) ? -1 : 1;
+      const elbowX = clamp(anchor.x + side * 26, 200, W - 200);
+      const elbowY = clamp(anchor.y - 14, 30, H - 70);
+
+      const name = state.redacted ? ht.redactedName : ht.name;
+      let metrics = ht.tag;
+      if (isDH && state.spike) {
+        metrics = '96% CPU · 99% GPU [THERMAL OVERDRIVE]';
+      } else if (state.mode === 'night' && !isOff) {
+        metrics = isDH ? '42% CPU · 61% GPU [COOLING]' : '12% CPU · 18% GPU · IDLE';
+      }
+      if (state.redacted && !isOff) {
+        metrics = isDH ? 'LOAD 89% [BOTTLENECK]' : 'ONLINE · TELEMETRY LOCKED';
+      }
+
+      const lineColor = isDH
+        ? (state.spike ? pal.hudCrimson : pal.hudAmber)
+        : (isOff ? 'rgba(255, 68, 56, 0.65)' : pal.hudLine);
+      const titleColor = isDH
+        ? (state.spike ? '#ff7c70' : pal.hudAmber)
+        : (isOff ? 'rgba(202, 218, 238, 0.85)' : pal.hudPrimary);
+
+      hud.save();
+      hud.globalAlpha = depthFade;
+
+      // Precision spire anchor dot
+      hud.fillStyle = isDH ? pal.hudAmber : (isOff ? pal.hudCrimson : pal.hudAccent);
+      hud.beginPath();
+      hud.arc(anchor.x, anchor.y, 2.5, 0, Math.PI * 2);
+      hud.fill();
+
+      // Hairline 45° architectural callout pointer
+      hud.strokeStyle = lineColor;
+      hud.lineWidth = 1.0;
+      hud.beginPath();
+      hud.moveTo(anchor.x, anchor.y);
+      hud.lineTo(elbowX, elbowY);
+      hud.lineTo(elbowX + side * 155, elbowY);
+      hud.stroke();
+
+      hud.textAlign = side > 0 ? 'left' : 'right';
+      const tx = elbowX + side * 5;
+      hud.shadowColor = 'rgba(1, 4, 12, 0.96)';
+      hud.shadowBlur = 9;
+
+      hud.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      hud.fillStyle = titleColor;
+      hud.fillText(name, tx, elbowY - 9);
+
+      hud.font = '500 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      hud.fillStyle = isDH ? (state.spike ? '#ffb4a8' : '#ffd280') : pal.hudDim;
+      hud.fillText(metrics, tx, elbowY + 11);
+
+      hud.restore();
+    }
+
+    // 2. Crisp ephemeral 3D-projected T3 Code operations rising alongside WORKSTATION & hero towers
+    hud.save();
+    for (let i = 0; i < T3_OPERATIONS.length; i++) {
+      const op = T3_OPERATIONS[i];
+      const ht = HERO_TOWERS[op.host];
+      const cycle = (op.phase + t * 0.052) % 1.0;
+      const worldY = ht.h * 0.28 + cycle * (ht.h * 0.65);
+      const driftX = Math.sin(t * 0.55 + i * 2.1) * 0.8;
+      const pt = projectWorldToScreen([ht.x + op.xOff + driftX, worldY, ht.z + op.zOff], vp);
+      if (!pt || pt.x < 36 || pt.x > W - 190 || pt.y < 42 || pt.y > H - 56) continue;
+
+      const lifeAlpha = Math.sin(cycle * Math.PI);
+      const depthScale = clamp(46.0 / pt.w, 0.72, 1.08);
+      const depthAlpha = clamp(1.28 - pt.w * 0.010, 0.24, 0.94);
+      const alpha = lifeAlpha * depthAlpha * (state.mode === 'night' ? 0.68 : 0.95);
+      if (alpha < 0.08) continue;
+
+      const fontSize = (10.5 * depthScale).toFixed(1);
+      const bodyText = state.redacted ? op.redacted : op.text;
+      const badgeCol = op.kind === 'QUEUE' ? pal.hudAmber
+                     : op.kind === 'AGENT' ? pal.hudSecondary
+                     : pal.hudAccent;
+
+      hud.globalAlpha = alpha;
+      hud.textAlign = 'left';
+      hud.shadowColor = 'rgba(1, 4, 12, 0.98)';
+      hud.shadowBlur = 8;
+
+      hud.fillStyle = badgeCol;
+      hud.fillRect(pt.x - 6, pt.y - 4.5 * depthScale, 2, 9 * depthScale);
+
+      hud.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      hud.fillStyle = badgeCol;
+      hud.fillText(op.kind, pt.x, pt.y);
+      const kw = hud.measureText(op.kind + ' ').width;
+
+      hud.font = `400 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      hud.fillStyle = pal.hudPrimary;
+      hud.fillText(bodyText, pt.x + kw, pt.y);
+    }
+    hud.restore();
+
+    // 3. Single whisper-clean unboxed bottom-left broadcast line
+    hud.save();
+    hud.textAlign = 'left';
+    hud.shadowColor = 'rgba(0, 3, 10, 0.96)';
+    hud.shadowBlur = 10;
+    const pulseDot = 0.55 + 0.45 * Math.sin(t * 4.0);
+    hud.fillStyle = state.spike ? pal.hudCrimson : pal.hudAccent;
+    hud.globalAlpha = pulseDot;
+    hud.beginPath();
+    hud.arc(28, H - 24, 3.0, 0, Math.PI * 2);
+    hud.fill();
+
+    hud.globalAlpha = 0.88;
+    hud.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    hud.fillStyle = pal.hudPrimary;
+    const broadcast = state.redacted
+      ? '// VIGILIA · [REDACTED MAINFRAME TELEMETRY STREAM]'
+      : (state.spike
+          ? '// VIGILIA · THERMAL OVERDRIVE ON DARK HORSE // REROUTING METAL & D3D12 PIPELINE'
+          : '// VIGILIA · BUILDING DUAL-NATIVE METAL & DIRECT3D 3D MAINFRAME WORLD');
+    hud.fillText(broadcast, 40, H - 23.5);
+    hud.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // SHARED SCENE RENDERER (PLANAR REFLECTION PASS + MAIN HDR PASS)
+  // ---------------------------------------------------------------------------
+  const projMat = mat4Create();
+  const viewMat = mat4Create();
+  const vpMat = mat4Create();
+  const invVpMat = mat4Create();
+  const modelMat = mat4Create();
+
+  const heroParamsArr = new Float32Array(5 * 4);
+  const lightPosArr   = new Float32Array(6 * 4);
+  const lightColArr   = new Float32Array(6 * 4);
+
+  function renderWorldGeometry(mirrorSign, t, pal, eye, boltCount, streakCount, stormFlash, primaryBoltPos) {
+    const nightF = state.mode === 'night' ? 1.0 : 0.0;
+    const spikeF = state.spike ? 1.0 : 0.0;
+
+    // 1. Storm-Cloud Sky Dome
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.useProgram(progSky.prog);
+    gl.uniformMatrix4fv(progSky.u.u_invViewProj, false, invVpMat);
+    gl.uniform3fv(progSky.u.u_cameraPos, eye);
+    gl.uniform1f(progSky.u.u_mirrorSign, mirrorSign);
+    gl.uniform1f(progSky.u.u_time, t);
+    gl.uniform1f(progSky.u.u_night, nightF);
+    gl.uniform1f(progSky.u.u_stormFlash, stormFlash);
+    gl.uniform3fv(progSky.u.u_skyZenith, pal.skyZenith);
+    gl.uniform3fv(progSky.u.u_skyHorizon, pal.skyHorizon);
+    gl.uniform3fv(progSky.u.u_primary, pal.primary);
+    gl.uniform3fv(progSky.u.u_bright, pal.bright);
+    gl.uniform3fv(progSky.u.u_amber, pal.amber);
+    gl.uniform3fv(progSky.u.u_crimson, pal.crimson);
+    gl.uniform3fv(progSky.u.u_lightningPos, primaryBoltPos);
+    gl.bindVertexArray(fsVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(mirrorSign < 0 ? gl.CW : gl.CCW);
+
+    // 2. Glossy Wet-Obsidian Circuit-Board Canyon Floor (main pass only)
+    if (mirrorSign > 0) {
+      gl.disable(gl.CULL_FACE);
+      gl.useProgram(progFloor.prog);
+      gl.uniformMatrix4fv(progFloor.u.u_viewProj, false, vpMat);
+      gl.uniform2f(progFloor.u.u_resolution, W, H);
+      gl.uniform3fv(progFloor.u.u_cameraPos, eye);
+      gl.uniform1f(progFloor.u.u_time, t);
+      gl.uniform1f(progFloor.u.u_night, nightF);
+      gl.uniform1f(progFloor.u.u_spike, spikeF);
+      gl.uniform3fv(progFloor.u.u_fogColor, pal.fogColor);
+      gl.uniform3fv(progFloor.u.u_skyHorizon, pal.skyHorizon);
+      gl.uniform3fv(progFloor.u.u_primary, pal.primary);
+      gl.uniform3fv(progFloor.u.u_bright, pal.bright);
+      gl.uniform3fv(progFloor.u.u_secondary, pal.secondary);
+      gl.uniform3fv(progFloor.u.u_amber, pal.amber);
+      gl.uniform3fv(progFloor.u.u_crimson, pal.crimson);
+      gl.uniform3fv(progFloor.u.u_floorBase, pal.floorBase);
+      gl.uniform4fv(progFloor.u.u_lightPos, lightPosArr);
+      gl.uniform4fv(progFloor.u.u_lightCol, lightColArr);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, reflFBO.tex);
+      gl.uniform1i(progFloor.u.u_reflTex, 0);
+      gl.bindVertexArray(floorVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.enable(gl.CULL_FACE);
+    }
+
+    // 3. Entire 80+ Tower Metropolis + DARTH Wireframe Lattice Tower (1 batched draw call!)
+    gl.useProgram(progBldg.prog);
+    gl.uniformMatrix4fv(progBldg.u.u_viewProj, false, vpMat);
+    gl.uniform1f(progBldg.u.u_mirrorSign, mirrorSign);
+    gl.uniform3fv(progBldg.u.u_cameraPos, eye);
+    gl.uniform1f(progBldg.u.u_time, t);
+    gl.uniform1f(progBldg.u.u_night, nightF);
+    gl.uniform1f(progBldg.u.u_spike, spikeF);
+    gl.uniform3fv(progBldg.u.u_skyHorizon, pal.skyHorizon);
+    gl.uniform3fv(progBldg.u.u_fogColor, pal.fogColor);
+    gl.uniform3fv(progBldg.u.u_primary, pal.primary);
+    gl.uniform3fv(progBldg.u.u_bright, pal.bright);
+    gl.uniform3fv(progBldg.u.u_secondary, pal.secondary);
+    gl.uniform3fv(progBldg.u.u_amber, pal.amber);
+    gl.uniform3fv(progBldg.u.u_crimson, pal.crimson);
+    gl.uniform3fv(progBldg.u.u_metalBase, pal.metalBase);
+    gl.uniform3fv(progBldg.u.u_glassBase, pal.glassBase);
+    gl.uniform4fv(progBldg.u.u_heroParams, heroParamsArr);
+    gl.uniform4fv(progBldg.u.u_lightPos, lightPosArr);
+    gl.uniform4fv(progBldg.u.u_lightCol, lightColArr);
+    gl.bindVertexArray(cityVAO);
+    gl.drawElements(gl.TRIANGLES, cityIndexCount, gl.UNSIGNED_INT, 0);
+
+    // 4. Sweeping Elevated Curved Multi-Lane Fiber-Optic Data Highways
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(progHighway.prog);
+    gl.uniformMatrix4fv(progHighway.u.u_viewProj, false, vpMat);
+    gl.uniform1f(progHighway.u.u_mirrorSign, mirrorSign);
+    gl.uniform3fv(progHighway.u.u_cameraPos, eye);
+    gl.uniform1f(progHighway.u.u_time, t);
+    gl.uniform1f(progHighway.u.u_night, nightF);
+    gl.uniform1f(progHighway.u.u_spike, spikeF);
+    gl.uniform3fv(progHighway.u.u_fogColor, pal.fogColor);
+    gl.uniform3fv(progHighway.u.u_primary, pal.primary);
+    gl.uniform3fv(progHighway.u.u_bright, pal.bright);
+    gl.uniform3fv(progHighway.u.u_secondary, pal.secondary);
+    gl.uniform3fv(progHighway.u.u_amber, pal.amber);
+    gl.uniform3fv(progHighway.u.u_crimson, pal.crimson);
+    gl.bindVertexArray(highwayMesh.vao);
+    gl.drawElements(gl.TRIANGLES, highwayMesh.count, gl.UNSIGNED_SHORT, 0);
+
+    // 5. Additive HDR Volumetrics: Holographic Halos, Bottleneck Shockwave Discs, Code Wisps, Streaks & Lightning!
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false);
+
+    // 5a. Volumetric Holographic Halo Rings (WORKSTATION) + Molten Shockwave Discs (DARK HORSE) + Rising Code Wisps
+    gl.useProgram(progHolo.prog);
+    gl.uniformMatrix4fv(progHolo.u.u_viewProj, false, vpMat);
+    gl.uniform1f(progHolo.u.u_mirrorSign, mirrorSign);
+    gl.uniform1f(progHolo.u.u_time, t);
+    gl.uniform1f(progHolo.u.u_night, nightF);
+    gl.uniform1f(progHolo.u.u_spike, spikeF);
+    gl.uniform3fv(progHolo.u.u_primary, pal.primary);
+    gl.uniform3fv(progHolo.u.u_bright, pal.bright);
+    gl.uniform3fv(progHolo.u.u_amber, pal.amber);
+    gl.uniform3fv(progHolo.u.u_crimson, pal.crimson);
+
+    const ws = HERO_TOWERS[0];
+    gl.bindVertexArray(discVAO);
+    gl.uniform1f(progHolo.u.u_mode, 0.0);
+    // 3 layered counter-tilted volumetric cyan holographic telemetry rings around WORKSTATION crown!
+    mat4TRScale(modelMat, ws.x, 42.5, ws.z,  0.22 * Math.sin(t * 0.45),  t * 0.35,  0.16, 10.5, 1, 10.5);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    mat4TRScale(modelMat, ws.x, 45.2, ws.z, -0.18, -t * 0.52,  0.20 * Math.cos(t * 0.4), 9.2, 1, 9.2);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    mat4TRScale(modelMat, ws.x, 39.8, ws.z,  0.10,  t * 0.25, -0.12, 8.2, 1, 8.2);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // DARK HORSE molten crimson-amber bottleneck shockwave discs (North Star Aerial!)
+    const dh = HERO_TOWERS[1];
+    gl.uniform1f(progHolo.u.u_mode, 1.0);
+    mat4TRScale(modelMat, dh.x, 33.0, dh.z, 0.04, t * 0.3, 0.02, 18.5, 1, 18.5);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    mat4TRScale(modelMat, dh.x, 36.2, dh.z, -0.05, -t * 0.22, -0.03, 14.5, 1, 14.5);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // WORKSTATION rising vertical holographic code-matrix wisps above crown (North Star Canyon Dive!)
+    gl.bindVertexArray(wispVAO);
+    gl.uniform1f(progHolo.u.u_mode, 2.0);
+    mat4TRScale(modelMat, ws.x, 42.0, ws.z, 0, t * 0.12, 0, 4.6, 22.0, 4.6);
+    gl.uniformMatrix4fv(progHolo.u.u_model, false, modelMat);
+    gl.drawArrays(gl.TRIANGLES, 0, 12);
+
+    // 5b. Instanced 3D luminous highway data packets, drones & thermal sparks
+    if (streakCount > 0) {
+      gl.useProgram(progStreak.prog);
+      gl.uniformMatrix4fv(progStreak.u.u_viewProj, false, vpMat);
+      gl.uniform3fv(progStreak.u.u_cameraPos, eye);
+      gl.uniform1f(progStreak.u.u_mirrorSign, mirrorSign);
+      gl.bindVertexArray(streakQuadVAO);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, streakCount);
+    }
+
+    // 5c. 3D Multi-Branch Forked Plasma Lightning Bolts
+    if (boltCount > 0) {
+      gl.useProgram(progBolt.prog);
+      gl.uniformMatrix4fv(progBolt.u.u_viewProj, false, vpMat);
+      gl.uniform3fv(progBolt.u.u_cameraPos, eye);
+      gl.uniform1f(progBolt.u.u_mirrorSign, mirrorSign);
+      gl.bindVertexArray(boltVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, boltCount);
+    }
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.frontFace(gl.CCW);
+  }
+
+  // ---------------------------------------------------------------------------
+  // SEPARABLE GAUSSIAN BLOOM HELPER
+  // ---------------------------------------------------------------------------
+  function runBlurPass(srcFBO, tmpFBO, dstFBO, spread) {
+    gl.useProgram(progBlur.prog);
+    gl.bindVertexArray(fsVAO);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(progBlur.u.u_tex, 0);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tmpFBO.fbo);
+    gl.viewport(0, 0, tmpFBO.width, tmpFBO.height);
+    gl.bindTexture(gl.TEXTURE_2D, srcFBO.tex);
+    gl.uniform2f(progBlur.u.u_dir, spread / srcFBO.width, 0.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFBO.fbo);
+    gl.viewport(0, 0, dstFBO.width, dstFBO.height);
+    gl.bindTexture(gl.TEXTURE_2D, tmpFBO.tex);
+    gl.uniform2f(progBlur.u.u_dir, 0.0, spread / tmpFBO.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---------------------------------------------------------------------------
+  // MAIN 60 FPS RENDER LOOP
+  // ---------------------------------------------------------------------------
+  let startTimeMs = null;
+  let lastT = 0;
+
+  function renderFrame(nowMs) {
+    if (startTimeMs === null) startTimeMs = nowMs;
+    const elapsed = state.paused ? lastT : ((nowMs - startTimeMs) * 0.001 + state.timeOffset);
+    lastT = elapsed;
+    const t = elapsed;
+
+    const pal = PALETTES[state.palette] || PALETTES['gibson-cobalt'];
+    const nightF = state.mode === 'night' ? 1.0 : 0.0;
+    const spikeF = state.spike ? 1.0 : 0.0;
+
+    // 1. Camera & matrices
+    const cam = evaluateCamera(t);
+    mat4Perspective(projMat, cam.fovDeg * Math.PI / 180.0, W / H, 0.5, 440.0);
+    mat4LookAt(viewMat, cam.eye, cam.target, cam.up);
+    mat4Multiply(vpMat, projMat, viewMat);
+    mat4Invert(invVpMat, vpMat);
+
+    // 2. Dynamic hero tower parameters
+    for (let i = 0; i < 5; i++) {
+      const ht = HERO_TOWERS[i];
+      const o = i * 4;
+      const pulse = 0.5 + 0.5 * Math.sin(t * (i === 1 ? 4.6 : 2.1) + i * 1.3);
+      let load = ht.baseLoad * (1.0 - 0.35 * nightF) + spikeF * 0.14;
+      let thermal = 0.0;
+      if (i === 1) {
+        thermal = clamp((0.94 - 0.30 * nightF) + spikeF * 0.48 + 0.12 * pulse, 0.40, 1.55);
+        load = clamp(0.89 + spikeF * 0.10 - nightF * 0.25, 0.45, 1.0);
+      } else if (spikeF > 0.5 && i !== 4) {
+        thermal = 0.20;
+      }
+      heroParamsArr[o]     = clamp(load, 0.0, 1.0);
+      heroParamsArr[o + 1] = thermal;
+      heroParamsArr[o + 2] = pulse;
+      heroParamsArr[o + 3] = ht.id === 4 ? 0.0 : 1.0;
+    }
+
+    // 3. Build 3D plasma lightning & update instanced data packets/sparks
+    const { vCount: boltCount, activeLights } = buildLightningVertices(t, pal);
+    const streakCount = updateStreaks(t, pal);
+
+    // 4. Populate 6 real-time dynamic point lights
+    const dhPulse = 1.0 + 0.26 * Math.sin(t * 5.0) + spikeF * 0.80;
+    lightPosArr[0] = 14.5; lightPosArr[1] = 35.0; lightPosArr[2] = -9.5; lightPosArr[3] = 40.0;
+    lightColArr[0] = lerp(pal.amber[0], pal.crimson[0], 0.45);
+    lightColArr[1] = lerp(pal.amber[1], pal.crimson[1], 0.45);
+    lightColArr[2] = lerp(pal.amber[2], pal.crimson[2], 0.45);
+    lightColArr[3] = 3.6 * dhPulse * (1.0 - 0.25 * nightF);
+
+    lightPosArr[4] = -13.5; lightPosArr[5] = 42.0; lightPosArr[6] = -6.0; lightPosArr[7] = 32.0;
+    lightColArr[4] = pal.bright[0]; lightColArr[5] = pal.bright[1]; lightColArr[6] = pal.bright[2];
+    lightColArr[7] = 2.15 * (1.0 - 0.22 * nightF);
+
+    let stormFlash = 0.0;
+    let primaryBoltPos = [2.0, 48.0, -30.0];
+    for (let li = 0; li < 4; li++) {
+      const slot = 2 + li;
+      const o = slot * 4;
+      if (li < activeLights.length) {
+        const al = activeLights[li];
+        lightPosArr[o]     = al.pos[0]; lightPosArr[o + 1] = al.pos[1]; lightPosArr[o + 2] = al.pos[2]; lightPosArr[o + 3] = al.radius;
+        lightColArr[o]     = al.col[0]; lightColArr[o + 1] = al.col[1]; lightColArr[o + 2] = al.col[2]; lightColArr[o + 3] = al.intensity;
+        if (al.intensity > stormFlash) {
+          stormFlash = al.intensity;
+          primaryBoltPos = al.pos;
+        }
+      } else {
+        lightPosArr[o + 3] = 1.0;
+        lightColArr[o + 3] = 0.0;
+      }
+    }
+    stormFlash = clamp(stormFlash * 0.28, 0.0, 1.0);
+
+    // PASS 1: REAL-TIME PLANAR GROUND REFLECTION
+    gl.bindFramebuffer(gl.FRAMEBUFFER, reflFBO.fbo);
+    gl.viewport(0, 0, reflFBO.width, reflFBO.height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    renderWorldGeometry(-1.0, t, pal, cam.eye, boltCount, streakCount, stormFlash, primaryBoltPos);
+
+    // PASS 2: MAIN 3D HDR SCENE PASS
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
+    gl.viewport(0, 0, sceneFBO.width, sceneFBO.height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    renderWorldGeometry(1.0, t, pal, cam.eye, boltCount, streakCount, stormFlash, primaryBoltPos);
+
+    // PASS 3: DUAL-STAGE SEPARABLE GAUSSIAN HDR BLOOM
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(false);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomTightA.fbo);
+    gl.viewport(0, 0, bloomTightA.width, bloomTightA.height);
+    gl.useProgram(progBright.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+    gl.uniform1i(progBright.u.u_tex, 0);
+    gl.uniform1f(progBright.u.u_threshold, IS_HDR ? 0.84 : 0.52);
+    gl.uniform1f(progBright.u.u_knee, IS_HDR ? 0.36 : 0.25);
+    gl.bindVertexArray(fsVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    runBlurPass(bloomTightA, bloomTightB, bloomTightA, 1.25);
+    runBlurPass(bloomTightA, bloomWideB,  bloomWideA,  2.20);
+    runBlurPass(bloomWideA,  bloomWideB,  bloomWideA,  3.10);
+
+    // PASS 4: FINAL CINEMATIC ACES FILMIC COMPOSITE
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(progComposite.prog);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);    gl.uniform1i(progComposite.u.u_sceneTex, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bloomTightA.tex); gl.uniform1i(progComposite.u.u_bloomTight, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, bloomWideA.tex);  gl.uniform1i(progComposite.u.u_bloomWide, 2);
+    gl.uniform1f(progComposite.u.u_time, t);
+    gl.uniform1f(progComposite.u.u_exposure, (IS_HDR ? 1.18 : 1.28) * (1.0 - 0.14 * nightF));
+    gl.uniform1f(progComposite.u.u_stormFlash, stormFlash);
+    gl.bindVertexArray(fsVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // PASS 5: CRISP SUB-PIXEL LOCKED 3D WORLD-SPACE HUD
+    drawWorldHUD(t, vpMat, pal);
+
+    requestAnimationFrame(renderFrame);
+  }
+
+  window.__vigiliaDebug = {
+    isHDR: IS_HDR,
+    cityTriangles: cityIndexCount / 3,
+    totalTowers: HERO_TOWERS.length + bgTowers.length,
+    highways: HIGHWAY_DEFS.length
+  };
+
+  requestAnimationFrame(renderFrame);
+})();
+</script>
+</body>
+</html>

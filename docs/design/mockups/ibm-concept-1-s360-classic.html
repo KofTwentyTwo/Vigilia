@@ -1,0 +1,2280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1600, initial-scale=1.0" />
+<title>VIGILIA — IBM System/360 Model V-65 Operator Console</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #090A0C;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+    user-select: none;
+  }
+
+  /* =========================================================================
+     ROOT 1600x900 MACHINED CONSOLE CHASSIS
+     Exact pixel budget:
+       56px  Top IBM Cobalt Blue Fascia Strip
+        2px  Machined dark seam
+      238px  Upper Bay — Bead-Blasted Aluminum & Binary Lamp Register Matrix
+        2px  Machined dark seam
+      208px  Middle Bay — 5 Physical Analog Calibrated Fleet Load Meters
+        2px  Machined dark seam
+      392px  Lower Bay — Recessed IBM 3278 Phosphor Operator CRT Console
+      -----------------------------------------------------------------------
+      900px  EXACT TOTAL HEIGHT (zero overflow, zero scrollbars)
+     ========================================================================= */
+  #console-root {
+    width: 1600px;
+    height: 900px;
+    position: relative;
+    overflow: hidden;
+    background: #14171B;
+    font-family: 'Helvetica Neue', 'Univers', 'Segoe UI', 'Arial', sans-serif;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* =========================================================================
+     1. TOP IBM SYSTEM/360 FASCIA STRIP (56px)
+     ========================================================================= */
+  #fascia-bar {
+    width: 1600px;
+    height: 56px;
+    position: relative;
+    overflow: hidden;
+    background: #12569E;
+  }
+
+  #fascia-metal-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1600px;
+    height: 56px;
+    display: block;
+    pointer-events: none;
+  }
+
+  .fascia-content {
+    position: relative;
+    z-index: 2;
+    width: 1600px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px 0 22px;
+  }
+
+  .fascia-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .ibm-mark {
+    display: flex;
+    align-items: center;
+    filter: drop-shadow(0 1px 1px rgba(0, 14, 34, 0.55));
+  }
+
+  .fascia-vrule {
+    width: 1px;
+    height: 28px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.72) 50%, rgba(255,255,255,0.18) 100%);
+  }
+
+  .fascia-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .fascia-title-main {
+    color: #F4F7FA;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 2.3px;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(4, 18, 38, 0.65);
+  }
+
+  .fascia-title-main .slash-sep {
+    color: rgba(215, 232, 250, 0.68);
+    font-weight: 400;
+    margin: 0 6px;
+  }
+
+  .fascia-title-sub {
+    color: rgba(220, 235, 250, 0.82);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 2.4px;
+    line-height: 1;
+  }
+
+  .fascia-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  /* Machined brushed-aluminum nameplate with countersunk screws */
+  .machined-nameplate {
+    position: relative;
+    height: 32px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255,255,255,0.06) 0px,
+        rgba(255,255,255,0.06) 1px,
+        rgba(0,0,0,0.04) 1px,
+        rgba(0,0,0,0.04) 2px
+      ),
+      linear-gradient(180deg, #DFE3E7 0%, #C4CAD0 46%, #B4BBC2 54%, #CFD4D9 100%);
+    border: 1px solid #2A3846;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0 rgba(40, 48, 56, 0.45),
+      0 1px 3px rgba(0, 12, 28, 0.65);
+    font-family: 'IBM Plex Mono', 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: #14181D;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  .machined-nameplate .plate-screw {
+    position: absolute;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #F2F5F8 0%, #8B939B 65%, #464C52 100%);
+    box-shadow: inset 0 1px 1px rgba(0,0,0,0.5), 0 0.5px 0 rgba(255,255,255,0.8);
+  }
+  .machined-nameplate .plate-screw::after {
+    content: '';
+    position: absolute;
+    left: 1px;
+    right: 1px;
+    top: 3px;
+    height: 1px;
+    background: #2C3036;
+    transform: rotate(-32deg);
+  }
+  .machined-nameplate .plate-screw.left { left: 7px; }
+  .machined-nameplate .plate-screw.right { right: 7px; }
+
+  .nameplate-dot {
+    color: #54606C;
+    font-weight: 400;
+  }
+
+  .nameplate-ops {
+    color: #0E4A24;
+    font-weight: 800;
+  }
+
+  /* Iconic IBM Red (#C8281E) Recessed Push-Pull Annunciator */
+  .attn-bezel {
+    height: 36px;
+    padding: 3px;
+    background: linear-gradient(180deg, #0D1014 0%, #262C33 100%);
+    border: 1px solid #081A2E;
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.85),
+      0 1px 0 rgba(255, 255, 255, 0.28);
+    display: flex;
+    align-items: center;
+  }
+
+  .attn-plunger {
+    position: relative;
+    height: 28px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background:
+      radial-gradient(ellipse at 50% 42%, #FF5C4D 0%, #DF3326 42%, #C8281E 74%, #941912 100%);
+    border: 1px solid #6E100B;
+    box-shadow:
+      inset 0 2px 1px rgba(255, 215, 205, 0.52),
+      inset 0 -2px 3px rgba(72, 6, 4, 0.65),
+      0 0 12px rgba(255, 62, 46, 0.58),
+      0 2px 4px rgba(0, 0, 0, 0.65);
+    color: #FFF6F2;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-shadow: 0 1px 2px rgba(80, 5, 2, 0.9), 0 0 6px rgba(255, 220, 190, 0.5);
+  }
+
+  .attn-plunger::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: 1px;
+    height: 8px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.03) 100%);
+    pointer-events: none;
+  }
+
+  .attn-lamp-core {
+    width: 7px;
+    height: 7px;
+    background: radial-gradient(circle, #FFF8E6 0%, #FFAE8A 55%, #FF3B2F 100%);
+    box-shadow: 0 0 6px #FFE0A8, 0 0 10px #FF3B2F;
+    border: 1px solid rgba(255, 240, 220, 0.7);
+  }
+
+  /* Machined horizontal seam */
+  .chassis-seam {
+    width: 1600px;
+    height: 2px;
+    background: linear-gradient(180deg, #060708 0%, #3A4047 100%);
+  }
+
+  /* =========================================================================
+     2. UPPER BAY — BEAD-BLASTED ALUMINUM & LAMP REGISTER MATRIX (238px)
+     ========================================================================= */
+  #upper-bay {
+    width: 1600px;
+    height: 238px;
+    position: relative;
+    overflow: hidden;
+    background: #C6CBD0;
+  }
+
+  #lamp-panel-canvas {
+    width: 1600px;
+    height: 238px;
+    display: block;
+  }
+
+  /* =========================================================================
+     3. MIDDLE BAY — 5 PHYSICAL ANALOG FLEET LOAD METERS (208px)
+     ========================================================================= */
+  #middle-bay {
+    width: 1600px;
+    height: 208px;
+    position: relative;
+    overflow: hidden;
+    background: #16191D;
+  }
+
+  #meters-canvas {
+    width: 1600px;
+    height: 208px;
+    display: block;
+  }
+
+  /* =========================================================================
+     4. LOWER BAY — RECESSED IBM 3278 PHOSPHOR OPERATOR CRT CONSOLE (392px)
+     ========================================================================= */
+  #lower-bay {
+    width: 1600px;
+    height: 392px;
+    position: relative;
+    overflow: hidden;
+    background: #181B20;
+    display: flex;
+    align-items: stretch;
+  }
+
+  #crt-housing-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1600px;
+    height: 392px;
+    display: block;
+    pointer-events: none;
+  }
+
+  /* Left ventilation louver flange */
+  .crt-flange-left {
+    position: relative;
+    z-index: 2;
+    width: 68px;
+    height: 392px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 0 18px 0;
+  }
+
+  .louver-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 34px;
+  }
+
+  .louver-slot {
+    width: 34px;
+    height: 5px;
+    background: #090B0D;
+    border-top: 1px solid #040506;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.9);
+  }
+
+  .flange-tag {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    color: #7D8690;
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85);
+  }
+
+  /* Center Recessed Cast-Aluminum CRT Tube Bezel */
+  .crt-bezel-outer {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    height: 392px;
+    padding: 13px 0 13px 0;
+    display: flex;
+  }
+
+  .crt-cowling {
+    position: relative;
+    width: 100%;
+    height: 366px;
+    padding: 9px 11px;
+    background: linear-gradient(160deg, #0E1013 0%, #242930 48%, #101317 100%);
+    border: 1px solid #394049;
+    box-shadow:
+      inset 0 3px 8px rgba(0, 0, 0, 0.92),
+      inset 0 -2px 4px rgba(255, 255, 255, 0.06),
+      0 2px 6px rgba(0, 0, 0, 0.75);
+  }
+
+  .crt-tube-recess {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 18px;
+    background: #040B06;
+    overflow: hidden;
+    border: 2px solid #090C0A;
+    box-shadow:
+      inset 0 0 38px rgba(0, 0, 0, 0.95),
+      inset 0 0 12px rgba(10, 40, 18, 0.6),
+      0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* Subtle P31 phosphor glow layer & glass reflection canvas */
+  #crt-fx-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  /* Authentic IBM 3278 Phosphor Text Grid */
+  .crt-screen {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+    padding: 13px 22px 10px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-family: 'IBM Plex Mono', 'Cascadia Mono', 'Consolas', 'Lucida Console', monospace;
+    color: #38FF7A;
+    text-shadow: 0 0 5px rgba(56, 255, 122, 0.52), 0 0 14px rgba(30, 184, 84, 0.24);
+  }
+
+  .crt-top-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(56, 255, 122, 0.55);
+    white-space: pre;
+  }
+
+  .crt-top-status .tag-hi {
+    color: #040B06;
+    background: #38FF7A;
+    padding: 0 6px;
+    text-shadow: none;
+    box-shadow: 0 0 8px rgba(56, 255, 122, 0.65);
+  }
+
+  .crt-dim {
+    color: #1EB854;
+    text-shadow: 0 0 4px rgba(30, 184, 84, 0.45);
+  }
+
+  .crt-warn {
+    color: #FFE066;
+    text-shadow: 0 0 6px rgba(255, 224, 102, 0.55);
+  }
+
+  .crt-err {
+    color: #FF5252;
+    text-shadow: 0 0 7px rgba(255, 82, 82, 0.65);
+  }
+
+  .crt-bright {
+    color: #9AFFBA;
+    text-shadow: 0 0 7px rgba(105, 255, 155, 0.72);
+  }
+
+  /* Mission Spotlight ASCII Frame */
+  .crt-mission-box {
+    margin-top: 6px;
+    border: 1px solid rgba(56, 255, 122, 0.48);
+    background: rgba(12, 42, 20, 0.26);
+    padding: 5px 12px 6px 12px;
+    position: relative;
+  }
+
+  .crt-mission-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: #1EB854;
+    margin-bottom: 4px;
+    white-space: pre;
+  }
+
+  .crt-mission-rule {
+    flex: 1;
+    height: 1px;
+    margin: 0 10px;
+    border-top: 1px dashed rgba(56, 255, 122, 0.45);
+  }
+
+  .crt-mission-headline {
+    font-size: 13.8px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: #FFE066;
+    text-shadow: 0 0 7px rgba(255, 224, 102, 0.5);
+    margin-bottom: 5px;
+    white-space: pre;
+  }
+
+  .crt-jobs-table {
+    font-size: 12.6px;
+    line-height: 1.4;
+    white-space: pre;
+  }
+
+  /* SYSLOG Live Ops Stream */
+  .crt-syslog-wrap {
+    margin-top: 6px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  .crt-syslog-hdr {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1EB854;
+    border-bottom: 1px dashed rgba(56, 255, 122, 0.42);
+    padding-bottom: 2px;
+    margin-bottom: 4px;
+    white-space: pre;
+  }
+
+  .crt-syslog-lines {
+    font-size: 12.6px;
+    line-height: 1.44;
+    white-space: pre;
+  }
+
+  .crt-cmd-row {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #38FF7A;
+    white-space: pre;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .crt-cursor {
+    display: inline-block;
+    width: 8px;
+    height: 13px;
+    background: #38FF7A;
+    vertical-align: -2px;
+    box-shadow: 0 0 8px rgba(56, 255, 122, 0.85);
+  }
+
+  /* Classic 3270 Operator Information Area (OIA) Bottom Line */
+  .crt-oia {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 2px solid #38FF7A;
+    box-shadow: 0 -2px 8px rgba(56, 255, 122, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    white-space: pre;
+  }
+
+  .oia-glyph {
+    display: inline-block;
+    border: 1px solid #38FF7A;
+    padding: 0 4px;
+    margin-right: 6px;
+    font-size: 10.5px;
+    line-height: 1.15;
+  }
+
+  /* Right CRT hardware control flange (IBM 3278 badge + Brightness/Contrast knobs + Pilot lamp) */
+  .crt-flange-right {
+    position: relative;
+    z-index: 2;
+    width: 112px;
+    height: 392px;
+    padding: 18px 14px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .crt-model-badge {
+    width: 82px;
+    padding: 6px 5px;
+    text-align: center;
+    background: linear-gradient(180deg, #D5DAE0 0%, #AEB5BC 100%);
+    border: 1px solid #0B0D10;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.78),
+      0 2px 4px rgba(0, 0, 0, 0.75);
+    color: #12151A;
+  }
+
+  .crt-model-badge .m-top {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.6px;
+    border-bottom: 1px solid #4A525A;
+    padding-bottom: 2px;
+    margin-bottom: 2px;
+  }
+
+  .crt-model-badge .m-sub {
+    font-size: 7.5px;
+    font-weight: 700;
+    letter-spacing: 1.1px;
+    color: #2B3138;
+  }
+
+  .crt-controls-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .crt-knob-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .crt-knob-label {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #9AA3AC;
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.9);
+  }
+
+  .crt-knob {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    position: relative;
+    background:
+      repeating-conic-gradient(from 0deg, #1E2228 0deg 6deg, #343A43 6deg 12deg);
+    border: 2px solid #0B0D10;
+    box-shadow:
+      0 4px 7px rgba(0, 0, 0, 0.85),
+      inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .crt-knob-cap {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #DCE0E5 0%, #8E96A0 58%, #525962 100%);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,0.65), 0 1px 2px rgba(0,0,0,0.8);
+    position: relative;
+  }
+
+  .crt-knob-cap::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 3px;
+    width: 2px;
+    height: 9px;
+    margin-left: -1px;
+    background: #14171A;
+  }
+
+  .knob-rot-bright .crt-knob-cap { transform: rotate(28deg); }
+  .knob-rot-contrast .crt-knob-cap { transform: rotate(-18deg); }
+
+  .crt-power-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .crt-pilot-bezel {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #5A626B 0%, #1C2025 100%);
+    padding: 3px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.85), inset 0 1px 1px rgba(255,255,255,0.28);
+  }
+
+  .crt-pilot-jewel {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 36% 34%, #D9FFE5 0%, #38E56B 48%, #0E6B2B 100%);
+    box-shadow: 0 0 9px rgba(56, 229, 107, 0.85), 0 0 3px #D9FFE5;
+  }
+
+  .crt-rocker-wrap {
+    width: 26px;
+    height: 36px;
+    padding: 3px;
+    background: #0A0C0F;
+    border: 1px solid #3D444E;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.9);
+  }
+
+  .crt-rocker-switch {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(180deg, #E2E6EA 0%, #B4BCC4 38%, #6D747C 42%, #8F97A0 100%);
+    border: 1px solid #1C2026;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 0;
+    font-size: 7px;
+    font-weight: 800;
+    color: #12151A;
+  }
+</style>
+</head>
+<body>
+<div id="console-root">
+
+  <!-- =======================================================================
+       1. TOP IBM SYSTEM/360 FASCIA STRIP (56px)
+       ======================================================================= -->
+  <header id="fascia-bar">
+    <canvas id="fascia-metal-canvas" width="1600" height="56"></canvas>
+    <div class="fascia-content">
+      <div class="fascia-left">
+        <!-- Paul Rand inspired 8-bar geometric IBM striped emblem -->
+        <div class="ibm-mark" aria-label="IBM">
+          <svg width="78" height="30" viewBox="0 0 78 30" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <mask id="ibm-8bar-mask">
+                <rect width="78" height="30" fill="black"/>
+                <!-- 8 horizontal white bars creating iconic striped IBM letterforms -->
+                <rect x="0" y="0"    width="78" height="2.4" fill="white"/>
+                <rect x="0" y="3.9"  width="78" height="2.4" fill="white"/>
+                <rect x="0" y="7.8"  width="78" height="2.4" fill="white"/>
+                <rect x="0" y="11.7" width="78" height="2.4" fill="white"/>
+                <rect x="0" y="15.6" width="78" height="2.4" fill="white"/>
+                <rect x="0" y="19.5" width="78" height="2.4" fill="white"/>
+                <rect x="0" y="23.4" width="78" height="2.4" fill="white"/>
+                <rect x="0" y="27.3" width="78" height="2.4" fill="white"/>
+              </mask>
+            </defs>
+            <g fill="#F4F7FA" mask="url(#ibm-8bar-mask)">
+              <!-- Letter I -->
+              <rect x="1" y="0" width="16" height="6.4"/>
+              <rect x="5" y="6.4" width="8" height="17.2"/>
+              <rect x="1" y="23.6" width="16" height="6.4"/>
+              <!-- Letter B -->
+              <path d="M21 0 H39 C44.2 0 47.4 2.7 47.4 7.1 C47.4 10.6 45.4 13.0 42.3 14.3 C46.0 15.6 48.2 18.4 48.2 22.3 C48.2 27.1 44.5 30 39.2 30 H21 Z
+                       M29 6.4 V12.2 H36.8 C38.8 12.2 40.0 11.1 40.0 9.3 C40.0 7.5 38.8 6.4 36.8 6.4 Z
+                       M29 17.5 V23.6 H37.3 C39.5 23.6 40.9 22.4 40.9 20.5 C40.9 18.7 39.5 17.5 37.3 17.5 Z" fill-rule="evenodd"/>
+              <!-- Letter M -->
+              <polygon points="51.5,0 60.2,0 64.8,14.8 69.4,0 78,0 78,30 70.2,30 70.2,13.5 66.2,26.2 63.4,26.2 59.4,13.5 59.4,30 51.5,30"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="fascia-vrule"></div>
+
+        <div class="fascia-title-block">
+          <div class="fascia-title-main">
+            SYSTEM/360 &middot; MODEL V-65<span class="slash-sep">//</span>VIGILIA FLEET CONSOLE
+          </div>
+          <div class="fascia-title-sub">
+            DUAL-NATIVE TELEMETRY &amp; OPERATOR SUPERVISORY CONTROL UNIT &middot; REV 65.4
+          </div>
+        </div>
+      </div>
+
+      <div class="fascia-right">
+        <div class="machined-nameplate">
+          <span class="plate-screw left"></span>
+          <span>SYSID: WORKSTATION</span>
+          <span class="nameplate-dot">&middot;</span>
+          <span id="fascia-clock">18:42:09 CST</span>
+          <span class="nameplate-dot">&middot;</span>
+          <span class="nameplate-ops">ACTIVE OPS</span>
+          <span class="plate-screw right"></span>
+        </div>
+
+        <div class="attn-bezel" title="Dark Horse GPU Thermal/Load High Alert">
+          <div class="attn-plunger">
+            <span class="attn-lamp-core"></span>
+            <span>ATTN / GPU-HI</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="chassis-seam"></div>
+
+  <!-- =======================================================================
+       2. UPPER BAY — BEAD-BLASTED ALUMINUM & BINARY LAMP REGISTER MATRIX (238px)
+       ======================================================================= -->
+  <section id="upper-bay">
+    <canvas id="lamp-panel-canvas" width="1600" height="238"></canvas>
+  </section>
+
+  <div class="chassis-seam"></div>
+
+  <!-- =======================================================================
+       3. MIDDLE BAY — 5 PHYSICAL ANALOG FLEET LOAD METERS (208px)
+       ======================================================================= -->
+  <section id="middle-bay">
+    <canvas id="meters-canvas" width="1600" height="208"></canvas>
+  </section>
+
+  <div class="chassis-seam"></div>
+
+  <!-- =======================================================================
+       4. LOWER BAY — RECESSED IBM 3278 PHOSPHOR OPERATOR CRT CONSOLE (392px)
+       ======================================================================= -->
+  <section id="lower-bay">
+    <canvas id="crt-housing-canvas" width="1600" height="392"></canvas>
+
+    <!-- Left ventilation louver flange -->
+    <div class="crt-flange-left">
+      <div class="louver-stack">
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+      </div>
+      <div class="flange-tag">UNIT 3278-2 // P31</div>
+      <div class="louver-stack">
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+        <div class="louver-slot"></div>
+      </div>
+    </div>
+
+    <!-- Center Recessed Cast-Aluminum CRT Tube -->
+    <div class="crt-bezel-outer">
+      <div class="crt-cowling">
+        <div class="crt-tube-recess">
+          <div class="crt-screen">
+            <!-- Classic 3270 Top Status Line -->
+            <div class="crt-top-status">
+              <span><span class="tag-hi">T3-JES2 MASTER CONSOLE</span>   SYSID=WORKSTATION   FLEET=4/5 ONLINE   MODE=ACTIVE-OPS</span>
+              <span id="crt-clock" class="crt-bright">18:42:09</span>
+            </div>
+
+            <!-- Mission Spotlight Block -->
+            <div class="crt-mission-box">
+              <div class="crt-mission-header">
+                <span>+--- VIGILIA MISSION DIGEST [LLM/QWEN3.8]</span>
+                <span class="crt-mission-rule"></span>
+                <span class="crt-bright">[JOBS: 02 RUNNING  |  SUBAGT: 06  |  CH4: FAULT] ---+</span>
+              </div>
+              <div class="crt-mission-headline">&gt; "BUILDING VIGILIA DUAL-NATIVE SCREEN SAVER &amp; RUST FLEET TELEMETRY DAEMON"</div>
+              <div class="crt-jobs-table"><span class="crt-bright">JOB00412</span>  VIGILIA   MAIN   <span class="crt-bright">ANTIGRAVITY/GEMINI-4</span>   SUBAGT=02  <span class="crt-warn">RUNNING</span>  Direct2D HUD &amp; Rust SSE daemon
+<span class="crt-bright">JOB00413</span>  VIGILIA   MAIN   <span class="crt-bright">CLAUDE/OPUS         </span>   SUBAGT=01  <span class="crt-warn">RUNNING</span>  Verify Metal .saver on Dark Horse
+<span class="crt-dim">REMOTE  </span>  <span class="crt-warn">DKHRS:</span> Metal shader pipelines  <span class="crt-dim">|</span>  <span class="crt-bright">GROGU:</span> Qwen3.8 inference  <span class="crt-dim">|</span>  <span class="crt-bright">LORE:</span> LiteLLM 27B gateway</div>
+            </div>
+
+            <!-- Scrolling SYSLOG Live Ops Stream -->
+            <div class="crt-syslog-wrap">
+              <div class="crt-syslog-hdr">TIME         SYS    MSGID    VERB    PROJECT      DETAIL</div>
+              <div class="crt-syslog-lines"><span class="crt-dim">18:42:08.41</span>  WKSTN  <span class="crt-bright">VIG014I</span>  EXEC    VIGILIA      cargo test --workspace --release  <span class="crt-warn">[RUNNING]</span>
+<span class="crt-dim">18:42:05.19</span>  <span class="crt-warn">DKHRS</span>  <span class="crt-bright">VIG018I</span>  EXEC    METAL-HUD    xcrun metal -O2 CyberGrid.metal -&gt; default.metallib
+<span class="crt-dim">18:41:59.84</span>  WKSTN  <span class="crt-bright">VIG011I</span>  EDIT    VIGILIA      windows/src/Vigilia.Windows/HudRenderer.cs (+148 -22)
+<span class="crt-dim">18:41:54.30</span>  WKSTN  <span class="crt-bright">VIG031I</span>  AGENT   VIGILIA      SUBAGENT DISPATCH -&gt; shader-verifier <span class="crt-bright">[ACTIVE]</span>
+<span class="crt-dim">18:41:41.06</span>  <span class="crt-err">DARTH</span>  <span class="crt-err">VIG099E  ERR     FLEET        LINK TIMEOUT 3000MS -&gt; FALLBACK T3-LINKED ONLY</span>
+<span class="crt-dim">18:41:35.51</span>  WKSTN  <span class="crt-bright">VIG040I</span>  CHKPT   VIGILIA      CHECKPOINT 9F4C2A1 (14 FILES) VERIFIED</div>
+              <div class="crt-cmd-row">
+                <span>COMMAND ===&gt; <span class="crt-dim">D FLEET,JOBS,L=Z </span><span class="crt-cursor" id="crt-cursor"></span></span>
+                <span class="crt-dim">SCROLL ===&gt; CSR   PF1=HELP  PF3=END  PF7=UP  PF8=DN  PF12=RETRIEVE</span>
+              </div>
+            </div>
+
+            <!-- Authentic 3270 Bottom OIA (Operator Information Area) -->
+            <div class="crt-oia">
+              <span><span class="oia-glyph">4 A</span>[ONLINE]   T3-WAL: SYNC   SCRUBBER: ACTIVE   OLED-DRIFT: +02,-01</span>
+              <span><span class="crt-dim">P31-PHOSPHOR   60HZ</span>   001/042</span>
+            </div>
+          </div>
+
+          <!-- Scanlines, P31 vignette, subtle blown-glass curvature highlight -->
+          <canvas id="crt-fx-canvas" width="1396" height="348"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right CRT hardware control flange -->
+    <div class="crt-flange-right">
+      <div class="crt-model-badge">
+        <div class="m-top">IBM 3278</div>
+        <div class="m-sub">DISPLAY STATION</div>
+      </div>
+
+      <div class="crt-controls-stack">
+        <div class="crt-knob-unit">
+          <div class="crt-knob knob-rot-bright">
+            <div class="crt-knob-cap"></div>
+          </div>
+          <div class="crt-knob-label">INTENSITY</div>
+        </div>
+        <div class="crt-knob-unit">
+          <div class="crt-knob knob-rot-contrast">
+            <div class="crt-knob-cap"></div>
+          </div>
+          <div class="crt-knob-label">CONTRAST</div>
+        </div>
+      </div>
+
+      <div class="crt-power-unit">
+        <div class="crt-pilot-bezel"><div class="crt-pilot-jewel"></div></div>
+        <div class="crt-knob-label">CRT PWR</div>
+        <div class="crt-rocker-wrap">
+          <div class="crt-rocker-switch">
+            <span>I</span>
+            <span>0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Deterministic PRNG for repeatable procedural metal grain (matches Metal/D2D shader hash)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function setupHiDPI(canvas, logicalW, logicalH) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(logicalW * dpr);
+    canvas.height = Math.round(logicalH * dpr);
+    canvas.style.width = logicalW + 'px';
+    canvas.style.height = logicalH + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+
+  function drawScrew(ctx, cx, cy, r, angle = -0.55) {
+    ctx.save();
+    // Countersunk shadow ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+    ctx.fill();
+
+    // Machined steel head
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+    g.addColorStop(0, '#F1F4F7');
+    g.addColorStop(0.55, '#9BA3AC');
+    g.addColorStop(1, '#4C535C');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Slotted groove
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = '#252A30';
+    ctx.fillRect(-r * 0.78, -0.75, r * 1.56, 1.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillRect(-r * 0.72, 0.75, r * 1.44, 0.5);
+    ctx.restore();
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // =========================================================================
+  // 1. TOP IBM COBALT BLUE ANODIZED BRUSHED METAL FASCIA (1600 x 56)
+  // =========================================================================
+  function renderFasciaMetal() {
+    const canvas = document.getElementById('fascia-metal-canvas');
+    const ctx = setupHiDPI(canvas, 1600, 56);
+    const rand = mulberry32(36065);
+
+    // Base IBM Cobalt Blue anodized vertical lighting gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, 56);
+    bg.addColorStop(0, '#1A68B8');
+    bg.addColorStop(0.14, '#145CA8');
+    bg.addColorStop(0.55, '#12569E');
+    bg.addColorStop(0.92, '#0D4480');
+    bg.addColorStop(1, '#082E59');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1600, 56);
+
+    // Subtle specular anodized sweep across the aluminum bar
+    const sweep = ctx.createLinearGradient(0, 0, 1600, 0);
+    sweep.addColorStop(0, 'rgba(255,255,255,0.03)');
+    sweep.addColorStop(0.26, 'rgba(255,255,255,0.11)');
+    sweep.addColorStop(0.52, 'rgba(0,0,0,0.04)');
+    sweep.addColorStop(0.78, 'rgba(255,255,255,0.08)');
+    sweep.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = sweep;
+    ctx.fillRect(0, 0, 1600, 56);
+
+    // Procedural horizontal brushed aluminum grain lines
+    for (let y = 0; y < 56; y++) {
+      const alpha = (rand() - 0.5) * 0.085;
+      ctx.fillStyle = alpha > 0 ? `rgba(255,255,255,${alpha.toFixed(3)})` : `rgba(0,12,30,${(-alpha).toFixed(3)})`;
+      ctx.fillRect(0, y, 1600, 1);
+    }
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * 1600;
+      const y = rand() * 56;
+      const len = 35 + rand() * 190;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(4,18,40,0.055)';
+      ctx.fillRect(x, y, len, 0.75);
+    }
+
+    // Iconic S/360 top machined chamfer + crisp ruled white fascia hairline
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.fillRect(0, 0, 1600, 1);
+    ctx.fillStyle = 'rgba(244, 248, 252, 0.76)';
+    ctx.fillRect(0, 50, 1600, 1.2);
+    ctx.fillStyle = 'rgba(5, 18, 36, 0.55)';
+    ctx.fillRect(0, 51.2, 1600, 1);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(0, 55, 1600, 1);
+  }
+
+  // =========================================================================
+  // 2. UPPER BAY — BEAD-BLASTED ALUMINUM & INCANDESCENT LAMP MATRIX (1600x238)
+  // =========================================================================
+  const lampPanelStatic = document.createElement('canvas');
+  lampPanelStatic.width = 3200;
+  lampPanelStatic.height = 476;
+
+  const lampColorTable = {
+    amber:   { core: '#FFF7D6', mid: '#FFBD4A', edge: '#C46C10', glow: 'rgba(255, 182, 58, 0.52)', text: '#1C1002', darkText: true },
+    ivory:   { core: '#FFFFFF', mid: '#FFF3D1', edge: '#C8B482', glow: 'rgba(255, 240, 198, 0.45)', text: '#1A1710', darkText: true },
+    emerald: { core: '#E4FFE9', mid: '#38E56B', edge: '#0E8534', glow: 'rgba(56, 229, 107, 0.50)', text: '#041C0A', darkText: true },
+    crimson: { core: '#FF6B59', mid: '#E32B20', edge: '#8A0F0A', glow: 'rgba(255, 59, 47, 0.62)', text: '#FFFFFF', darkText: false },
+    amberDim:{ core: '#FFE2A8', mid: '#B87618', edge: '#693B06', glow: 'rgba(218, 134, 24, 0.28)', text: '#1A1104', darkText: true }
+  };
+
+  function drawRecessedWell(ctx, x, y, w, h) {
+    // Outer chamfer highlight on bottom/right of aluminum cutout
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.fillRect(x, y + h, w + 1, 1.5);
+    ctx.fillRect(x + w, y, 1.5, h + 1);
+    // Outer dark shadow on top/left
+    ctx.fillStyle = 'rgba(35, 40, 46, 0.72)';
+    ctx.fillRect(x - 1, y - 1, w + 1, 1.5);
+    ctx.fillRect(x - 1, y - 1, 1.5, h + 1);
+
+    // Recessed #0E1012 dark instrument cavity
+    const wellGrad = ctx.createLinearGradient(x, y, x, y + h);
+    wellGrad.addColorStop(0, '#07080A');
+    wellGrad.addColorStop(0.18, '#0E1012');
+    wellGrad.addColorStop(0.88, '#121519');
+    wellGrad.addColorStop(1, '#1A1E24');
+    ctx.fillStyle = wellGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Inner beveled top drop-shadow
+    const topSh = ctx.createLinearGradient(x, y, x, y + 7);
+    topSh.addColorStop(0, 'rgba(0,0,0,0.88)');
+    topSh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topSh;
+    ctx.fillRect(x, y, w, 7);
+  }
+
+  function drawPolycarbonateLamp(ctx, x, y, w, h, litColorKey, label, flicker = 1.0) {
+    ctx.save();
+    // Molded dark socket surround
+    ctx.fillStyle = '#060709';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+
+    if (litColorKey && lampColorTable[litColorKey]) {
+      const c = lampColorTable[litColorKey];
+
+      // Optical tungsten bloom spilling onto recessed dark surround
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const bloomR = Math.max(w, h) * 0.95;
+      const bloom = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, 1, x + w * 0.5, y + h * 0.5, bloomR);
+      bloom.addColorStop(0, c.glow);
+      bloom.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.65 * flicker;
+      ctx.fillStyle = bloom;
+      ctx.fillRect(x - bloomR, y - bloomR, w + bloomR * 2, h + bloomR * 2);
+      ctx.restore();
+
+      // Translucent backlit acrylic lens body with filament hotspot
+      const lg = ctx.createRadialGradient(
+        x + w * 0.5, y + h * 0.46, Math.min(w, h) * 0.08,
+        x + w * 0.5, y + h * 0.5, Math.max(w, h) * 0.72
+      );
+      lg.addColorStop(0, c.core);
+      lg.addColorStop(0.42, c.mid);
+      lg.addColorStop(1, c.edge);
+      ctx.fillStyle = lg;
+      ctx.fillRect(x, y, w, h);
+
+      // Internal beveled polycarbonate ridge & specular top catchlight
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      const gloss = ctx.createLinearGradient(x, y, x, y + h * 0.45);
+      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+      gloss.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
+      ctx.fillStyle = gloss;
+      ctx.fillRect(x + 1, y + 1, w - 2, h * 0.42);
+
+      // Bottom internal acrylic refraction edge
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(x, y + h - 2, w, 2);
+
+      if (label) {
+        ctx.font = '800 8.5px "Helvetica Neue", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (!c.darkText) {
+          ctx.fillStyle = 'rgba(42, 4, 2, 0.85)';
+          ctx.fillText(label, x + w * 0.5, y + h * 0.53 + 0.8);
+        }
+        ctx.fillStyle = c.text;
+        ctx.fillText(label, x + w * 0.5, y + h * 0.53);
+      }
+    } else {
+      // Unlit smoked dark polycarbonate lens with physical bevel & catchlight
+      const unlit = ctx.createLinearGradient(x, y, x, y + h);
+      unlit.addColorStop(0, '#2A2E33');
+      unlit.addColorStop(0.18, '#1B1E22');
+      unlit.addColorStop(0.84, '#14171A');
+      unlit.addColorStop(1, '#23272C');
+      ctx.fillStyle = unlit;
+      ctx.fillRect(x, y, w, h);
+
+      // Faint dormant bulb/diffuser center shadow
+      const dormant = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, 1, x + w * 0.5, y + h * 0.5, Math.max(w, h) * 0.55);
+      dormant.addColorStop(0, 'rgba(130, 140, 152, 0.11)');
+      dormant.addColorStop(1, 'rgba(0, 0, 0, 0.25)');
+      ctx.fillStyle = dormant;
+      ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+
+      // Top bevel catchlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.fillRect(x + 1, y + 0.5, w - 2, 1.2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      if (label) {
+        ctx.font = '700 8.5px "Helvetica Neue", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(155, 165, 176, 0.42)';
+        ctx.fillText(label, x + w * 0.5, y + h * 0.53);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSquarePushbutton(ctx, x, y, w, h, title, sub, colorKey, flicker = 1.0) {
+    ctx.save();
+    // Recessed steel collar cutout
+    ctx.fillStyle = '#0B0D10';
+    ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 3.5, y - 3.5, w + 7, h + 7);
+
+    // 3D physical skirt shadow
+    ctx.fillStyle = '#191D22';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+
+    const lit = Boolean(colorKey && lampColorTable[colorKey]);
+    if (lit) {
+      const c = lampColorTable[colorKey];
+
+      // Warm bloom spill onto collar
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const br = Math.max(w, h) * 0.78;
+      const bl = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, 4, x + w * 0.5, y + h * 0.5, br);
+      bl.addColorStop(0, c.glow);
+      bl.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.72 * flicker;
+      ctx.fillStyle = bl;
+      ctx.fillRect(x - 24, y - 16, w + 48, h + 32);
+      ctx.restore();
+
+      // Tactile beveled skirt
+      const skirt = ctx.createLinearGradient(x, y, x, y + h);
+      skirt.addColorStop(0, c.mid);
+      skirt.addColorStop(1, c.edge);
+      ctx.fillStyle = skirt;
+      ctx.fillRect(x, y, w, h);
+
+      // Raised translucent inner face cap (3px inset)
+      const cap = ctx.createRadialGradient(x + w * 0.5, y + h * 0.45, 2, x + w * 0.5, y + h * 0.5, w * 0.65);
+      cap.addColorStop(0, c.core);
+      cap.addColorStop(0.55, c.mid);
+      cap.addColorStop(1, c.edge);
+      ctx.fillStyle = cap;
+      ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+
+      // Specular bevel highlight on top lip
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+      ctx.fillRect(x + 3, y + 3, w - 6, 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillRect(x + 3, y + 5, w - 6, (h - 6) * 0.32);
+
+      // Engraved silkscreened legend
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (sub) {
+        ctx.font = '800 10.5px "Helvetica Neue", Arial, sans-serif';
+        if (!c.darkText) {
+          ctx.fillStyle = 'rgba(42, 4, 2, 0.85)';
+          ctx.fillText(title, x + w * 0.5, y + h * 0.39 + 0.9);
+        }
+        ctx.fillStyle = c.text;
+        ctx.fillText(title, x + w * 0.5, y + h * 0.39);
+        ctx.font = '700 8px "IBM Plex Mono", Consolas, monospace';
+        if (!c.darkText) {
+          ctx.fillStyle = 'rgba(42, 4, 2, 0.85)';
+          ctx.fillText(sub, x + w * 0.5, y + h * 0.69 + 0.8);
+        }
+        ctx.fillStyle = c.text;
+        ctx.fillText(sub, x + w * 0.5, y + h * 0.69);
+      } else {
+        ctx.font = '800 10.5px "Helvetica Neue", Arial, sans-serif';
+        ctx.fillStyle = c.text;
+        ctx.fillText(title, x + w * 0.5, y + h * 0.52);
+      }
+    } else {
+      // Unlit IBM matte charcoal-ivory translucent cap
+      const skirt = ctx.createLinearGradient(x, y, x, y + h);
+      skirt.addColorStop(0, '#3D434B');
+      skirt.addColorStop(1, '#1E2228');
+      ctx.fillStyle = skirt;
+      ctx.fillRect(x, y, w, h);
+
+      const cap = ctx.createLinearGradient(x + 3, y + 3, x + 3, y + h - 3);
+      cap.addColorStop(0, '#32373E');
+      cap.addColorStop(0.5, '#262B31');
+      cap.addColorStop(1, '#1F2329');
+      ctx.fillStyle = cap;
+      ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.fillRect(x + 3, y + 3, w - 6, 1.5);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#9EA6B0';
+      ctx.font = '700 10.2px "Helvetica Neue", Arial, sans-serif';
+      ctx.fillText(title, x + w * 0.5, y + h * 0.52);
+    }
+
+    ctx.restore();
+  }
+
+  function drawRotarySelector(ctx, cx, cy, radius) {
+    ctx.save();
+    // Silkscreen dial markings around rotary switch with clean angular separation
+    const marks = [
+      { ang: -2.62, lbl: 'MAN',  dx: -5, dy: -1 },
+      { ang: -1.57, lbl: 'AUTO', dx: 0,  dy: -2 },
+      { ang: -0.52, lbl: 'STEP', dx: 6,  dy: -1 }
+    ];
+    ctx.font = '800 7.5px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = '#14181D';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const m of marks) {
+      const tx = cx + Math.cos(m.ang) * (radius + 11) + m.dx;
+      const ty = cy + Math.sin(m.ang) * (radius + 10) + m.dy;
+      ctx.fillText(m.lbl, tx, ty);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(m.ang) * (radius + 2), cy + Math.sin(m.ang) * (radius + 2));
+      ctx.lineTo(cx + Math.cos(m.ang) * (radius + 5), cy + Math.sin(m.ang) * (radius + 5));
+      ctx.strokeStyle = '#1B2026';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+
+    // Cast shadow
+    ctx.beginPath();
+    ctx.arc(cx + 2, cy + 3, radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.fill();
+
+    // Aluminum collar
+    const rim = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    rim.addColorStop(0, '#E8ECEF');
+    rim.addColorStop(0.5, '#8F97A0');
+    rim.addColorStop(1, '#3D444C');
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = rim;
+    ctx.fill();
+
+    // Black phenolic IBM pointer bar knob (pointed at AUTO = -PI/2)
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#1B1F24';
+    ctx.fill();
+
+    // Tapered bar handle
+    const bar = ctx.createLinearGradient(cx - 5, cy, cx + 5, cy);
+    bar.addColorStop(0, '#101317');
+    bar.addColorStop(0.45, '#3E454E');
+    bar.addColorStop(1, '#14171C');
+    ctx.fillStyle = bar;
+    ctx.fillRect(cx - 4.5, cy - radius + 2, 9, radius * 2 - 4);
+
+    // Crisp white indicator stripe on top half
+    ctx.fillStyle = '#F2F5F8';
+    ctx.fillRect(cx - 1.2, cy - radius + 3.5, 2.4, 9);
+    ctx.restore();
+  }
+
+  function buildUpperBayStatic() {
+    const ctx = lampPanelStatic.getContext('2d');
+    ctx.setTransform(2, 0, 0, 2, 0, 0); // 2x supersampled backing
+    const rand = mulberry32(91360);
+
+    // Bead-blasted / brushed architectural aluminum fascia (#C6CBD0)
+    const alu = ctx.createLinearGradient(0, 0, 0, 238);
+    alu.addColorStop(0, '#D4D9DE');
+    alu.addColorStop(0.08, '#C9CED3');
+    alu.addColorStop(0.55, '#C4C9CE');
+    alu.addColorStop(0.95, '#B7BDC3');
+    alu.addColorStop(1, '#9EA5AC');
+    ctx.fillStyle = alu;
+    ctx.fillRect(0, 0, 1600, 238);
+
+    // Subtle brushed horizontal grain + bead-blast micro-speckle
+    for (let y = 0; y < 238; y++) {
+      const a = (rand() - 0.5) * 0.048;
+      ctx.fillStyle = a > 0 ? `rgba(255,255,255,${a.toFixed(3)})` : `rgba(20,25,30,${(-a).toFixed(3)})`;
+      ctx.fillRect(0, y, 1600, 1);
+    }
+    for (let i = 0; i < 1600; i++) {
+      const x = rand() * 1600;
+      const y = rand() * 238;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(24,28,34,0.07)';
+      ctx.fillRect(x, y, 1.2, 1.2);
+    }
+
+    // Top bright chamfer highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(0, 0, 1600, 1.5);
+
+    // Subtle vertical rack-panel seam grooves on left & right margins
+    ctx.fillStyle = 'rgba(30, 36, 42, 0.22)';
+    ctx.fillRect(24, 0, 1, 238);
+    ctx.fillRect(1575, 0, 1, 238);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillRect(25, 0, 1, 238);
+    ctx.fillRect(1576, 0, 1, 238);
+
+    // Four machined chassis screws on rack flanges
+    drawScrew(ctx, 12, 16, 4.2, -0.4);
+    drawScrew(ctx, 12, 222, 4.2, 0.7);
+    drawScrew(ctx, 1588, 16, 4.2, 0.3);
+    drawScrew(ctx, 1588, 222, 4.2, -0.8);
+
+    // Crisp Eliot Noyes black silkscreen structural dividers
+    ctx.fillStyle = '#14181D';
+    ctx.fillRect(36, 23, 1528, 1.2); // Under bit ruler
+    ctx.fillRect(36, 174, 1528, 1.2); // Above pushbutton bay
+
+    // Left column silkscreen title & bit-position ruler (0..31 in 8 nibbles)
+    ctx.font = '800 9.5px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = '#161A1F';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BINARY REGISTER / LAMP MATRIX', 40, 13);
+
+    const wellX = 286;
+    const wellW = 1278;
+
+    // Draw bit-position numbers 0..31 aligned directly over Row 1's 32 lamps
+    ctx.font = '700 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    const nibbleGap = 10;
+    const bitGap = 4;
+    const bitW = Math.floor((wellW - 20 - 7 * nibbleGap - 24 * bitGap) / 32); // 34px each!
+    const totalBitsW = 32 * bitW + 24 * bitGap + 7 * nibbleGap;
+    const bitsStartX = wellX + Math.floor((wellW - totalBitsW) / 2);
+
+    for (let b = 0; b < 32; b++) {
+      const nib = Math.floor(b / 4);
+      const bx = bitsStartX + b * (bitW + bitGap) + nib * (nibbleGap - bitGap) + bitW / 2;
+      ctx.fillStyle = (nib % 2 === 0) ? '#14181D' : '#3C444D';
+      ctx.fillText(String(b), bx, 13);
+      if (b % 4 === 0 && b > 0) {
+        const divX = bx - bitW / 2 - nibbleGap / 2;
+        ctx.fillStyle = 'rgba(20, 24, 29, 0.45)';
+        ctx.fillRect(divX, 7, 1, 13);
+      }
+    }
+
+    // Silkscreen Row Labels (Left 242px column)
+    const rowSpecs = [
+      { y: 31, h: 41, title: 'LOCAL CPU / GPU REGISTER', sub: '0x2E9A_4B10 · CPU 46% · GPU 58%' },
+      { y: 79, h: 41, title: 'FLEET CHANNEL STATUS',     sub: 'CH0-CH4 · 4/5 LINK · 1 FAULT' },
+      { y: 127, h: 41, title: 'T3 EXECUTION ADDRESS',    sub: '06 AGENTS · 02 RUNS · 0x00412F' }
+    ];
+
+    for (const r of rowSpecs) {
+      // Subtle horizontal silkscreen rule
+      ctx.fillStyle = '#1A1E24';
+      ctx.fillRect(40, r.y + 4, 4, r.h - 8);
+
+      ctx.textAlign = 'left';
+      ctx.font = '800 10.5px "Helvetica Neue", Arial, sans-serif';
+      ctx.fillStyle = '#12161B';
+      ctx.fillText(r.title, 52, r.y + 15);
+
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillStyle = '#2C343D';
+      ctx.fillText(r.sub, 52, r.y + 30);
+
+      // Recessed dark polycarbonate instrument well
+      drawRecessedWell(ctx, wellX, r.y, wellW, r.h);
+    }
+
+    // Row 4 silkscreen header + rotary switch on left
+    ctx.textAlign = 'left';
+    ctx.font = '800 9px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = '#161A1F';
+    ctx.fillText('OPERATOR CONSOLE', 40, 188);
+    ctx.font = '700 8px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = '#38404A';
+    ctx.fillText('SWITCH / ANNUNCIATOR', 40, 200);
+    ctx.fillText('BANK  S360-V65', 40, 211);
+
+    drawRotarySelector(ctx, 226, 208, 17);
+
+    // Subtle recessed dark steel tray behind the 8 square pushbuttons
+    drawRecessedWell(ctx, 286, 181, 1172, 48);
+
+    // Right-end guarded SYS-CHK / EMERG housing
+    drawRecessedWell(ctx, 1468, 181, 96, 48);
+    ctx.fillStyle = '#A81E17';
+    ctx.fillRect(1473, 186, 86, 38);
+    const guardGrad = ctx.createLinearGradient(1473, 186, 1473, 224);
+    guardGrad.addColorStop(0, '#DF382D');
+    guardGrad.addColorStop(0.45, '#B82118');
+    guardGrad.addColorStop(1, '#7D120C');
+    ctx.fillStyle = guardGrad;
+    ctx.fillRect(1475, 188, 82, 34);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(1475, 188, 82, 2);
+    ctx.fillStyle = '#FFF5F2';
+    ctx.textAlign = 'center';
+    ctx.font = '800 9px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText('EMERG PULL', 1516, 202);
+    ctx.font = '700 7.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = '#FFD2CC';
+    ctx.fillText('PWR / SCRAM', 1516, 214);
+  }
+
+  // Exact canonical bit values for Row 1 (0x2E9A4B10) & Row 3 (0x00412F + 6 active agents)
+  const ROW1_BITS = (0x2E9A4B10 >>> 0).toString(2).padStart(32, '0').split('').map(Number);
+  const ROW3_ADDR_BITS = (0x00412F >>> 0).toString(2).padStart(24, '0').split('').map(Number);
+  const ROW3_AGENT_BITS = [1, 1, 1, 1, 1, 1, 0, 0]; // 06 AGENTS active
+
+  const FLEET_CHANNELS = [
+    {
+      node: 'CH0 WKSTN',
+      lamps: [
+        { lbl: 'LINK', color: 'emerald' },
+        { lbl: 'LOCL', color: 'ivory' },
+        { lbl: 'IPC',  color: 'amber' },
+        { lbl: 'GPU',  color: 'amber' },
+        { lbl: 'ERR',  color: null }
+      ]
+    },
+    {
+      node: 'CH1 DKHRS',
+      lamps: [
+        { lbl: 'LINK', color: 'emerald' },
+        { lbl: 'MTL',  color: 'ivory' },
+        { lbl: 'SSE',  color: 'amber' },
+        { lbl: 'G-HI', color: 'crimson' },
+        { lbl: 'ERR',  color: null }
+      ]
+    },
+    {
+      node: 'CH2 GROGU',
+      lamps: [
+        { lbl: 'LINK', color: 'emerald' },
+        { lbl: 'LLM',  color: 'ivory' },
+        { lbl: 'SSE',  color: 'amber' },
+        { lbl: 'GPU',  color: 'amber' },
+        { lbl: 'ERR',  color: null }
+      ]
+    },
+    {
+      node: 'CH3 LORE',
+      lamps: [
+        { lbl: 'LINK', color: 'emerald' },
+        { lbl: '27B',  color: 'ivory' },
+        { lbl: 'MAN',  color: 'amber' },
+        { lbl: 'GPU',  color: null },
+        { lbl: 'ERR',  color: null }
+      ]
+    },
+    {
+      node: 'CH4 DARTH',
+      lamps: [
+        { lbl: 'LINK', color: null },
+        { lbl: 'T3',   color: null },
+        { lbl: 'RTRY', color: 'amberDim' },
+        { lbl: 'TOUT', color: 'crimson' },
+        { lbl: 'OFFL', color: 'crimson' }
+      ]
+    }
+  ];
+
+  const PUSHBUTTONS = [
+    { title: 'SYSTEM RUN',  sub: 'ACTIVE OPS',   color: 'emerald' },
+    { title: 'T3 ACTIVE',   sub: '02 RUNS',      color: 'amber' },
+    { title: 'MANUAL',      sub: null,           color: null },
+    { title: 'WAIT',        sub: null,           color: null },
+    { title: 'LOAD CHECK',  sub: 'DKHRS GPU 89%',color: 'crimson' },
+    { title: 'LLM DIGEST',  sub: 'QWEN 3.8',     color: 'ivory' },
+    { title: 'SCRUBBER ON', sub: 'PII GUARD',    color: 'emerald' },
+    { title: 'REDACTED',    sub: null,           color: null }
+  ];
+
+  const upperCtx = setupHiDPI(document.getElementById('lamp-panel-canvas'), 1600, 238);
+
+  function renderUpperBayDynamic(tSec) {
+    // Blit pre-rendered brushed aluminum & recessed wells
+    upperCtx.drawImage(lampPanelStatic, 0, 0, 1600, 238);
+
+    const wellX = 286;
+    const wellW = 1278;
+    const nibbleGap = 10;
+    const bitGap = 4;
+    const bitW = Math.floor((wellW - 20 - 7 * nibbleGap - 24 * bitGap) / 32);
+    const totalBitsW = 32 * bitW + 24 * bitGap + 7 * nibbleGap;
+    const bitsStartX = wellX + Math.floor((wellW - totalBitsW) / 2);
+
+    // Subtle incandescent filament shimmer (deterministic & calm; exact 1.0 at t=0)
+    const pulse = (phase) => 0.96 + 0.04 * Math.cos(tSec * 2.2 + phase);
+
+    // --- ROW 1: LOCAL CPU / GPU REGISTER (32-bit binary lamps) ---
+    for (let b = 0; b < 32; b++) {
+      const nib = Math.floor(b / 4);
+      const bx = bitsStartX + b * (bitW + bitGap) + nib * (nibbleGap - bitGap);
+      const isLit = ROW1_BITS[b] === 1;
+      // Upper 16 bits (CPU word) warm tungsten amber; lower 16 bits (GPU word) warm ivory/amber
+      const cKey = isLit ? (b < 16 ? 'amber' : 'ivory') : null;
+      drawPolycarbonateLamp(upperCtx, bx, 39, bitW, 25, cKey, isLit ? '1' : '0', pulse(b * 0.4));
+
+      // Subtle nibble divider bar inside well
+      if (b > 0 && b % 4 === 0) {
+        upperCtx.fillStyle = (b === 16) ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.09)';
+        upperCtx.fillRect(bx - nibbleGap / 2 - 0.5, 35, (b === 16) ? 1.5 : 1, 33);
+      }
+    }
+
+    // --- ROW 2: FLEET CHANNEL STATUS (5 channel clusters) ---
+    const chGap = 12;
+    const chPad = 10;
+    const chW = Math.floor((wellW - chPad * 2 - chGap * 4) / 5);
+    for (let i = 0; i < FLEET_CHANNELS.length; i++) {
+      const ch = FLEET_CHANNELS[i];
+      const cx = wellX + chPad + i * (chW + chGap);
+
+      // Channel frame box inside dark well
+      upperCtx.strokeStyle = (i === 4) ? 'rgba(255, 59, 47, 0.35)' : 'rgba(255, 255, 255, 0.13)';
+      upperCtx.lineWidth = 1;
+      upperCtx.strokeRect(cx + 0.5, 83.5, chW - 1, 32);
+
+      // Node channel identifier plate on left of cluster
+      upperCtx.fillStyle = '#1B2026';
+      upperCtx.fillRect(cx + 2, 85, 62, 29);
+      upperCtx.font = '800 8.5px "IBM Plex Mono", Consolas, monospace';
+      upperCtx.fillStyle = (i === 4) ? '#FF8A80' : '#D5DCE3';
+      upperCtx.textAlign = 'center';
+      upperCtx.textBaseline = 'middle';
+      upperCtx.fillText(ch.node.split(' ')[0], cx + 33, 94.5);
+      upperCtx.font = '700 9px "Helvetica Neue", Arial, sans-serif';
+      upperCtx.fillStyle = (i === 4) ? '#FF5252' : '#F2F5F8';
+      upperCtx.fillText(ch.node.split(' ')[1], cx + 33, 106.5);
+
+      // 5 backlit polycarbonate indicator tiles per node
+      const lampAreaX = cx + 68;
+      const lampAreaW = chW - 72;
+      const lGap = 3;
+      const lW = Math.floor((lampAreaW - lGap * 4) / 5);
+      for (let j = 0; j < ch.lamps.length; j++) {
+        const lm = ch.lamps[j];
+        drawPolycarbonateLamp(
+          upperCtx,
+          lampAreaX + j * (lW + lGap),
+          88,
+          lW,
+          23,
+          lm.color,
+          lm.lbl,
+          pulse(i * 1.1 + j * 0.6)
+        );
+      }
+    }
+
+    // --- ROW 3: T3 EXECUTION ADDRESS (24-bit) + ACTIVE AGENTS (8-bit) ---
+    for (let b = 0; b < 32; b++) {
+      const nib = Math.floor(b / 4);
+      const bx = bitsStartX + b * (bitW + bitGap) + nib * (nibbleGap - bitGap);
+      if (b < 24) {
+        const isLit = ROW3_ADDR_BITS[b] === 1;
+        drawPolycarbonateLamp(upperCtx, bx, 135, bitW, 25, isLit ? 'ivory' : null, isLit ? '1' : '', pulse(b * 0.5 + 2));
+      } else {
+        const aIdx = b - 24;
+        const isLit = ROW3_AGENT_BITS[aIdx] === 1;
+        const cKey = isLit ? (aIdx < 4 ? 'emerald' : 'amber') : null;
+        drawPolycarbonateLamp(upperCtx, bx, 135, bitW, 25, cKey, 'A' + aIdx, pulse(aIdx * 0.7));
+      }
+
+      if (b > 0 && b % 4 === 0) {
+        upperCtx.fillStyle = (b === 24) ? 'rgba(56, 229, 107, 0.45)' : 'rgba(255, 255, 255, 0.09)';
+        upperCtx.fillRect(bx - nibbleGap / 2 - 0.5, 131, (b === 24) ? 2 : 1, 33);
+      }
+    }
+
+    // --- ROW 4: 8 ILLUMINATED PHYSICAL IBM SQUARE PUSHBUTTON ANNUNCIATORS ---
+    const btnGap = 12;
+    const btnPad = 12;
+    const btnW = Math.floor((1172 - btnPad * 2 - btnGap * 7) / 8); // ~133px wide
+    for (let i = 0; i < PUSHBUTTONS.length; i++) {
+      const pb = PUSHBUTTONS[i];
+      const bx = 286 + btnPad + i * (btnW + btnGap);
+      drawSquarePushbutton(upperCtx, bx, 188, btnW, 34, pb.title, pb.sub, pb.color, pulse(i * 0.9));
+    }
+  }
+
+  // =========================================================================
+  // 3. MIDDLE BAY — 5 PHYSICAL ANALOG FLEET LOAD METERS (1600 x 208)
+  // =========================================================================
+  const FLEET_METERS = [
+    {
+      name: 'WORKSTATION',
+      meta: 'LOCAL · WIN · 0ms',
+      cpu: 46,
+      gpu: 58,
+      ramUsed: 39,
+      ramTotal: 64,
+      agents: 3,
+      status: 'online',
+      readout: 'CPU 46% | RAM 39/64G | GPU 58% | AGT 3'
+    },
+    {
+      name: 'DARK HORSE',
+      meta: 'MAC · T3 · 12ms · GPU 89% HI',
+      cpu: 64,
+      gpu: 89,
+      ramUsed: 54,
+      ramTotal: 64,
+      agents: 2,
+      status: 'alert',
+      readout: 'CPU 64% | RAM 54/64G | GPU 89% | AGT 2'
+    },
+    {
+      name: 'GROGU',
+      meta: 'MAC · T3 · 9ms',
+      cpu: 31,
+      gpu: 72,
+      ramUsed: 28,
+      ramTotal: 48,
+      agents: 1,
+      status: 'online',
+      readout: 'CPU 31% | RAM 28/48G | GPU 72% | AGT 1'
+    },
+    {
+      name: 'LORE',
+      meta: 'LNX · MAN · 6ms',
+      cpu: 24,
+      gpu: 41,
+      ramUsed: 42,
+      ramTotal: 64,
+      agents: 0,
+      status: 'online',
+      readout: 'CPU 24% | RAM 42/64G | GPU 41% | AGT 0'
+    },
+    {
+      name: 'DARTH',
+      meta: 'MAC · T3 · NO TELEMETRY',
+      cpu: 0,
+      gpu: 0,
+      ramUsed: 0,
+      ramTotal: 0,
+      agents: 0,
+      status: 'offline',
+      readout: 'OFFLINE · NO TELEMETRY · T3-LINKED ONLY'
+    }
+  ];
+
+  const metersCtx = setupHiDPI(document.getElementById('meters-canvas'), 1600, 208);
+
+  function drawJewelLamp(ctx, cx, cy, r, mode) {
+    // Chrome jewel bezel
+    const rim = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rim.addColorStop(0, '#D4DCE3');
+    rim.addColorStop(0.5, '#68717A');
+    rim.addColorStop(1, '#1E2228');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = rim;
+    ctx.fill();
+
+    let c0, c1, c2, glow;
+    if (mode === 'alert') {
+      c0 = '#FFF2EB'; c1 = '#FF3B2F'; c2 = '#8A0F0A'; glow = 'rgba(255, 59, 47, 0.72)';
+    } else if (mode === 'offline') {
+      c0 = '#FFF7D9'; c1 = '#F5A623'; c2 = '#7D4704'; glow = 'rgba(245, 166, 35, 0.65)';
+    } else {
+      c0 = '#E8FFEF'; c1 = '#38E56B'; c2 = '#0B6626'; glow = 'rgba(56, 229, 107, 0.65)';
+    }
+
+    // Optical bloom
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const bl = ctx.createRadialGradient(cx, cy, 1, cx, cy, r * 3.1);
+    bl.addColorStop(0, glow);
+    bl.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = bl;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 3.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const jg = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+    jg.addColorStop(0, c0);
+    jg.addColorStop(0.5, c1);
+    jg.addColorStop(1, c2);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = jg;
+    ctx.fill();
+  }
+
+  function drawAnalogMeter(ctx, x, y, w, h, m, tSec, idx) {
+    const isOff = m.status === 'offline';
+    const isAlert = m.status === 'alert';
+
+    // Outer cast-metal meter housing
+    const bodyGrad = ctx.createLinearGradient(x, y, x, y + h);
+    bodyGrad.addColorStop(0, '#2B3038');
+    bodyGrad.addColorStop(0.08, '#1E2228');
+    bodyGrad.addColorStop(0.92, '#171A1F');
+    bodyGrad.addColorStop(1, '#0F1115');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Chamfered metallic bezel outline
+    ctx.strokeStyle = isAlert ? 'rgba(210, 62, 52, 0.55)' : 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.78)';
+    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+
+    // 4 Corner mounting screws
+    drawScrew(ctx, x + 9, y + 9, 2.8, 0.4 + idx);
+    drawScrew(ctx, x + w - 9, y + 9, 2.8, -0.5 + idx);
+    drawScrew(ctx, x + 9, y + h - 9, 2.8, 0.9 - idx);
+    drawScrew(ctx, x + w - 9, y + h - 9, 2.8, -0.2 + idx);
+
+    // Top engraved header bar inside housing
+    ctx.fillStyle = '#111418';
+    ctx.fillRect(x + 16, y + 6, w - 32, 26);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.strokeRect(x + 16.5, y + 6.5, w - 33, 25);
+
+    // Node name + metadata
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 11px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = isOff ? '#9EA6B0' : '#F0F4F8';
+    ctx.fillText(m.name, x + 23, y + 15);
+
+    ctx.font = '700 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = isAlert ? '#FF6B5E' : (isOff ? '#F5A623' : '#9AA5B1');
+    ctx.fillText(m.meta, x + 23, y + 26.5);
+
+    // Status jewel lamp (and small OFFLINE / HI badge)
+    drawJewelLamp(ctx, x + w - 26, y + 19, 4.5, m.status);
+    if (isOff) {
+      ctx.font = '800 7.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#F5A623';
+      ctx.fillText('OFFLINE', x + w - 36, y + 19.5);
+    } else if (isAlert) {
+      ctx.font = '800 7.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#FF5252';
+      ctx.fillText('REDLINE', x + w - 36, y + 19.5);
+    }
+
+    // Recessed glass dial window
+    const winX = x + 16;
+    const winY = y + 36;
+    const winW = w - 32;
+    const winH = 122;
+
+    // Outer recessed metallic window frame
+    ctx.fillStyle = '#090B0E';
+    ctx.fillRect(winX - 2, winY - 2, winW + 4, winH + 4);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.strokeRect(winX - 1.5, winY - 1.5, winW + 3, winH + 3);
+
+    // Clip to dial window
+    ctx.save();
+    drawRoundedRect(ctx, winX, winY, winW, winH, 4);
+    ctx.clip();
+
+    // Dial face plate: warm backlit vintage Weston/IBM ivory vs dark unlit smoked face for DARTH
+    const dialCx = winX + winW * 0.5;
+    const dialCy = winY + winH + 14;
+    const outerR = 110;
+    const innerR = 84;
+
+    if (isOff) {
+      const offFace = ctx.createRadialGradient(dialCx, winY + winH * 0.55, 10, dialCx, winY + winH * 0.55, winW * 0.72);
+      offFace.addColorStop(0, '#2B2F35');
+      offFace.addColorStop(0.75, '#1D2025');
+      offFace.addColorStop(1, '#121519');
+      ctx.fillStyle = offFace;
+      ctx.fillRect(winX, winY, winW, winH);
+    } else {
+      const litFace = ctx.createRadialGradient(dialCx, winY + winH * 0.48, 8, dialCx, winY + winH * 0.52, winW * 0.75);
+      litFace.addColorStop(0, '#F7F0DC');
+      litFace.addColorStop(0.58, '#ECE2C8');
+      litFace.addColorStop(0.88, '#D6C8A5');
+      litFace.addColorStop(1, '#B3A37D');
+      ctx.fillStyle = litFace;
+      ctx.fillRect(winX, winY, winW, winH);
+
+      // Subtle warm incandescent side-bulb glow inside upper corners
+      const bulbL = ctx.createRadialGradient(winX + 26, winY + 12, 2, winX + 26, winY + 12, 70);
+      bulbL.addColorStop(0, 'rgba(255, 228, 158, 0.34)');
+      bulbL.addColorStop(1, 'rgba(255, 228, 158, 0)');
+      ctx.fillStyle = bulbL;
+      ctx.fillRect(winX, winY, winW, winH);
+
+      const bulbR = ctx.createRadialGradient(winX + winW - 26, winY + 12, 2, winX + winW - 26, winY + 12, 70);
+      bulbR.addColorStop(0, isAlert ? 'rgba(255, 110, 82, 0.25)' : 'rgba(255, 228, 158, 0.34)');
+      bulbR.addColorStop(1, 'rgba(255, 228, 158, 0)');
+      ctx.fillStyle = bulbR;
+      ctx.fillRect(winX, winY, winW, winH);
+    }
+
+    // Arc geometry: -138 deg to -42 deg (96 deg sweep)
+    const startAng = (-138 * Math.PI) / 180;
+    const endAng   = (-42  * Math.PI) / 180;
+    const valToAng = (pct) => startAng + (Math.max(0, Math.min(100, pct)) / 100) * (endAng - startAng);
+
+    // Crimson redline hazard zone (85..100)
+    ctx.beginPath();
+    ctx.arc(dialCx, dialCy, outerR - 2.5, valToAng(85), valToAng(100));
+    ctx.strokeStyle = isOff ? 'rgba(135, 42, 36, 0.42)' : '#C8281E';
+    ctx.lineWidth = 6.5;
+    ctx.stroke();
+
+    // Primary calibrated scale arc
+    ctx.beginPath();
+    ctx.arc(dialCx, dialCy, outerR, startAng, endAng);
+    ctx.strokeStyle = isOff ? '#555C65' : '#1E2228';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Inner GPU secondary calibrated arc
+    ctx.beginPath();
+    ctx.arc(dialCx, dialCy, innerR, startAng, endAng);
+    ctx.strokeStyle = isOff ? 'rgba(90, 98, 108, 0.45)' : 'rgba(18, 86, 158, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Active GPU arc trace on inner track (crisp instrument band)
+    if (!isOff && m.gpu > 0) {
+      ctx.beginPath();
+      ctx.arc(dialCx, dialCy, innerR - 2.5, valToAng(0), valToAng(m.gpu));
+      ctx.strokeStyle = m.gpu >= 85 ? 'rgba(200, 40, 30, 0.72)' : 'rgba(18, 86, 158, 0.48)';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
+    // Major & minor graduated ticks (0..100 every 5%)
+    for (let v = 0; v <= 100; v += 5) {
+      const a = valToAng(v);
+      const isMajor = v % 20 === 0;
+      const isMid = v % 10 === 0;
+      const tickLen = isMajor ? 10 : (isMid ? 6.5 : 3.8);
+
+      const x0 = dialCx + Math.cos(a) * outerR;
+      const y0 = dialCy + Math.sin(a) * outerR;
+      const x1 = dialCx + Math.cos(a) * (outerR - tickLen);
+      const y1 = dialCy + Math.sin(a) * (outerR - tickLen);
+
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.strokeStyle = (v >= 85)
+        ? (isOff ? '#7A3531' : '#C8281E')
+        : (isOff ? '#5E6670' : '#1B1F24');
+      ctx.lineWidth = isMajor ? 1.6 : 0.9;
+      ctx.stroke();
+
+      if (isMajor) {
+        const lx = dialCx + Math.cos(a) * (outerR + 10.5);
+        const ly = dialCy + Math.sin(a) * (outerR + 10.5);
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.font = '800 8.5px "Helvetica Neue", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = (v >= 85)
+          ? (isOff ? '#853B36' : '#C8281E')
+          : (isOff ? '#656D78' : '#1A1E24');
+        ctx.fillText(String(v), 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Printed vintage Weston / IBM dial legend cleanly below inner GPU scale arc
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 7.4px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = isOff ? '#565E68' : '#4C473C';
+    ctx.fillText('IBM % UTILIZATION', dialCx, winY + 74);
+
+    // Compact legend: CPU (red-orange) / GPU (cobalt blue)
+    ctx.font = '700 7px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = isOff ? '#656D78' : '#C6341E';
+    ctx.fillText('— CPU', dialCx - 25, winY + 85);
+    ctx.fillStyle = isOff ? '#656D78' : (isAlert ? '#C8281E' : '#12569E');
+    ctx.fillText('— GPU', dialCx + 25, winY + 85);
+
+    // Mechanical left stop peg at 0%
+    const pegAng = valToAng(-1.8);
+    ctx.beginPath();
+    ctx.arc(dialCx + Math.cos(pegAng) * (outerR - 14), dialCy + Math.sin(pegAng) * (outerR - 14), 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#343A42';
+    ctx.fill();
+
+    // Subtle mechanical jitter on live nodes (0 at t=0 so frame 0 is exact!)
+    const jitterCpu = isOff ? 0 : Math.sin(tSec * 2.9 + idx * 1.7) * 0.55;
+    const jitterGpu = isOff ? 0 : Math.cos(tSec * 2.1 + idx * 2.3) * 0.65;
+
+    // --- SECONDARY GPU MECHANICAL NEEDLE ---
+    if (!isOff) {
+      const gAng = valToAng(m.gpu + jitterGpu);
+      const gxTip = dialCx + Math.cos(gAng) * (innerR + 7);
+      const gyTip = dialCy + Math.sin(gAng) * (innerR + 7);
+
+      // Offset cast shadow on dial face
+      ctx.beginPath();
+      ctx.moveTo(dialCx + 2.5, dialCy + 2.5);
+      ctx.lineTo(gxTip + 2.5, gyTip + 3);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Cobalt-blue (or crimson when >85%) GPU needle
+      ctx.beginPath();
+      ctx.moveTo(dialCx, dialCy);
+      ctx.lineTo(gxTip, gyTip);
+      ctx.strokeStyle = m.gpu >= 85 ? '#C8281E' : '#12569E';
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+
+      // Tiny triangular pointer flag at GPU needle tip
+      ctx.save();
+      ctx.translate(gxTip, gyTip);
+      ctx.rotate(gAng);
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(-4, -2.8);
+      ctx.lineTo(-4, 2.8);
+      ctx.closePath();
+      ctx.fillStyle = m.gpu >= 85 ? '#C8281E' : '#12569E';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // --- PRIMARY CPU MECHANICAL NEEDLE ---
+    const cAng = valToAng(isOff ? 0 : (m.cpu + jitterCpu));
+    const cxTip = dialCx + Math.cos(cAng) * (outerR - 4);
+    const cyTip = dialCy + Math.sin(cAng) * (outerR - 4);
+
+    // Offset cast drop shadow under CPU needle
+    ctx.beginPath();
+    ctx.moveTo(dialCx + 3.2, dialCy + 3.2);
+    ctx.lineTo(cxTip + 3.2, cyTip + 3.5);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.30)';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    // Tapered mechanical red-orange pointer blade
+    ctx.save();
+    ctx.translate(dialCx, dialCy);
+    ctx.rotate(cAng);
+    ctx.beginPath();
+    ctx.moveTo(-12, -2.0);
+    ctx.lineTo(outerR - 3, -0.55);
+    ctx.lineTo(outerR - 3, 0.55);
+    ctx.lineTo(-12, 2.0);
+    ctx.closePath();
+    ctx.fillStyle = isOff ? '#6E3C35' : '#D9341C';
+    ctx.fill();
+    ctx.restore();
+
+    // Bottom edgewise RAM sub-bar inside dial window (left-to-right physical bar)
+    const ramBarX = winX + 14;
+    const ramBarY = winY + winH - 17;
+    const ramBarW = winW - 28;
+    const ramBarH = 7;
+    ctx.fillStyle = isOff ? '#13161A' : 'rgba(28, 30, 34, 0.16)';
+    ctx.fillRect(ramBarX, ramBarY, ramBarW, ramBarH);
+    ctx.strokeStyle = isOff ? '#363C44' : 'rgba(28, 30, 34, 0.42)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(ramBarX + 0.5, ramBarY + 0.5, ramBarW - 1, ramBarH - 1);
+
+    if (!isOff && m.ramTotal > 0) {
+      const frac = m.ramUsed / m.ramTotal;
+      const fillW = Math.round((ramBarW - 2) * frac);
+      const rg = ctx.createLinearGradient(ramBarX, ramBarY, ramBarX + ramBarW, ramBarY);
+      rg.addColorStop(0, '#3C4652');
+      rg.addColorStop(0.75, '#253140');
+      rg.addColorStop(1, frac > 0.8 ? '#C8281E' : '#12569E');
+      ctx.fillStyle = rg;
+      ctx.fillRect(ramBarX + 1, ramBarY + 1, fillW, ramBarH - 2);
+    }
+
+    // Center semi-circular black pivot cap housing at bottom of dial window
+    ctx.beginPath();
+    ctx.arc(dialCx, winY + winH + 6, 22, Math.PI, 0);
+    ctx.fillStyle = '#181C21';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Brass mechanical zero-adjust screw on pivot cap
+    drawScrew(ctx, dialCx, winY + winH - 5, 3.2, 0.25);
+
+    // Offline warning stamp across dark unlit glass
+    if (isOff) {
+      ctx.fillStyle = 'rgba(18, 12, 6, 0.72)';
+      ctx.fillRect(dialCx - 54, winY + 34, 108, 17);
+      ctx.strokeStyle = 'rgba(245, 166, 35, 0.65)';
+      ctx.strokeRect(dialCx - 53.5, winY + 34.5, 107, 16);
+      ctx.font = '800 8.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillStyle = '#F5A623';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO TELEMETRY', dialCx, winY + 43.5);
+    }
+
+    // Inner bezel glass drop-shadow
+    const winShadow = ctx.createLinearGradient(winX, winY, winX, winY + 14);
+    winShadow.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+    winShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = winShadow;
+    ctx.fillRect(winX, winY, winW, 14);
+
+    // Specular curved glass reflection arc sweeping diagonally across dial face
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(winX, winY);
+    ctx.lineTo(winX + winW * 0.72, winY);
+    ctx.quadraticCurveTo(winX + winW * 0.34, winY + winH * 0.44, winX, winY + winH * 0.56);
+    ctx.closePath();
+    const spec = ctx.createLinearGradient(winX, winY, winX + winW * 0.5, winY + winH * 0.55);
+    spec.addColorStop(0, 'rgba(255, 255, 255, 0.26)');
+    spec.addColorStop(0.55, 'rgba(255, 255, 255, 0.08)');
+    spec.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = spec;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore(); // end dial clip
+
+    // Bottom engraved numeric readout plate inside meter housing
+    const plateY = y + h - 28;
+    ctx.fillStyle = '#0D1013';
+    ctx.fillRect(x + 16, plateY, w - 32, 20);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.strokeRect(x + 16.5, plateY + 0.5, w - 33, 19);
+
+    ctx.font = '700 9.6px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isAlert ? '#FFB4AC' : (isOff ? '#D49A3E' : '#DCE3EA');
+    ctx.fillText(m.readout, x + w * 0.5, plateY + 10.5);
+  }
+
+  function renderMiddleBay(tSec) {
+    // Dark charcoal recessed steel instrument bay (#16191D)
+    const bg = metersCtx.createLinearGradient(0, 0, 0, 208);
+    bg.addColorStop(0, '#101317');
+    bg.addColorStop(0.08, '#16191D');
+    bg.addColorStop(0.92, '#15181C');
+    bg.addColorStop(1, '#0E1013');
+    metersCtx.fillStyle = bg;
+    metersCtx.fillRect(0, 0, 1600, 208);
+
+    // Subtle top recessed shadow & machined inner lips
+    metersCtx.fillStyle = 'rgba(0,0,0,0.65)';
+    metersCtx.fillRect(0, 0, 1600, 4);
+    metersCtx.fillStyle = 'rgba(255,255,255,0.06)';
+    metersCtx.fillRect(0, 207, 1600, 1);
+
+    // 5 Equal meters across 1600px: pad=14, gap=10 => (1600 - 28 - 40)/5 = 306.4 -> 306px each
+    const mW = 306;
+    const mH = 190;
+    const gap = 10;
+    const startX = Math.floor((1600 - (5 * mW + 4 * gap)) / 2); // 15px
+    const startY = 9;
+
+    for (let i = 0; i < FLEET_METERS.length; i++) {
+      const mx = startX + i * (mW + gap);
+      drawAnalogMeter(metersCtx, mx, startY, mW, mH, FLEET_METERS[i], tSec, i);
+    }
+  }
+
+  // =========================================================================
+  // 4. LOWER BAY — IBM 3278 CAST-ALUMINUM HOUSING & CRT PHOSPHOR FX
+  // =========================================================================
+  function renderCrtHousing() {
+    const canvas = document.getElementById('crt-housing-canvas');
+    const ctx = setupHiDPI(canvas, 1600, 392);
+    const rand = mulberry32(32782);
+
+    // Heavy cast-aluminum wrinkle-finish housing (#181B20)
+    const bg = ctx.createLinearGradient(0, 0, 0, 392);
+    bg.addColorStop(0, '#22262C');
+    bg.addColorStop(0.06, '#1B1F24');
+    bg.addColorStop(0.88, '#16191E');
+    bg.addColorStop(1, '#0F1115');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1600, 392);
+
+    // Subtle powder-coat cast-metal micro-grain texture
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * 1600;
+      const y = rand() * 392;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.065)';
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+
+    // Subtle vertical divider seams framing left & right flanges
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(66, 0, 1, 392);
+    ctx.fillRect(1488, 0, 1, 392);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(67, 0, 1, 392);
+    ctx.fillRect(1489, 0, 1, 392);
+
+    // Corner hex/slotted chassis fasteners
+    drawScrew(ctx, 18, 18, 4.2, 0.5);
+    drawScrew(ctx, 18, 374, 4.2, -0.3);
+    drawScrew(ctx, 1582, 18, 4.2, -0.6);
+    drawScrew(ctx, 1582, 374, 4.2, 0.4);
+  }
+
+  function renderCrtGlassFx() {
+    const canvas = document.getElementById('crt-fx-canvas');
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const w = Math.round(rect.width) || 1396;
+    const h = Math.round(rect.height) || 348;
+    const ctx = setupHiDPI(canvas, w, h);
+
+    // 1. Subtle P31 green phosphor ambient center luminescence
+    const p31 = ctx.createRadialGradient(w * 0.48, h * 0.46, 30, w * 0.5, h * 0.5, w * 0.65);
+    p31.addColorStop(0, 'rgba(42, 220, 102, 0.065)');
+    p31.addColorStop(0.6, 'rgba(18, 120, 52, 0.03)');
+    p31.addColorStop(1, 'rgba(0, 0, 0, 0.44)');
+    ctx.fillStyle = p31;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Fine horizontal CRT raster scanlines (every 2.5px)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    for (let y = 0; y < h; y += 3) {
+      ctx.fillRect(0, y, w, 1.15);
+    }
+
+    // 3. Curved blown-glass tube upper-left specular reflection arc
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w * 0.62, 0);
+    ctx.quadraticCurveTo(w * 0.28, h * 0.22, 0, h * 0.44);
+    ctx.closePath();
+    const gl = ctx.createLinearGradient(0, 0, w * 0.36, h * 0.36);
+    gl.addColorStop(0, 'rgba(220, 255, 232, 0.085)');
+    gl.addColorStop(0.45, 'rgba(220, 255, 232, 0.025)');
+    gl.addColorStop(1, 'rgba(220, 255, 232, 0)');
+    ctx.fillStyle = gl;
+    ctx.fill();
+
+    // Secondary crisp rim specular on top-left curved glass corner
+    ctx.beginPath();
+    ctx.moveTo(16, 6);
+    ctx.quadraticCurveTo(w * 0.22, 3, w * 0.42, 6);
+    ctx.strokeStyle = 'rgba(225, 255, 236, 0.14)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Deep CRT barrel-edge vignette
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.42, w * 0.5, h * 0.5, w * 0.56);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.82, 'rgba(0, 0, 0, 0.18)');
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // =========================================================================
+  // SYNCHRONOUS T=0 INITIAL RENDER (100% COMPLETE BEFORE FIRST PAINT)
+  // =========================================================================
+  renderFasciaMetal();
+  buildUpperBayStatic();
+  renderUpperBayDynamic(0);
+  renderMiddleBay(0);
+  renderCrtHousing();
+  renderCrtGlassFx();
+
+  // Gentle live hardware micro-animation (tungsten shimmer, needle damping, 3270 cursor)
+  const cursorEl = document.getElementById('crt-cursor');
+  const startTime = performance.now();
+  function animate(now) {
+    const tSec = (now - startTime) * 0.001;
+    renderUpperBayDynamic(tSec);
+    renderMiddleBay(tSec);
+    if (cursorEl) {
+      cursorEl.style.opacity = (Math.floor(tSec * 2) % 2 === 0) ? '1' : '0.18';
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

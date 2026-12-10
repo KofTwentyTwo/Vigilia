@@ -1,0 +1,62 @@
+{
+   "schemaVersion": 1,
+   "nightWatchLuminanceMultiplier": 0.55,
+   "oledShiftIntervalSeconds": 60,
+   "oledShiftMaxPixels": 6,
+   "palettes": [
+      {
+         "id": "gibson-cobalt",
+         "name": "IBM Cobalt",
+         "background": "#03060C",
+         "panelBackground": "#07111E",
+         "panelBorder": "#13294B",
+         "gridLine": "#0A1A30",
+         "textPrimary": "#E6F2FF",
+         "textSecondary": "#7AA2C7",
+         "textMuted": "#3E5975",
+         "accentPrimary": "#1E90FF",
+         "accentSecondary": "#22E8FF",
+         "statusActive": "#22FF88",
+         "statusWarn": "#FFAA22",
+         "statusError": "#FF3322",
+         "statusOffline": "#475569",
+         "glowAlpha": 0.32
+      },
+      {
+         "id": "s360-emerald",
+         "name": "S/360 Green",
+         "background": "#020805",
+         "panelBackground": "#06140C",
+         "panelBorder": "#123D26",
+         "gridLine": "#091F13",
+         "textPrimary": "#D9FFE8",
+         "textSecondary": "#6BB88A",
+         "textMuted": "#315E44",
+         "accentPrimary": "#00E676",
+         "accentSecondary": "#38FF9C",
+         "statusActive": "#4DFF9E",
+         "statusWarn": "#FFBA33",
+         "statusError": "#FF3B30",
+         "statusOffline": "#375243",
+         "glowAlpha": 0.34
+      },
+      {
+         "id": "amber-crt",
+         "name": "3279 Amber",
+         "background": "#080502",
+         "panelBackground": "#140C04",
+         "panelBorder": "#4A2C0A",
+         "gridLine": "#1F1306",
+         "textPrimary": "#FFE8BC",
+         "textSecondary": "#C4924A",
+         "textMuted": "#6B4A1E",
+         "accentPrimary": "#FFB000",
+         "accentSecondary": "#FF8C1A",
+         "statusActive": "#FFD166",
+         "statusWarn": "#FF6A00",
+         "statusError": "#FF2E20",
+         "statusOffline": "#59442B",
+         "glowAlpha": 0.35
+      }
+   ]
+}

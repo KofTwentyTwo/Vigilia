@@ -1,0 +1,274 @@
+//! Entrypoint for `vigilia-daemon`.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use chrono::Utc;
+use clap::Parser;
+use tokio::net::TcpListener;
+use tokio::sync::{RwLock, broadcast};
+use tracing::{info, warn};
+use tracing_subscriber::EnvFilter;
+
+use vigilia_daemon::config::VigiliaConfig;
+use vigilia_daemon::demo::generate_demo_snapshot;
+use vigilia_daemon::llm::MissionDigestEngine;
+use vigilia_daemon::metrics::HardwareCollector;
+use vigilia_daemon::peers::PeerPoller;
+use vigilia_daemon::protocol::{DisplayMode, HeadlineSource, MissionSpotlight, NodeSource, NodeStatus, NodeTelemetry, SCHEMA_VERSION, VigiliaSnapshot, current_host_os};
+use vigilia_daemon::server::{AppState, build_local_router, build_tailscale_router, write_atomic_snapshot};
+use vigilia_daemon::t3_reader::T3Reader;
+use vigilia_daemon::tailscale::{query_tailscale_status, resolve_fleet_peers};
+
+/// Vigilia read-only fleet hardware & T3 Code telemetry daemon.
+#[derive(Debug, Parser)]
+#[command(name = "vigilia-daemon", version, about)]
+struct Cli {
+   /// Path to `vigilia.toml` configuration file.
+   #[arg(long)]
+   config: Option<PathBuf>,
+
+   /// Override listening port (default 19773).
+   #[arg(long)]
+   port: Option<u16>,
+
+   /// Emit synthetic busy multi-node demo telemetry instead of live polling.
+   #[arg(long)]
+   demo: bool,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+   tracing_subscriber::fmt()
+      .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+      .init();
+
+   let cli = Cli::parse();
+   let config_path = cli.config.unwrap_or_else(VigiliaConfig::default_config_path);
+   let mut cfg = VigiliaConfig::load_or_create(&config_path)?;
+   if let Some(p) = cli.port {
+      cfg.port = p;
+   }
+
+   let ts_initial = query_tailscale_status();
+   let host_label = cfg
+      .host_label
+      .clone()
+      .or_else(|| ts_initial.self_hostname.clone())
+      .or_else(sysinfo::System::host_name)
+      .unwrap_or_else(|| "LOCAL-HOST".to_owned());
+
+   let initial_snapshot = if cli.demo {
+      generate_demo_snapshot(0)
+   } else {
+      empty_snapshot(&host_label, ts_initial.self_ip.clone())
+   };
+
+   let (tx, _) = broadcast::channel(32);
+   let state = Arc::new(AppState {
+      latest: RwLock::new(initial_snapshot),
+      tx,
+      peer_bearer_token: cfg.peer_bearer_token.clone(),
+      allow_unauthenticated_tailnet: cfg.allow_unauthenticated_tailnet,
+   });
+
+   let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), cfg.port);
+   let local_listener = TcpListener::bind(local_addr).await.with_context(|| format!("failed to bind localhost listener on {local_addr}"))?;
+   info!(address = %local_addr, demo = cli.demo, "Vigilia localhost HTTP/SSE listening");
+
+   let local_app = build_local_router(Arc::clone(&state));
+   let local_server = tokio::spawn(async move {
+      if let Err(err) = axum::serve(local_listener, local_app.into_make_service_with_connect_info::<SocketAddr>()).await {
+         warn!(error = %err, "localhost HTTP server exited");
+      }
+   });
+
+   let tailscale_server = if let Some(ts_ip_str) = &ts_initial.self_ip
+      && let Ok(ts_ip) = ts_ip_str.parse::<IpAddr>()
+   {
+      let ts_addr = SocketAddr::new(ts_ip, cfg.port);
+      match TcpListener::bind(ts_addr).await {
+         Ok(ts_listener) => {
+            info!(address = %ts_addr, "Vigilia Tailscale peer listener active");
+            let ts_app = build_tailscale_router(Arc::clone(&state));
+            Some(tokio::spawn(async move {
+               if let Err(err) = axum::serve(ts_listener, ts_app.into_make_service_with_connect_info::<SocketAddr>()).await {
+                  warn!(error = %err, "Tailscale HTTP server exited");
+               }
+            }))
+         }
+         Err(err) => {
+            warn!(address = %ts_addr, error = %err, "could not bind Tailscale listener; running localhost-only");
+            None
+         }
+      }
+   } else {
+      info!("Tailscale IP not detected; running localhost-only");
+      None
+   };
+
+   let loop_state = Arc::clone(&state);
+   let loop_cfg = cfg.clone();
+   let demo_mode = cli.demo;
+   let poller_task = tokio::spawn(async move {
+      run_telemetry_loop(loop_state, loop_cfg, host_label, demo_mode).await;
+   });
+
+   let _ = tokio::signal::ctrl_c().await;
+   info!("Shutdown signal received; stopping Vigilia daemon");
+   poller_task.abort();
+   local_server.abort();
+   if let Some(handle) = tailscale_server {
+      handle.abort();
+   }
+
+   Ok(())
+}
+
+async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label: String, demo_mode: bool) {
+   let mut hw = HardwareCollector::new();
+   let mut t3_reader = T3Reader::new();
+   let peer_poller = PeerPoller::new();
+   let mut llm_engine = MissionDigestEngine::new(cfg.llm.clone());
+   let sqlite_path = cfg.t3_sqlite_path();
+
+   let mut tick: u64 = 0;
+   let mut cached_ts = query_tailscale_status();
+   let mut cached_peers = Vec::new();
+   let mut interval = tokio::time::interval(Duration::from_millis(1500));
+
+   loop {
+      interval.tick().await;
+      tick = tick.wrapping_add(1);
+
+      let snapshot = if demo_mode {
+         generate_demo_snapshot(tick)
+      } else {
+         if tick % 20 == 0 {
+            cached_ts = query_tailscale_status();
+         }
+         let hw_sample = hw.sample();
+         let t3 = t3_reader.poll(&sqlite_path);
+
+         if tick == 1 || tick % 3 == 0 {
+            let targets = resolve_fleet_peers(&t3.peer_links, &cfg.peers, &cached_ts);
+            cached_peers = peer_poller.poll_all(&targets, cfg.peer_bearer_token.as_deref()).await;
+         }
+
+         let (headline, headline_source) = llm_engine.synthesize(&t3.active_threads, &t3.ops_events, t3.active_agent_count).await;
+
+         let now = Utc::now();
+         let idle_seconds = if t3.active_threads.is_empty() {
+            t3.last_activity_at
+               .map_or(cfg.night_watch_idle_seconds, |last| u64::try_from((now - last).num_seconds().max(0)).unwrap_or(0))
+         } else {
+            0
+         };
+
+         let mode = if idle_seconds >= cfg.night_watch_idle_seconds {
+            DisplayMode::NightWatch
+         } else {
+            DisplayMode::ActiveOps
+         };
+
+         let active_project = t3.active_threads.first().map(|t| t.project.clone());
+         let now_rfc3339 = now.to_rfc3339();
+
+         VigiliaSnapshot {
+            schema_version: SCHEMA_VERSION,
+            generated_at: now_rfc3339.clone(),
+            mode,
+            redacted: false,
+            demo: false,
+            local_node: NodeTelemetry {
+               id: "local".to_owned(),
+               label: host_label.clone(),
+               tailscale_ip: cached_ts.self_ip.clone(),
+               os: current_host_os(),
+               is_local: true,
+               source: NodeSource::Local,
+               status: NodeStatus::Online,
+               cpu_percent: hw_sample.cpu_percent,
+               ram_percent: hw_sample.ram_percent,
+               ram_used_gb: hw_sample.ram_used_gb,
+               ram_total_gb: hw_sample.ram_total_gb,
+               cpu_cores: hw_sample.cpu_cores,
+               gpu_percent: hw_sample.gpu_percent,
+               gpu_vram_gb: hw_sample.gpu_vram_gb,
+               active_agents: t3.active_agent_count,
+               latency_ms: Some(0),
+               sparkline: hw_sample.sparkline,
+               warning: hw_sample.warning,
+               headline: Some(headline.clone()),
+               active_project,
+               last_seen_at: Some(now_rfc3339),
+            },
+            peers: cached_peers.clone(),
+            mission: MissionSpotlight {
+               headline,
+               headline_source,
+               idle_seconds,
+               active_threads: t3.active_threads,
+               recent_completed: t3.recent_completed,
+            },
+            ops_stream: t3.ops_events,
+         }
+      };
+
+      if let Some(snap_path) = &cfg.snapshot_file {
+         write_atomic_snapshot(snap_path, &snapshot).await;
+      }
+
+      {
+         let mut guard = state.latest.write().await;
+         *guard = snapshot.clone();
+      }
+      let _ = state.tx.send(snapshot);
+   }
+}
+
+fn empty_snapshot(label: &str, self_ip: Option<String>) -> VigiliaSnapshot {
+   let now = Utc::now().to_rfc3339();
+   VigiliaSnapshot {
+      schema_version: SCHEMA_VERSION,
+      generated_at: now.clone(),
+      mode: DisplayMode::NightWatch,
+      redacted: false,
+      demo: false,
+      local_node: NodeTelemetry {
+         id: "local".to_owned(),
+         label: label.to_owned(),
+         tailscale_ip: self_ip,
+         os: current_host_os(),
+         is_local: true,
+         source: NodeSource::Local,
+         status: NodeStatus::Online,
+         cpu_percent: 0.0,
+         ram_percent: 0.0,
+         ram_used_gb: 0.0,
+         ram_total_gb: 0.0,
+         cpu_cores: None,
+         gpu_percent: None,
+         gpu_vram_gb: None,
+         active_agents: 0,
+         latency_ms: Some(0),
+         sparkline: Vec::new(),
+         warning: None,
+         headline: Some("NIGHT WATCH · Initializing telemetry".to_owned()),
+         active_project: None,
+         last_seen_at: Some(now),
+      },
+      peers: Vec::new(),
+      mission: MissionSpotlight {
+         headline: "NIGHT WATCH · Initializing telemetry".to_owned(),
+         headline_source: HeadlineSource::Standby,
+         idle_seconds: 0,
+         active_threads: Vec::new(),
+         recent_completed: Vec::new(),
+      },
+      ops_stream: Vec::new(),
+   }
+}

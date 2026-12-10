@@ -1,0 +1,147 @@
+{
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "https://koftwentytwo.local/vigilia/protocol/snapshot.v1.schema.json",
+   "title": "VigiliaSnapshot",
+   "type": "object",
+   "required": [
+      "schemaVersion",
+      "generatedAt",
+      "mode",
+      "redacted",
+      "demo",
+      "localNode",
+      "peers",
+      "mission",
+      "opsStream"
+   ],
+   "properties": {
+      "schemaVersion": { "type": "integer", "const": 1 },
+      "generatedAt": { "type": "string", "format": "date-time" },
+      "mode": { "type": "string", "enum": ["active_ops", "night_watch"] },
+      "redacted": { "type": "boolean" },
+      "demo": { "type": "boolean" },
+      "localNode": { "$ref": "#/$defs/NodeTelemetry" },
+      "peers": {
+         "type": "array",
+         "items": { "$ref": "#/$defs/NodeTelemetry" }
+      },
+      "mission": { "$ref": "#/$defs/MissionSpotlight" },
+      "opsStream": {
+         "type": "array",
+         "maxItems": 120,
+         "items": { "$ref": "#/$defs/OpsEvent" }
+      }
+   },
+   "$defs": {
+      "NodeTelemetry": {
+         "type": "object",
+         "required": [
+            "id",
+            "label",
+            "os",
+            "isLocal",
+            "status",
+            "cpuPercent",
+            "ramPercent",
+            "ramUsedGb",
+            "ramTotalGb",
+            "activeAgents",
+            "sparkline",
+            "warning"
+         ],
+         "properties": {
+            "id": { "type": "string" },
+            "label": { "type": "string" },
+            "tailscaleIp": { "type": ["string", "null"] },
+            "os": { "type": "string", "enum": ["windows", "macos", "linux", "unknown"] },
+            "isLocal": { "type": "boolean" },
+            "source": { "type": "string", "enum": ["local", "t3_linked", "manual"] },
+            "status": {
+               "type": "string",
+               "enum": ["online", "t3_linked_no_telemetry", "offline"]
+            },
+            "cpuPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+            "ramPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+            "ramUsedGb": { "type": "number", "minimum": 0 },
+            "ramTotalGb": { "type": "number", "minimum": 0 },
+            "cpuCores": { "type": ["integer", "null"], "minimum": 1 },
+            "gpuPercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "gpuVramGb": { "type": ["number", "null"], "minimum": 0 },
+            "activeAgents": { "type": "integer", "minimum": 0 },
+            "latencyMs": { "type": ["integer", "null"], "minimum": 0 },
+            "sparkline": {
+               "type": "array",
+               "maxItems": 60,
+               "items": { "type": "number", "minimum": 0, "maximum": 100 }
+            },
+            "warning": { "type": ["string", "null"] },
+            "headline": { "type": ["string", "null"] },
+            "activeProject": { "type": ["string", "null"] },
+            "lastSeenAt": { "type": ["string", "null"], "format": "date-time" }
+         }
+      },
+      "MissionSpotlight": {
+         "type": "object",
+         "required": [
+            "headline",
+            "headlineSource",
+            "activeThreads",
+            "recentCompleted",
+            "idleSeconds"
+         ],
+         "properties": {
+            "headline": { "type": "string" },
+            "headlineSource": { "type": "string", "enum": ["llm", "template", "standby"] },
+            "idleSeconds": { "type": "integer", "minimum": 0 },
+            "activeThreads": {
+               "type": "array",
+               "items": { "$ref": "#/$defs/ThreadSummary" }
+            },
+            "recentCompleted": {
+               "type": "array",
+               "maxItems": 3,
+               "items": { "$ref": "#/$defs/CompletedTask" }
+            }
+         }
+      },
+      "ThreadSummary": {
+         "type": "object",
+         "required": ["threadId", "title", "project", "status", "provider", "activeSubagents"],
+         "properties": {
+            "threadId": { "type": "string" },
+            "title": { "type": "string" },
+            "project": { "type": "string" },
+            "branch": { "type": ["string", "null"] },
+            "status": { "type": "string" },
+            "provider": { "type": "string" },
+            "model": { "type": ["string", "null"] },
+            "activeSubagents": { "type": "integer", "minimum": 0 },
+            "updatedAt": { "type": "string", "format": "date-time" }
+         }
+      },
+      "CompletedTask": {
+         "type": "object",
+         "required": ["title", "project", "completedAt"],
+         "properties": {
+            "title": { "type": "string" },
+            "project": { "type": "string" },
+            "completedAt": { "type": "string", "format": "date-time" }
+         }
+      },
+      "OpsEvent": {
+         "type": "object",
+         "required": ["id", "timestamp", "verb", "status", "summary", "project"],
+         "properties": {
+            "id": { "type": "string" },
+            "timestamp": { "type": "string", "format": "date-time" },
+            "verb": {
+               "type": "string",
+               "enum": ["EDIT", "EXEC", "TOOL", "AGENT", "CHECKPOINT", "ERR"]
+            },
+            "status": { "type": "string", "enum": ["running", "ok", "failed"] },
+            "project": { "type": "string" },
+            "summary": { "type": "string" }
+         }
+      }
+   }
+}

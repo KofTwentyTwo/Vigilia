@@ -1,0 +1,157 @@
+name: Vigilia
+options:
+  bundleIdPrefix: com.koftwentytwo
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ALWAYS_SEARCH_USER_PATHS: NO
+    CONFIGURATION_BUILD_DIR: $(SRCROOT)/build/$(CONFIGURATION)
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGNING_ALLOWED: NO
+    ENABLE_HARDENED_RUNTIME: NO
+    MTL_FAST_MATH: YES
+    MTL_LANGUAGE_REVISION: Metal30
+
+targets:
+  VigiliaCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/Core
+    settings:
+      base:
+        PRODUCT_NAME: VigiliaCore
+        DEFINES_MODULE: YES
+
+  VigiliaSaver:
+    type: bundle
+    platform: macOS
+    sources:
+      - path: Sources/Shaders
+      - path: Sources/Render
+      - path: Sources/Saver
+    resources:
+      - path: Sources/Resources/Fonts
+        buildPhase: resources
+    dependencies:
+      - target: VigiliaCore
+        link: true
+        embed: false
+      - sdk: ScreenSaver.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: AppKit.framework
+      - sdk: CoreText.framework
+      - sdk: QuartzCore.framework
+    info:
+      path: Sources/Saver/Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: Vigilia
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundlePackageType: BNDL
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHighResolutionCapable: true
+        NSPrincipalClass: VigiliaScreenSaverView
+        ATSApplicationFontsPath: "."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.koftwentytwo.vigilia.saver
+        PRODUCT_NAME: Vigilia
+        WRAPPER_EXTENSION: saver
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Shaders/ShaderTypes.h
+        SKIP_INSTALL: NO
+
+  VigiliaPreview:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Shaders
+      - path: Sources/Render
+      - path: Sources/PreviewApp
+    resources:
+      - path: Sources/Resources/Fonts
+        buildPhase: resources
+    dependencies:
+      - target: VigiliaCore
+        link: true
+        embed: false
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: AppKit.framework
+      - sdk: CoreText.framework
+      - sdk: QuartzCore.framework
+    info:
+      path: Sources/PreviewApp/Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: Vigilia Preview
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundlePackageType: APPL
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        ATSApplicationFontsPath: "."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.koftwentytwo.vigilia.preview
+        PRODUCT_NAME: VigiliaPreview
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Shaders/ShaderTypes.h
+
+  VigiliaCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/VigiliaCoreTests
+    dependencies:
+      - target: VigiliaCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.koftwentytwo.vigilia.core-tests
+        PRODUCT_NAME: VigiliaCoreTests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  VigiliaSaver:
+    build:
+      targets:
+        VigiliaSaver: all
+    test:
+      targets:
+        - VigiliaCoreTests
+
+  VigiliaPreview:
+    build:
+      targets:
+        VigiliaPreview: all
+    run:
+      config: Debug
+
+  VigiliaCoreTests:
+    build:
+      targets:
+        VigiliaCoreTests: [testing]
+    test:
+      targets:
+        - VigiliaCoreTests

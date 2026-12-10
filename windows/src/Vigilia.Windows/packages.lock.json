@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0-windows10.0.19041": {
+      "Meziantou.Analyzer": {
+        "type": "Direct",
+        "requested": "[2.0.194, )",
+        "resolved": "2.0.194",
+        "contentHash": "K5C9iByBkLSMng3HN+xPtol40kWRz5x0XH7G+QqNQLTR01FrJIPT5fKyxOazY/DYz2pI9WFtLTYJJU/wofE+OA=="
+      },
+      "Vortice.D3DCompiler": {
+        "type": "Direct",
+        "requested": "[3.6.2, )",
+        "resolved": "3.6.2",
+        "contentHash": "h5PSVwQpgUs5+4QP5bJEuVyEUd0liz7pVcSayZ5JRlT8veGiaosK3EdFwGqZ+vnj+dkjlyS7+sA+18w+hB9fcA==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.2.0-beta",
+          "Vortice.DirectX": "3.6.2"
+        }
+      },
+      "Vortice.Direct2D1": {
+        "type": "Direct",
+        "requested": "[3.6.2, )",
+        "resolved": "3.6.2",
+        "contentHash": "axuDhGNPkdLwSzlcUAWr/Ju6s2tvnVKxM4MSl9zYcPePiUOTsKF39oByBZSjXllkQY01WG2o4+p00TZz/dL57Q==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.2.0-beta",
+          "Vortice.DXGI": "3.6.2"
+        }
+      },
+      "Vortice.Direct3D11": {
+        "type": "Direct",
+        "requested": "[3.6.2, )",
+        "resolved": "3.6.2",
+        "contentHash": "+tXkwV4YVFgox3NjLGBOPmEHK8Jd/8ElI3X8aX7xq4JhsC3J9BqpUhpI+4LOKeCGN+XCORhyFq0ow+pB44YQTg==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.2.0-beta",
+          "Vortice.DXGI": "3.6.2"
+        }
+      },
+      "Vortice.DXGI": {
+        "type": "Direct",
+        "requested": "[3.6.2, )",
+        "resolved": "3.6.2",
+        "contentHash": "SPnBb1x3+CEqq7L5SEejElD2tMjkdE+bqN4c/eSNHj9WEpRPvAO0QFSEN8d9LiRDt9i9geD8m7E4s8sLMgz2qQ==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.2.0-beta",
+          "Vortice.DirectX": "3.6.2"
+        }
+      },
+      "Vortice.Mathematics": {
+        "type": "Direct",
+        "requested": "[1.9.3, )",
+        "resolved": "1.9.3",
+        "contentHash": "VzXWjzM4F5pK3gP3m0wv9LqhRrcmQebf+lK/gIPLZ+TPXTptMal74iGkQbivIJm9OwdMZdGOuk1dvwc2iJHUGQ=="
+      },
+      "vigilia.core": {
+        "type": "Project"
+      },
+      "SharpGen.Runtime": {
+        "type": "CentralTransitive",
+        "requested": "[2.4.0-beta, )",
+        "resolved": "2.4.0-beta",
+        "contentHash": "YMkemrsfy6L5MZYhcHSRjonrHdmdAqVHlFUTXRek3CXLRhrBbRyIgnPdOgiJ8peijMWfys+TIcqZWztjNEgtmQ=="
+      },
+      "SharpGen.Runtime.COM": {
+        "type": "CentralTransitive",
+        "requested": "[2.4.0-beta, )",
+        "resolved": "2.4.0-beta",
+        "contentHash": "TRQrR7MLxlKwmi384io9/sAbdnrgcbn3vlxMFOBovW5OMaI6BSIkZwhnLcLfuIM57HdEuMd07fIc+VkmWq+ZKg==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.0-beta"
+        }
+      },
+      "Vortice.DirectX": {
+        "type": "CentralTransitive",
+        "requested": "[3.6.2, )",
+        "resolved": "3.6.2",
+        "contentHash": "pa/97U5IHascS/UJzMWFSKIs3wxh36zc8JpI+fzi/JLQk4wfTZur0n/Y9Lcp8i7hsf613Vu/6n6IImWSc9wupw==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.2.0-beta",
+          "SharpGen.Runtime.COM": "2.2.0-beta",
+          "Vortice.Mathematics": "1.9.2"
+        }
+      }
+    },
+    "net10.0-windows10.0.19041/win-x64": {}
+  }
+}

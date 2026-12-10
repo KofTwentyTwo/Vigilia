@@ -1,0 +1,2369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vigilia — IBM S/360 Cyberspace Canyon (Live 3D)</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #02050c;
+    overflow: hidden;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #02050c;
+  }
+</style>
+</head>
+<body>
+<canvas id="gibson" width="1280" height="720"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CANVAS & ENGINE CONSTANTS
+  // =========================================================================
+  const canvas = document.getElementById('gibson');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const W = 1280;
+  const H = 720;
+  const HALF_W = W * 0.5;
+  const HALF_H = H * 0.5;
+  const NEAR = 2.4;
+  const FOG_START = 155;
+  const FOG_END = 470;
+
+  // Deterministic PRNG for layout & initial t=0 hero frame
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const layoutRng = mulberry32(0x360C1B50);
+  const fxRng = mulberry32(0x95A7F103);
+
+  // =========================================================================
+  // 2. LIVE INTERACTIVE STATE & PALETTES
+  // =========================================================================
+  const PALETTES = {
+    'gibson-cobalt': {
+      name: 'gibson-cobalt',
+      bgTop: [2, 5, 14],
+      bgMid: [5, 13, 30],
+      bgHorizon: [10, 32, 72],
+      fog: [3, 9, 22],
+      gridMain: [22, 118, 255],
+      gridSub: [12, 56, 132],
+      canyonBus: [0, 238, 255],
+      primary: [36, 138, 255],
+      secondary: [0, 240, 255],
+      accent: [18, 232, 186],      // GROGU crystalline emerald-cobalt
+      bridge: [64, 185, 255],      // LORE routing fortress
+      warn: [255, 174, 38],        // Amber thermal mid
+      hot: [255, 42, 56],          // Crimson overload peak
+      hotCore: [255, 236, 220],
+      ghostEdge: [34, 72, 132],
+      ghostFill: [5, 10, 22],
+      towerBody: [7, 14, 30],
+      boltPrimary: [102, 244, 255],
+      boltHot: [255, 76, 58],
+      textMain: [215, 246, 255],
+      textMuted: [110, 178, 232],
+      strobe: [255, 36, 62]
+    },
+    's360-emerald': {
+      name: 's360-emerald',
+      bgTop: [2, 9, 6],
+      bgMid: [4, 22, 14],
+      bgHorizon: [10, 52, 32],
+      fog: [3, 14, 9],
+      gridMain: [26, 214, 118],
+      gridSub: [12, 86, 48],
+      canyonBus: [118, 255, 178],
+      primary: [24, 216, 116],
+      secondary: [132, 255, 190],
+      accent: [64, 255, 184],
+      bridge: [255, 196, 86],      // Warm tungsten routing highlight
+      warn: [255, 176, 48],
+      hot: [255, 48, 56],
+      hotCore: [255, 242, 224],
+      ghostEdge: [26, 98, 62],
+      ghostFill: [4, 14, 9],
+      towerBody: [6, 20, 13],
+      boltPrimary: [148, 255, 196],
+      boltHot: [255, 92, 52],
+      textMain: [216, 255, 232],
+      textMuted: [112, 206, 152],
+      strobe: [255, 44, 58]
+    },
+    'amber-crt': {
+      name: 'amber-crt',
+      bgTop: [10, 5, 2],
+      bgMid: [26, 12, 4],
+      bgHorizon: [64, 28, 8],
+      fog: [16, 8, 3],
+      gridMain: [236, 142, 28],
+      gridSub: [106, 54, 12],
+      canyonBus: [255, 216, 112],
+      primary: [244, 148, 28],
+      secondary: [255, 214, 108],
+      accent: [255, 226, 146],
+      bridge: [255, 184, 68],
+      warn: [255, 116, 24],
+      hot: [255, 30, 52],
+      hotCore: [255, 240, 220],
+      ghostEdge: [118, 66, 22],
+      ghostFill: [16, 8, 3],
+      towerBody: [22, 11, 4],
+      boltPrimary: [255, 228, 148],
+      boltHot: [255, 44, 58],
+      textMain: [255, 238, 196],
+      textMuted: [216, 158, 82],
+      strobe: [255, 34, 54]
+    }
+  };
+
+  const state = {
+    palette: 'gibson-cobalt',
+    mode: 'active',       // 'active' | 'night'
+    spike: false,         // true | false
+    redacted: false,      // true | false
+    camera: 'flythrough'  // 'flythrough' | 'orbit' | 'canyon'
+  };
+
+  // =========================================================================
+  // 3. FAST COLOR & PRE-BAKED GLOW SPRITE CACHE
+  // =========================================================================
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function smoothstep(a, b, x) {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function mixRGB(c1, c2, t) {
+    return [
+      (c1[0] + (c2[0] - c1[0]) * t) | 0,
+      (c1[1] + (c2[1] - c1[1]) * t) | 0,
+      (c1[2] + (c2[2] - c1[2]) * t) | 0
+    ];
+  }
+  function rgba(c, a) {
+    return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a.toFixed(3)})`;
+  }
+  function scaleRGB(c, k) {
+    return [
+      clamp((c[0] * k) | 0, 0, 255),
+      clamp((c[1] * k) | 0, 0, 255),
+      clamp((c[2] * k) | 0, 0, 255)
+    ];
+  }
+
+  // Pre-baked additive glow sprites (fast drawImage instead of slow shadowBlur)
+  function makeGlowSprite(r, g, b, size = 64) {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const gctx = c.getContext('2d');
+    const h = size * 0.5;
+    const grad = gctx.createRadialGradient(h, h, 0, h, h, h);
+    grad.addColorStop(0.0, `rgba(255,255,255,0.95)`);
+    grad.addColorStop(0.18, `rgba(${r},${g},${b},0.85)`);
+    grad.addColorStop(0.45, `rgba(${r},${g},${b},0.32)`);
+    grad.addColorStop(0.75, `rgba(${r},${g},${b},0.08)`);
+    grad.addColorStop(1.0, `rgba(${r},${g},${b},0)`);
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  const spriteBank = {};
+  function rebuildSprites(pal) {
+    const key = pal.name;
+    if (spriteBank[key]) return spriteBank[key];
+    const bank = {
+      primary: makeGlowSprite(pal.primary[0], pal.primary[1], pal.primary[2], 64),
+      secondary: makeGlowSprite(pal.secondary[0], pal.secondary[1], pal.secondary[2], 64),
+      accent: makeGlowSprite(pal.accent[0], pal.accent[1], pal.accent[2], 64),
+      warn: makeGlowSprite(pal.warn[0], pal.warn[1], pal.warn[2], 64),
+      hot: makeGlowSprite(pal.hot[0], pal.hot[1], pal.hot[2], 64),
+      strobe: makeGlowSprite(pal.strobe[0], pal.strobe[1], pal.strobe[2], 96)
+    };
+    spriteBank[key] = bank;
+    return bank;
+  }
+
+  // Pre-baked subtle scanline pattern & radial corner vignette
+  const scanPattern = (() => {
+    const sc = document.createElement('canvas');
+    sc.width = 4;
+    sc.height = 4;
+    const sctx = sc.getContext('2d');
+    sctx.fillStyle = 'rgba(0,0,0,0.22)';
+    sctx.fillRect(0, 0, 4, 1);
+    sctx.fillStyle = 'rgba(255,255,255,0.015)';
+    sctx.fillRect(0, 2, 4, 1);
+    return ctx.createPattern(sc, 'repeat');
+  })();
+
+  const vignetteGrad = (() => {
+    const g = ctx.createRadialGradient(HALF_W, HALF_H, H * 0.42, HALF_W, HALF_H, W * 0.68);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,2,8,0.44)');
+    return g;
+  })();
+
+  // =========================================================================
+  // 4. 3D MATH, CAMERA & NEAR-PLANE CLIPPING
+  // =========================================================================
+  const cam = {
+    px: -18, py: 28, pz: -118,
+    fx: 0, fy: 0, fz: 1,
+    rx: 1, ry: 0, rz: 0,
+    ux: 0, uy: 1, uz: 0,
+    focal: 720,
+    fovDeg: 54
+  };
+
+  function setCamera(px, py, pz, tx, ty, tz, roll, fovDeg) {
+    cam.px = px; cam.py = py; cam.pz = pz;
+    cam.fovDeg = fovDeg;
+    cam.focal = HALF_H / Math.tan((fovDeg * Math.PI) / 360);
+
+    let fx = tx - px, fy = ty - py, fz = tz - pz;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+
+    // right0 = normalize(cross(fwd, worldUp)) -> note: cross(fwd, [0,1,0]) = (-fz, 0, fx)
+    // Wait: let's check handedness!
+    // If fwd = (0,0,1), right should be (+1,0,0).
+    // cross([0,1,0], [0,0,1]) = (1,0,0)!
+    let r0x = fz, r0y = 0, r0z = -fx;
+    const rl = Math.hypot(r0x, r0y, r0z) || 1;
+    r0x /= rl; r0z /= rl;
+
+    // up0 = cross(fwd, right0) -> cross((0,0,1), (1,0,0)) = (0,1,0)!
+    const u0x = fy * r0z - fz * r0y;
+    const u0y = fz * r0x - fx * r0z;
+    const u0z = fx * r0y - fy * r0x;
+
+    const cr = Math.cos(roll);
+    const sr = Math.sin(roll);
+    cam.fx = fx; cam.fy = fy; cam.fz = fz;
+    cam.rx = r0x * cr + u0x * sr;
+    cam.ry = r0y * cr + u0y * sr;
+    cam.rz = r0z * cr + u0z * sr;
+    cam.ux = u0x * cr - r0x * sr;
+    cam.uy = u0y * cr - r0y * sr;
+    cam.uz = u0z * cr - r0z * sr;
+  }
+
+  function toCam(x, y, z) {
+    const dx = x - cam.px;
+    const dy = y - cam.py;
+    const dz = z - cam.pz;
+    return [
+      dx * cam.rx + dy * cam.ry + dz * cam.rz,
+      dx * cam.ux + dy * cam.uy + dz * cam.uz,
+      dx * cam.fx + dy * cam.fy + dz * cam.fz
+    ];
+  }
+
+  function projectCam(cx, cy, cz) {
+    const inv = cam.focal / cz;
+    return [HALF_W + cx * inv, HALF_H - cy * inv, cz, inv];
+  }
+
+  function projectWorld(x, y, z) {
+    const dx = x - cam.px;
+    const dy = y - cam.py;
+    const dz = z - cam.pz;
+    const cz = dx * cam.fx + dy * cam.fy + dz * cam.fz;
+    if (cz < NEAR) return null;
+    const cx = dx * cam.rx + dy * cam.ry + dz * cam.rz;
+    const cy = dx * cam.ux + dy * cam.uy + dz * cam.uz;
+    const inv = cam.focal / cz;
+    return [HALF_W + cx * inv, HALF_H - cy * inv, cz, inv];
+  }
+
+  function fogFactor(cz) {
+    return clamp((cz - FOG_START) / (FOG_END - FOG_START), 0, 1);
+  }
+
+  // Near-plane clipping for a 3D line segment -> returns [sx0, sy0, sx1, sy1, avgZ] or null
+  function projectSegment(ax, ay, az, bx, by, bz) {
+    const a = toCam(ax, ay, az);
+    const b = toCam(bx, by, bz);
+    let azc = a[2], bzc = b[2];
+    if (azc < NEAR && bzc < NEAR) return null;
+    let axc = a[0], ayc = a[1];
+    let bxc = b[0], byc = b[1];
+    if (azc < NEAR) {
+      const t = (NEAR - azc) / (bzc - azc);
+      axc += (bxc - axc) * t;
+      ayc += (byc - ayc) * t;
+      azc = NEAR;
+    } else if (bzc < NEAR) {
+      const t = (NEAR - bzc) / (azc - bzc);
+      bxc += (axc - bxc) * t;
+      byc += (ayc - byc) * t;
+      bzc = NEAR;
+    }
+    const ia = cam.focal / azc;
+    const ib = cam.focal / bzc;
+    const x0 = HALF_W + axc * ia;
+    const y0 = HALF_H - ayc * ia;
+    const x1 = HALF_W + bxc * ib;
+    const y1 = HALF_H - byc * ib;
+    // Quick viewport reject
+    if ((x0 < -220 && x1 < -220) || (x0 > W + 220 && x1 > W + 220)) return null;
+    if ((y0 < -220 && y1 < -220) || (y0 > H + 220 && y1 > H + 220)) return null;
+    return [x0, y0, x1, y1, (azc + bzc) * 0.5];
+  }
+
+  // Near-plane clipping for a 3D polygon (array of [x,y,z]) -> returns array of [sx,sy] or null
+  function projectPoly(pts) {
+    const camPts = [];
+    let allBehind = true;
+    for (let i = 0; i < pts.length; i++) {
+      const p = toCam(pts[i][0], pts[i][1], pts[i][2]);
+      if (p[2] >= NEAR) allBehind = false;
+      camPts.push(p);
+    }
+    if (allBehind) return null;
+
+    // Sutherland-Hodgman clip against z >= NEAR
+    const clipped = [];
+    const n = camPts.length;
+    for (let i = 0; i < n; i++) {
+      const cur = camPts[i];
+      const nxt = camPts[(i + 1) % n];
+      const cIn = cur[2] >= NEAR;
+      const nIn = nxt[2] >= NEAR;
+      if (cIn) clipped.push(cur);
+      if (cIn !== nIn) {
+        const t = (NEAR - cur[2]) / (nxt[2] - cur[2]);
+        clipped.push([
+          cur[0] + (nxt[0] - cur[0]) * t,
+          cur[1] + (nxt[1] - cur[1]) * t,
+          NEAR
+        ]);
+      }
+    }
+    if (clipped.length < 3) return null;
+
+    const out = new Array(clipped.length);
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (let i = 0; i < clipped.length; i++) {
+      const c = clipped[i];
+      const inv = cam.focal / c[2];
+      const sx = HALF_W + c[0] * inv;
+      const sy = HALF_H - c[1] * inv;
+      out[i] = [sx, sy];
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    if (maxX < -100 || minX > W + 100 || maxY < -100 || minY > H + 100) return null;
+    return out;
+  }
+
+  function tracePoly(poly) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(poly[i][0], poly[i][1]);
+    }
+    ctx.closePath();
+  }
+
+  // Closest squared distance from camera to an AABB (for clean painter's sort)
+  function aabbCamDistSq(b) {
+    const cx = clamp(cam.px, b.x0, b.x1);
+    const cy = clamp(cam.py, b.y0, b.y1);
+    const cz = clamp(cam.pz, b.z0, b.z1);
+    const dx = cam.px - cx;
+    const dy = cam.py - cy;
+    const dz = cam.pz - cz;
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  // =========================================================================
+  // 5. MEGACITY ARCHITECTURE: 5 HERO FLEET TOWERS + 28 GHOST BLOCKS
+  // =========================================================================
+  const heroTowers = [
+    {
+      id: 'WORKSTATION',
+      label: 'WORKSTATION',
+      role: 'citadel',
+      x: -24, z: -10,
+      spireY: 104,
+      cpuBase: 46, gpuBase: 58,
+      cpuSpike: 78, gpuSpike: 91,
+      tiers: [
+        { w: 28, d: 28, y0: 0,  y1: 11, cols: 10, rows: 3 },
+        { w: 22, d: 22, y0: 11, y1: 48, cols: 9,  rows: 18 },
+        { w: 16, d: 16, y0: 48, y1: 80, cols: 7,  rows: 16 },
+        { w: 10, d: 10, y0: 80, y1: 93, cols: 5,  rows: 6 }
+      ]
+    },
+    {
+      id: 'DARK HORSE',
+      label: 'DARK HORSE',
+      role: 'thermal',
+      x: 54, z: 6,
+      spireY: 100,
+      cpuBase: 74, gpuBase: 89,
+      cpuSpike: 94, gpuSpike: 99,
+      tiers: [
+        { w: 22, d: 22, y0: 0,  y1: 10, cols: 8, rows: 3 },
+        { w: 18, d: 18, y0: 10, y1: 42, cols: 8, rows: 16 },
+        { w: 15, d: 15, y0: 42, y1: 76, cols: 7, rows: 17 },
+        { w: 9.5, d: 9.5, y0: 76, y1: 90, cols: 5, rows: 7 }
+      ]
+    },
+    {
+      id: 'GROGU',
+      label: 'GROGU',
+      role: 'inference',
+      x: -78, z: 26,
+      spireY: 88,
+      cpuBase: 31, gpuBase: 44,
+      cpuSpike: 67, gpuSpike: 82,
+      tiers: [
+        { w: 18, d: 18, y0: 0,  y1: 9,  cols: 7, rows: 3 },
+        { w: 14, d: 14, y0: 9,  y1: 54, cols: 6, rows: 20 },
+        { w: 10, d: 10, y0: 54, y1: 76, cols: 5, rows: 10 }
+      ]
+    },
+    {
+      id: 'LORE',
+      label: 'LORE',
+      role: 'router',
+      x: 16, z: 76,
+      spireY: 80,
+      cpuBase: 48, gpuBase: 84,
+      cpuSpike: 86, gpuSpike: 96,
+      tiers: [
+        // Shared plinth
+        { ox: 0,   oz: 0, w: 38, d: 18, y0: 0,  y1: 9,  cols: 12, rows: 3 },
+        // Twin cores
+        { ox: -11, oz: 0, w: 12, d: 14, y0: 9,  y1: 65, cols: 6,  rows: 20 },
+        { ox: 11,  oz: 0, w: 12, d: 14, y0: 9,  y1: 65, cols: 6,  rows: 20 },
+        // Luminous sky-bridge routing core
+        { ox: 0,   oz: 0, w: 12, d: 10, y0: 33, y1: 47, cols: 6,  rows: 6, isBridge: true }
+      ]
+    },
+    {
+      id: 'DARTH',
+      label: 'DARTH',
+      role: 'offline',
+      x: 118, z: 46,
+      spireY: 78,
+      cpuBase: 0, gpuBase: 0,
+      cpuSpike: 0, gpuSpike: 0,
+      tiers: [
+        { w: 16, d: 16, y0: 0,  y1: 10, cols: 5, rows: 3 },
+        { w: 13, d: 13, y0: 10, y1: 50, cols: 4, rows: 12 },
+        { w: 8.5, d: 8.5, y0: 50, y1: 64, cols: 3, rows: 4 }
+      ]
+    }
+  ];
+
+  const heroMap = Object.create(null);
+  heroTowers.forEach(t => { heroMap[t.id] = t; });
+
+  // Pre-build register seed masks for each hero tier so patterns feel authentically IBM S/360
+  heroTowers.forEach((tower, ti) => {
+    tower.seed = (ti + 1) * 9173;
+    tower.tiers.forEach((tier, k) => {
+      tier.seed = tower.seed + k * 1337;
+    });
+  });
+
+  // Generate 28 darker, lower wireframe/ghost background mainframe blocks
+  const ghostBlocks = [];
+  (function generateGhostCity() {
+    const candidates = [
+      // Left outer district
+      [-115, -45, 22, 18, 42], [-108, 12, 18, 22, 48], [-128, 66, 24, 20, 54],
+      [-92, 92, 20, 20, 44],   [-142, -8, 26, 22, 36], [-84, -74, 18, 18, 34],
+      [-138, 122, 28, 24, 46], [-62, 118, 20, 18, 48], [-104, -102, 24, 20, 28],
+      // Far horizon behind LORE
+      [-26, 124, 22, 18, 52],  [18, 134, 26, 22, 56],  [62, 122, 22, 20, 48],
+      [98, 112, 24, 22, 44],   [-4, 166, 30, 24, 50],  [48, 162, 26, 22, 42],
+      [-58, 162, 24, 22, 38],
+      // Right outer district (framing DARK HORSE & DARTH)
+      [104, -36, 20, 18, 40],  [148, 8, 24, 22, 46],   [152, 74, 26, 24, 48],
+      [92, -82, 22, 20, 32],   [138, -72, 24, 22, 34], [176, 42, 28, 26, 38],
+      // Rear flank (seen when camera orbits around the back!)
+      [-58, -96, 20, 18, 36],  [32, -96, 20, 18, 34],  [-14, -148, 24, 20, 32],
+      [68, -132, 22, 20, 30],  [-124, -134, 26, 24, 28],[122, 148, 28, 24, 40]
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const [x, z, w, d, h] = candidates[i];
+      ghostBlocks.push({
+        x, z,
+        x0: x - w * 0.5, x1: x + w * 0.5,
+        y0: 0, y1: h,
+        z0: z - d * 0.5, z1: z + d * 0.5,
+        w, d, h,
+        seed: (layoutRng() * 1e6) | 0,
+        stripCount: 2 + ((layoutRng() * 3) | 0),
+        hasCap: layoutRng() > 0.45
+      });
+    }
+  })();
+
+  // =========================================================================
+  // 6. DATA CONDUITS, BOTTLENECK QUEUE PACKETS, DRONES, EMBERS & LIGHTNING
+  // =========================================================================
+  function bezier3(p0, p1, p2, t) {
+    const u = 1 - t;
+    const uu = u * u;
+    const tt = t * t;
+    return [
+      uu * p0[0] + 2 * u * t * p1[0] + tt * p2[0],
+      uu * p0[1] + 2 * u * t * p1[1] + tt * p2[1],
+      uu * p0[2] + 2 * u * t * p1[2] + tt * p2[2]
+    ];
+  }
+
+  const conduits = [
+    {
+      id: 'ws-dh',
+      p0: [-14, 56, -7],
+      p1: [16, 70, -4],
+      p2: [45, 62, 5],
+      congested: true,
+      kind: 'primary',
+      packetCount: 26,
+      speed: 0.24
+    },
+    {
+      id: 'lore-dh',
+      p0: [27, 41, 69],
+      p1: [44, 56, 40],
+      p2: [50, 52, 16],
+      congested: true,
+      kind: 'bridge',
+      packetCount: 20,
+      speed: 0.21
+    },
+    {
+      id: 'ws-grogu',
+      p0: [-34, 48, -4],
+      p1: [-54, 57, 10],
+      p2: [-71, 47, 22],
+      congested: false,
+      kind: 'accent',
+      packetCount: 15,
+      speed: 0.30,
+      bidirectional: true
+    },
+    {
+      id: 'ws-lore',
+      p0: [-16, 42, 3],
+      p1: [0, 50, 38],
+      p2: [14, 40, 68],
+      congested: false,
+      kind: 'primary',
+      packetCount: 16,
+      speed: 0.28,
+      bidirectional: true
+    },
+    {
+      id: 'grogu-lore',
+      p0: [-70, 36, 31],
+      p1: [-32, 46, 58],
+      p2: [5, 39, 73],
+      congested: false,
+      kind: 'accent',
+      packetCount: 14,
+      speed: 0.26,
+      bidirectional: true
+    }
+  ];
+
+  // Pre-build packet state along conduits
+  const packets = [];
+  conduits.forEach((c, ci) => {
+    for (let i = 0; i < c.packetCount; i++) {
+      // For congested conduits, bias initial distribution so a dense bright cluster is already visible at t=0!
+      let u = i / c.packetCount + fxRng() * 0.025;
+      if (c.congested && i >= c.packetCount * 0.42) {
+        u = 0.64 + ((i - c.packetCount * 0.42) / (c.packetCount * 0.58)) * 0.34;
+      }
+      packets.push({
+        conduitIndex: ci,
+        u: u % 1,
+        dir: (c.bidirectional && i % 2 === 1) ? -1 : 1,
+        size: 0.75 + fxRng() * 0.65,
+        phase: fxRng() * Math.PI * 2,
+        jitterSeed: fxRng() * 100
+      });
+    }
+  });
+
+  // 3 Orbiting Luminous T3 Subagent Drones around WORKSTATION
+  const subagentDrones = [
+    { name: 'AGENT-A', radius: 22.5, yBase: 54, yAmp: 7,  speed: 0.92, tiltX: 0.28, tiltZ: -0.20, phase: 0.35, colorKey: 'secondary', trail: [] },
+    { name: 'AGENT-B', radius: 19.0, yBase: 71, yAmp: 5,  speed: -1.18, tiltX: -0.34, tiltZ: 0.26, phase: 2.45, colorKey: 'accent',    trail: [] },
+    { name: 'AGENT-C', radius: 25.5, yBase: 36, yAmp: 6,  speed: 0.74, tiltX: 0.18, tiltZ: 0.32,  phase: 4.55, colorKey: 'primary',   trail: [] }
+  ];
+
+  function droneWorldPos(d, time) {
+    const ws = heroMap['WORKSTATION'];
+    const ang = d.phase + time * d.speed;
+    const lx = Math.cos(ang) * d.radius;
+    const lz = Math.sin(ang) * d.radius;
+    const ly = d.yBase + Math.sin(ang * 1.0 + d.phase) * d.yAmp + lx * d.tiltX + lz * d.tiltZ;
+    return [ws.x + lx, ly, ws.z + lz];
+  }
+
+  // Rising Thermal Embers from DARK HORSE + Ambient Cyberspace Bit-Motes
+  const embers = [];
+  for (let i = 0; i < 88; i++) {
+    embers.push({
+      ang: fxRng() * Math.PI * 2,
+      rad: 4 + fxRng() * 11,
+      y: 44 + fxRng() * 72,
+      vy: 7 + fxRng() * 14,
+      spin: (fxRng() - 0.5) * 1.4,
+      size: 1.2 + fxRng() * 2.2,
+      heat: fxRng(),
+      phase: fxRng() * Math.PI * 2
+    });
+  }
+
+  const ambientMotes = [];
+  for (let i = 0; i < 110; i++) {
+    ambientMotes.push({
+      x: (fxRng() - 0.5) * 320,
+      y: 4 + fxRng() * 135,
+      z: -110 + fxRng() * 260,
+      vy: 1.8 + fxRng() * 4.5,
+      size: 0.9 + fxRng() * 1.5,
+      phase: fxRng() * Math.PI * 2
+    });
+  }
+
+  // Canyon floor fast bus pulses
+  const floorPulses = [];
+  for (let i = 0; i < 36; i++) {
+    floorPulses.push({
+      lane: (i % 6) - 2.5,
+      z: -140 + fxRng() * 320,
+      speed: (22 + fxRng() * 34) * (i % 2 === 0 ? 1 : -1),
+      len: 10 + fxRng() * 18,
+      kind: i % 3 === 0 ? 'secondary' : 'primary'
+    });
+  }
+
+  // 3D Floating T3 Code Operations rising along WORKSTATION & arcing conduits
+  const T3_OPS_RAW = [
+    { tag: 'EXEC',  text: 'cargo test --workspace',       redacted: '[REDACTED] --workspace' },
+    { tag: 'EDIT',  text: 'CyberdeckRenderer.cs',         redacted: '[REDACTED].cs' },
+    { tag: 'AGENT', text: 'metal-verifier',               redacted: 'subagent-01' },
+    { tag: 'TOOL',  text: 't3_environment_links',         redacted: '[MASKED-TOOL]' },
+    { tag: 'CHKPT', text: '9f4c2a1',                      redacted: '*******' },
+    { tag: 'BUILD', text: 'metal-shader-pipeline',        redacted: '[REDACTED-TARGET]' },
+    { tag: 'SYNC',  text: 'd3d11-swapchain.rs',           redacted: '[REDACTED].rs' },
+    { tag: 'TRACE', text: 'gpu-thermal-queue',            redacted: 'gpu-thermal-queue' },
+    { tag: 'DIFF',  text: 'vigilia-daemon/src/net.rs',    redacted: '[REDACTED]/net.rs' },
+    { tag: 'PUSH',  text: 'telemetry-ring-v2',            redacted: '[REDACTED-REF]' },
+    { tag: 'EXEC',  text: 'cargo clippy --all-targets',   redacted: '[REDACTED] --targets' },
+    { tag: 'EDIT',  text: 'S360FacadePass.metal',         redacted: '[REDACTED].metal' }
+  ];
+
+  const floatingOps = [];
+  // Cleanly spaced, readable in-world 3D T3 Code operations (5 around WORKSTATION perimeter, 3 arcing conduits)
+  const OP_SLOTS = [
+    { mode: 'workstation', defIdx: 0, ang: -2.05, rad: 18.5, y: 24, speed: 4.8 },
+    { mode: 'workstation', defIdx: 1, ang: -1.10, rad: 17.0, y: 46, speed: 5.2 },
+    { mode: 'workstation', defIdx: 2, ang: -2.55, rad: 19.5, y: 68, speed: 4.4 },
+    { mode: 'workstation', defIdx: 3, ang:  0.65, rad: 18.0, y: 36, speed: 5.0 },
+    { mode: 'workstation', defIdx: 4, ang:  2.20, rad: 17.5, y: 78, speed: 4.6 },
+    { mode: 'conduit',     defIdx: 5, conduitIndex: 0, u: 0.34, speed: 0.11 },
+    { mode: 'conduit',     defIdx: 6, conduitIndex: 2, u: 0.48, speed: 0.12 },
+    { mode: 'conduit',     defIdx: 7, conduitIndex: 3, u: 0.56, speed: 0.10 }
+  ];
+  for (let i = 0; i < OP_SLOTS.length; i++) {
+    const s = OP_SLOTS[i];
+    floatingOps.push({
+      def: T3_OPS_RAW[s.defIdx],
+      mode: s.mode,
+      conduitIndex: s.conduitIndex || 0,
+      u: s.u || 0,
+      ang: s.ang || 0,
+      rad: s.rad || 18,
+      y: s.y || 30,
+      speed: s.speed
+    });
+  }
+
+  // =========================================================================
+  // 7. REAL 3D MIDPOINT-DISPLACEMENT FORKED LIGHTNING ENGINE
+  // =========================================================================
+  const lightningBolts = [];
+
+  function generateBoltPath(a, b, depth, roughness, rng) {
+    let pts = [a.slice(), b.slice()];
+    let disp = roughness;
+    for (let d = 0; d < depth; d++) {
+      const next = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const mx = (p0[0] + p1[0]) * 0.5 + (rng() - 0.5) * disp;
+        const my = (p0[1] + p1[1]) * 0.5 + (rng() - 0.5) * disp * 0.85;
+        const mz = (p0[2] + p1[2]) * 0.5 + (rng() - 0.5) * disp;
+        next.push([mx, my, mz], p1);
+      }
+      pts = next;
+      disp *= 0.54;
+    }
+    return pts;
+  }
+
+  const BOLT_PAIRS = [
+    { a: [-14, 72, -7],  b: [46, 74, 5],   hot: true,  rough: 15 }, // WORKSTATION <-> DARK HORSE
+    { a: [-18, 92, -10], b: [52, 88, 6],   hot: true,  rough: 17 }, // Spire to Spire
+    { a: [52, 70, 14],   b: [27, 58, 72],  hot: true,  rough: 14 }, // DARK HORSE <-> LORE
+    { a: [-33, 68, -6],  b: [-73, 66, 24], hot: false, rough: 13 }, // WORKSTATION <-> GROGU
+    { a: [-16, 62, 1],   b: [12, 56, 70],  hot: false, rough: 14 }, // WORKSTATION <-> LORE
+    { a: [-72, 54, 30],  b: [5, 54, 73],   hot: false, rough: 13 }  // GROGU <-> LORE
+  ];
+
+  function spawnLightningBolt(a, b, hot, rough, life, rng = Math.random) {
+    const main = generateBoltPath(a, b, 4, rough, rng);
+    const forks = [];
+    const forkCount = 2 + ((rng() * 2) | 0);
+    for (let f = 0; f < forkCount; f++) {
+      const idx = 3 + ((rng() * (main.length - 6)) | 0);
+      const start = main[idx];
+      const dirX = b[0] - a[0];
+      const dirY = b[1] - a[1];
+      const dirZ = b[2] - a[2];
+      const scale = 0.22 + rng() * 0.24;
+      const end = [
+        start[0] + dirX * scale + (rng() - 0.5) * rough * 1.4,
+        start[1] + dirY * scale + (rng() - 0.5) * rough * 1.2 - 3,
+        start[2] + dirZ * scale + (rng() - 0.5) * rough * 1.4
+      ];
+      forks.push(generateBoltPath(start, end, 3, rough * 0.55, rng));
+    }
+    lightningBolts.push({
+      main,
+      forks,
+      hot,
+      age: 0,
+      life,
+      flickerSeed: rng() * 50
+    });
+  }
+
+  function spawnOverloadSpark(rng = Math.random) {
+    // Short vicious spark off DARK HORSE's upper floors or congested intake
+    const dh = heroMap['DARK HORSE'];
+    const ang = rng() * Math.PI * 2;
+    const y0 = 56 + rng() * 34;
+    const r0 = 7.8;
+    const a = [dh.x + Math.cos(ang) * r0, y0, dh.z + Math.sin(ang) * r0];
+    const r1 = 15 + rng() * 11;
+    const b = [
+      dh.x + Math.cos(ang + (rng() - 0.5) * 0.8) * r1,
+      y0 + (rng() - 0.35) * 16,
+      dh.z + Math.sin(ang + (rng() - 0.5) * 0.8) * r1
+    ];
+    spawnLightningBolt(a, b, true, 7.5, 0.16 + rng() * 0.16, rng);
+  }
+
+  // Pre-seed dramatic lightning at t=0 so initial frame & screenshots crackle immediately!
+  function seedInitialHeroBolts() {
+    lightningBolts.length = 0;
+    const r = mulberry32(0xBEEF2026);
+    spawnLightningBolt(BOLT_PAIRS[0].a, BOLT_PAIRS[0].b, true, 13.5, 0.42, r);
+    spawnLightningBolt(BOLT_PAIRS[3].a, BOLT_PAIRS[3].b, false, 11.5, 0.38, r);
+    spawnOverloadSpark(r);
+    spawnOverloadSpark(r);
+  }
+  seedInitialHeroBolts();
+
+  // =========================================================================
+  // 8. CONTINUOUS SWOOPING 3D DRONE CAMERA CHOREOGRAPHY
+  // =========================================================================
+  // Closed Catmull-Rom spline for fluid, banking 3D cinematic flight
+  function catmullRom(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+      (2 * p1) +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+  }
+
+  // Keyframes: [px, py, pz, tx, ty, tz, roll, fov]
+  // Index 0 is t=0: dramatic mid-flight hero establishing angle framing ALL 5 towers + callouts!
+  const FLYTHROUGH_KEYS = [
+    // 0: Hero mid-flight opening shot (all 5 towers & skyline callouts cleanly framed, glowing canyon dead ahead!)
+    [-16,  44, -158,   10,  49,  20,  -0.035, 55],
+    // 1: Low dive straight down the luminous circuit canyon between WORKSTATION & DARK HORSE
+    [ 14,  15,  -64,   16,  32,  54,   0.095, 58],
+    // 2: Sweeping low past LORE's glowing sky-bridge & banking right toward DARK HORSE
+    [ 22,  30,   24,   52,  60,   8,   0.140, 55],
+    // 3: Tight banking orbit around overloaded DARK HORSE (embers & containment ring!)
+    [ 98,  68,   38,   52,  66,   6,  -0.115, 53],
+    // 4: Whipping around DARK HORSE's north-east flank seeing lightning jump to WORKSTATION
+    [ 86,  86,  -56,    6,  52,  14,  -0.080, 54],
+    // 5: Dramatic soaring bird's-eye establishing shot high over the entire glowing megacity
+    [ 22, 162, -148,    4,  34,  28,   0.030, 56],
+    // 6: Sweeping aerial glide over GROGU & the left canyon rim
+    [-124, 98,  -46,  -16,  48,  14,   0.085, 54],
+    // 7: Swooping close around WORKSTATION so 3D T3 Code ops & drones rush past the lens!
+    [ -64, 58,  -44,  -24,  58, -10,  -0.110, 53],
+    // 8: Tight dive past WORKSTATION's glowing register wall back toward canyon entrance
+    [ -46, 44, -108,    4,  48,  16,  -0.065, 55]
+  ];
+
+  function evaluateCamera(time) {
+    const nightSlow = state.mode === 'night' ? 0.55 : 1.0;
+    const t = time * nightSlow;
+
+    if (state.camera === 'orbit') {
+      // Smooth sweeping orbital hero showcase around the 5-tower district
+      const ang = -1.72 + t * 0.145;
+      const rad = 128 + Math.sin(t * 0.22) * 16;
+      const px = 8 + Math.cos(ang) * rad;
+      const pz = 18 + Math.sin(ang) * rad;
+      const py = 54 + Math.sin(t * 0.31) * 26;
+      const roll = Math.sin(t * 0.28) * 0.045;
+      setCamera(px, py, pz, 4, 42, 16, roll, 54);
+      return;
+    }
+
+    if (state.camera === 'canyon') {
+      // Thrilling low-altitude banked canyon weave right down the glowing circuit trenches
+      const cyc = (t * 0.16) % (Math.PI * 2);
+      const px = 12 + Math.sin(cyc) * 22;
+      const pz = -98 + ((t * 14) % 185);
+      const py = 14 + Math.sin(cyc * 2 + 0.5) * 6;
+      const tx = 14 + Math.sin(cyc + 0.45) * 18;
+      const tz = pz + 68;
+      const ty = 32 + Math.cos(cyc) * 10;
+      const roll = -Math.cos(cyc) * 0.11;
+      setCamera(px, py, pz, tx, ty, tz, roll, 58);
+      return;
+    }
+
+    // Default: 'flythrough' — full multi-act 3D drone choreography (38s loop)
+    const loopSec = 38.0;
+    const n = FLYTHROUGH_KEYS.length;
+    const f = ((t % loopSec) / loopSec) * n;
+    const i1 = Math.floor(f) % n;
+    const u = f - Math.floor(f);
+    const i0 = (i1 - 1 + n) % n;
+    const i2 = (i1 + 1) % n;
+    const i3 = (i1 + 2) % n;
+    const k0 = FLYTHROUGH_KEYS[i0];
+    const k1 = FLYTHROUGH_KEYS[i1];
+    const k2 = FLYTHROUGH_KEYS[i2];
+    const k3 = FLYTHROUGH_KEYS[i3];
+
+    const px   = catmullRom(k0[0], k1[0], k2[0], k3[0], u);
+    const py   = catmullRom(k0[1], k1[1], k2[1], k3[1], u);
+    const pz   = catmullRom(k0[2], k1[2], k2[2], k3[2], u);
+    const tx   = catmullRom(k0[3], k1[3], k2[3], k3[3], u);
+    const ty   = catmullRom(k0[4], k1[4], k2[4], k3[4], u);
+    const tz   = catmullRom(k0[5], k1[5], k2[5], k3[5], u);
+    const roll = catmullRom(k0[6], k1[6], k2[6], k3[6], u);
+    const fov  = catmullRom(k0[7], k1[7], k2[7], k3[7], u);
+
+    // Subtle organic handheld drone micro-float (zero at t=0 for crisp hero shot)
+    const drift = Math.sin(t * 0.9) * 0.45;
+    setCamera(px, py + drift, pz, tx, ty, tz, roll, fov);
+  }
+
+  // =========================================================================
+  // 9. SKY, HORIZON & INFINITE CIRCUIT-BOARD FLOOR
+  // =========================================================================
+  function drawSkyAndAtmosphere(pal, time, nightDim, spikeFactor) {
+    // Project horizon height from camera pitch
+    const horizonY = clamp(HALF_H + cam.fy * cam.focal * 0.95, -H * 0.4, H * 1.3);
+
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    const topC = scaleRGB(pal.bgTop, nightDim);
+    const midC = scaleRGB(pal.bgMid, nightDim * (1 + spikeFactor * 0.2));
+    const horC = scaleRGB(
+      spikeFactor > 0.1 ? mixRGB(pal.bgHorizon, pal.hot, spikeFactor * 0.32) : pal.bgHorizon,
+      nightDim
+    );
+    const hStop = clamp(horizonY / H, 0.12, 0.86);
+
+    sky.addColorStop(0, rgba(topC, 1));
+    sky.addColorStop(clamp(hStop * 0.65, 0.05, 0.78), rgba(midC, 1));
+    sky.addColorStop(hStop, rgba(horC, 1));
+    sky.addColorStop(clamp(hStop + 0.16, hStop + 0.02, 1), rgba(scaleRGB(pal.fog, nightDim), 1));
+    sky.addColorStop(1, rgba(scaleRGB(pal.bgTop, nightDim), 1));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Atmospheric horizon cyberspace glow band (full-frame smooth radial falloff, zero clip edge)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const band = ctx.createRadialGradient(HALF_W, horizonY, 20, HALF_W, horizonY, W * 0.56);
+    const glowC = spikeFactor > 0.1 ? mixRGB(pal.primary, pal.hot, spikeFactor * 0.45) : pal.primary;
+    band.addColorStop(0, rgba(glowC, 0.22 * nightDim));
+    band.addColorStop(0.42, rgba(pal.secondary, 0.06 * nightDim));
+    band.addColorStop(1, rgba(glowC, 0));
+    ctx.fillStyle = band;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  function drawCircuitFloor(pal, sprites, time, nightDim, spikeFactor) {
+    const gridExtent = 340;
+    const step = 20;
+
+    // 1. Primary infinite circuit-grid lines on y = 0
+    ctx.lineWidth = 1;
+    for (let g = -gridExtent; g <= gridExtent; g += step) {
+      const isMajor = (g % 60 === 0);
+      const baseAlpha = (isMajor ? 0.34 : 0.15) * nightDim;
+      const col = isMajor ? pal.gridMain : pal.gridSub;
+
+      // X-parallel segments (split into 3 chunks so distance fog fades smoothly across length)
+      for (let seg = -1; seg <= 1; seg++) {
+        const x0 = seg * 220 - 110;
+        const x1 = x0 + 220;
+        const p = projectSegment(x0, 0, g, x1, 0, g);
+        if (p) {
+          const fog = 1 - fogFactor(p[4]);
+          if (fog > 0.03) {
+            ctx.strokeStyle = rgba(col, baseAlpha * fog);
+            ctx.beginPath();
+            ctx.moveTo(p[0], p[1]);
+            ctx.lineTo(p[2], p[3]);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Z-parallel segments
+      for (let seg = -1; seg <= 1; seg++) {
+        const z0 = seg * 220 - 110;
+        const z1 = z0 + 220;
+        const p = projectSegment(g, 0, z0, g, 0, z1);
+        if (p) {
+          const fog = 1 - fogFactor(p[4]);
+          if (fog > 0.03) {
+            ctx.strokeStyle = rgba(col, baseAlpha * fog);
+            ctx.beginPath();
+            ctx.moveTo(p[0], p[1]);
+            ctx.lineTo(p[2], p[3]);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    // 2. Luminous PCB Canyon Data Bus Traces (45-degree chamfered traces between towers!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const busTraces = [
+      // Central canyon highway rails framing the open canyon vista
+      [[-2, 0.15, -200], [-2, 0.15, -18], [8, 0.15, -4], [8, 0.15, 72]],
+      [[24, 0.15, -200], [24, 0.15, -12], [32, 0.15, 4], [32, 0.15, 82]],
+      [[12, 0.15, -200], [12, 0.15, 175]],
+      // Branch to WORKSTATION
+      [[-24, 0.15, -10], [-24, 0.15, -52], [-44, 0.15, -72], [-44, 0.15, -170]],
+      // Branch to DARK HORSE (heated thermal bus!)
+      [[24, 0.15, 2], [38, 0.15, 6], [54, 0.15, 6], [76, 0.15, 6], [96, 0.15, 26]],
+      // Branch to GROGU
+      [[-24, 0.15, -2], [-48, 0.15, 20], [-78, 0.15, 26], [-112, 0.15, 26]],
+      // Branch to LORE
+      [[-78, 0.15, 26], [-42, 0.15, 60], [16, 0.15, 76], [68, 0.15, 76]]
+    ];
+
+    for (let t = 0; t < busTraces.length; t++) {
+      const trace = busTraces[t];
+      const isHotTrace = (t === 4);
+      const col = isHotTrace ? mixRGB(pal.warn, pal.hot, 0.5 + spikeFactor * 0.4) : pal.canyonBus;
+      for (let i = 0; i < trace.length - 1; i++) {
+        const a = trace[i], b = trace[i + 1];
+        const seg = projectSegment(a[0], a[1], a[2], b[0], b[1], b[2]);
+        if (!seg) continue;
+        const fog = 1 - fogFactor(seg[4]);
+        if (fog <= 0.02) continue;
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = rgba(col, 0.18 * fog * nightDim);
+        ctx.beginPath();
+        ctx.moveTo(seg[0], seg[1]);
+        ctx.lineTo(seg[2], seg[3]);
+        ctx.stroke();
+
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = rgba(col, 0.62 * fog * nightDim);
+        ctx.beginPath();
+        ctx.moveTo(seg[0], seg[1]);
+        ctx.lineTo(seg[2], seg[3]);
+        ctx.stroke();
+      }
+      // Glowing PCB via nodes at corners
+      for (let i = 1; i < trace.length - 1; i++) {
+        const p = projectWorld(trace[i][0], 0.25, trace[i][2]);
+        if (!p) continue;
+        const fog = 1 - fogFactor(p[2]);
+        if (fog <= 0.04) continue;
+        const r = clamp(p[3] * 1.4, 2, 14);
+        ctx.globalAlpha = 0.55 * fog * nightDim;
+        ctx.drawImage(isHotTrace ? sprites.hot : sprites.secondary, p[0] - r, p[1] - r, r * 2, r * 2);
+      }
+    }
+
+    // 3. Fast ground-level bus pulses streaking down the canyon floor
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < floorPulses.length; i++) {
+      const fp = floorPulses[i];
+      const x = 10 + fp.lane * 7.5;
+      const seg = projectSegment(x, 0.35, fp.z, x, 0.35, fp.z + fp.len);
+      if (!seg) continue;
+      const fog = 1 - fogFactor(seg[4]);
+      if (fog <= 0.03) continue;
+      const col = fp.kind === 'secondary' ? pal.secondary : pal.primary;
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = rgba(col, 0.72 * fog * nightDim);
+      ctx.beginPath();
+      ctx.moveTo(seg[0], seg[1]);
+      ctx.lineTo(seg[2], seg[3]);
+      ctx.stroke();
+    }
+
+    // 4. Wet-obsidian base reflections under each Hero Tower
+    for (let i = 0; i < heroTowers.length; i++) {
+      const tw = heroTowers[i];
+      if (tw.role === 'offline') continue;
+      const p = projectWorld(tw.x, 0.2, tw.z);
+      if (!p) continue;
+      const fog = 1 - fogFactor(p[2]);
+      if (fog <= 0.04) continue;
+      const rad = clamp(p[3] * 26, 20, 260);
+      const spr = tw.role === 'thermal' ? sprites.hot :
+                  tw.role === 'inference' ? sprites.accent : sprites.primary;
+      ctx.globalAlpha = (tw.role === 'thermal' ? 0.42 : 0.28) * fog * nightDim * (1 + spikeFactor * 0.35);
+      ctx.drawImage(spr, p[0] - rad, p[1] - rad * 0.38, rad * 2, rad * 0.76);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 10. 3D MAINFRAME BUILDING RENDERERS (HERO IBM S/360 + GHOST BLOCKS)
+  // =========================================================================
+  const BOX_FACES = [
+    // [normal, 4 corner indices]
+    // Corners: 0:(x0,y0,z0), 1:(x1,y0,z0), 2:(x1,y0,z1), 3:(x0,y0,z1)
+    //          4:(x0,y1,z0), 5:(x1,y1,z0), 6:(x1,y1,z1), 7:(x0,y1,z1)
+    { n: [ 0,  0, -1], idx: [0, 1, 5, 4], side: true,  faceId: 0, shade: 0.92 }, // South (-Z)
+    { n: [ 0,  0,  1], idx: [2, 3, 7, 6], side: true,  faceId: 1, shade: 0.76 }, // North (+Z)
+    { n: [-1,  0,  0], idx: [3, 0, 4, 7], side: true,  faceId: 2, shade: 0.84 }, // West  (-X)
+    { n: [ 1,  0,  0], idx: [1, 2, 6, 5], side: true,  faceId: 3, shade: 0.96 }, // East  (+X)
+    { n: [ 0,  1,  0], idx: [4, 5, 6, 7], side: false, faceId: 4, shade: 1.00 }  // Roof  (+Y)
+  ];
+
+  function drawGhostBlock(b, pal, nightDim) {
+    const cx = (b.x0 + b.x1) * 0.5;
+    const cy = (b.y0 + b.y1) * 0.5;
+    const cz = (b.z0 + b.z1) * 0.5;
+    const camCenter = toCam(cx, cy, cz);
+    const fog = fogFactor(Math.max(NEAR, camCenter[2]));
+    if (fog >= 0.985) return;
+    const vis = (1 - fog) * nightDim;
+
+    const verts = [
+      [b.x0, b.y0, b.z0], [b.x1, b.y0, b.z0], [b.x1, b.y0, b.z1], [b.x0, b.y0, b.z1],
+      [b.x0, b.y1, b.z0], [b.x1, b.y1, b.z0], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]
+    ];
+
+    const fillC = mixRGB(pal.ghostFill, pal.fog, fog);
+    const edgeC = mixRGB(pal.ghostEdge, pal.fog, fog * 0.85);
+
+    for (let fi = 0; fi < BOX_FACES.length; fi++) {
+      const f = BOX_FACES[fi];
+      const p0 = verts[f.idx[0]];
+      const p2 = verts[f.idx[2]];
+      const fmx = (p0[0] + p2[0]) * 0.5;
+      const fmy = (p0[1] + p2[1]) * 0.5;
+      const fmz = (p0[2] + p2[2]) * 0.5;
+      const dot = (cam.px - fmx) * f.n[0] + (cam.py - fmy) * f.n[1] + (cam.pz - fmz) * f.n[2];
+      if (dot <= 0) continue;
+
+      const poly = projectPoly([verts[f.idx[0]], verts[f.idx[1]], verts[f.idx[2]], verts[f.idx[3]]]);
+      if (!poly) continue;
+
+      tracePoly(poly);
+      ctx.fillStyle = rgba(scaleRGB(fillC, f.shade), 0.86);
+      ctx.fill();
+      ctx.strokeStyle = rgba(edgeC, 0.42 * vis);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Faint vertical IBM ghost data strips on side faces
+      if (f.side && vis > 0.14) {
+        const a0 = verts[f.idx[0]], a1 = verts[f.idx[1]];
+        const a2 = verts[f.idx[2]], a3 = verts[f.idx[3]];
+        ctx.strokeStyle = rgba(pal.primary, 0.16 * vis);
+        ctx.lineWidth = 1;
+        for (let s = 1; s <= b.stripCount; s++) {
+          const u = s / (b.stripCount + 1);
+          const bx = a0[0] + (a1[0] - a0[0]) * u;
+          const bz = a0[2] + (a1[2] - a0[2]) * u;
+          const seg = projectSegment(bx, b.y0 + 3, bz, bx, b.y1 - 3, bz);
+          if (seg) {
+            ctx.beginPath();
+            ctx.moveTo(seg[0], seg[1]);
+            ctx.lineTo(seg[2], seg[3]);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  // Batched high-speed perspective-accurate IBM S/360 register window facade renderer
+  function drawHeroTier(item, pal, time, nightDim, spikeFactor) {
+    const { tower, tier, x0, x1, y0, y1, z0, z1 } = item;
+    const role = tower.role;
+    const isOffline = (role === 'offline');
+    const isThermal = (role === 'thermal');
+    const isInference = (role === 'inference');
+    const isRouter = (role === 'router');
+
+    // Thermal breathing pulse on DARK HORSE upper floors
+    let bx0 = x0, bx1 = x1, bz0 = z0, bz1 = z1;
+    if (isThermal && y1 > 40) {
+      const pulse = Math.sin(time * (4.4 + spikeFactor * 3.0) + y0 * 0.05) * (0.32 + spikeFactor * 0.38);
+      bx0 -= pulse; bx1 += pulse;
+      bz0 -= pulse; bz1 += pulse;
+    }
+
+    const cx = (bx0 + bx1) * 0.5;
+    const cy = (y0 + y1) * 0.5;
+    const cz = (bz0 + bz1) * 0.5;
+    const camC = toCam(cx, cy, cz);
+    const fog = fogFactor(Math.max(NEAR, camC[2]));
+    const vis = (1 - fog) * nightDim;
+
+    const verts = [
+      [bx0, y0, bz0], [bx1, y0, bz0], [bx1, y0, bz1], [bx0, y0, bz1],
+      [bx0, y1, bz0], [bx1, y1, bz0], [bx1, y1, bz1], [bx0, y1, bz1]
+    ];
+
+    // Edge rail color based on tower role & altitude
+    const tierMidFrac = clamp((cy) / 92, 0, 1);
+    let edgeBase = pal.primary;
+    if (isThermal) {
+      const heatT = clamp(tierMidFrac * 1.15 + spikeFactor * 0.25, 0, 1);
+      edgeBase = heatT < 0.45
+        ? mixRGB(pal.primary, pal.warn, heatT / 0.45)
+        : mixRGB(pal.warn, pal.hot, (heatT - 0.45) / 0.55);
+    } else if (isInference) {
+      edgeBase = mixRGB(pal.primary, pal.accent, 0.55 + tierMidFrac * 0.4);
+    } else if (isRouter) {
+      edgeBase = tier.isBridge ? pal.secondary : (spikeFactor > 0.2 ? mixRGB(pal.bridge, pal.warn, spikeFactor * 0.65) : pal.bridge);
+    } else if (isOffline) {
+      edgeBase = pal.ghostEdge;
+    } else if (spikeFactor > 0.1) {
+      edgeBase = mixRGB(pal.primary, pal.secondary, 0.45);
+    }
+
+    const edgeFogged = mixRGB(edgeBase, pal.fog, fog * 0.72);
+    const bodyBase = isOffline ? pal.ghostFill : pal.towerBody;
+
+    for (let fi = 0; fi < BOX_FACES.length; fi++) {
+      const f = BOX_FACES[fi];
+      const p0 = verts[f.idx[0]];
+      const p1 = verts[f.idx[1]];
+      const p2 = verts[f.idx[2]];
+      const p3 = verts[f.idx[3]];
+
+      const fmx = (p0[0] + p2[0]) * 0.5;
+      const fmy = (p0[1] + p2[1]) * 0.5;
+      const fmz = (p0[2] + p2[2]) * 0.5;
+      const dot = (cam.px - fmx) * f.n[0] + (cam.py - fmy) * f.n[1] + (cam.pz - fmz) * f.n[2];
+      if (dot <= 0) continue;
+
+      const poly = projectPoly([p0, p1, p2, p3]);
+      if (!poly) continue;
+
+      // 1. Dark obsidian/metallic monolithic face fill
+      tracePoly(poly);
+      if (isThermal && f.side && y1 > 12) {
+        // Subtle heated body glow gradient inside DARK HORSE's dark hull
+        const heatTint = clamp(tierMidFrac * 0.85 + spikeFactor * 0.25, 0, 1);
+        const tinted = mixRGB(bodyBase, pal.hot, heatTint * 0.28);
+        ctx.fillStyle = rgba(scaleRGB(mixRGB(tinted, pal.fog, fog), f.shade), 0.94);
+      } else if (isOffline) {
+        ctx.fillStyle = rgba(scaleRGB(mixRGB(bodyBase, pal.fog, fog), f.shade), 0.68);
+      } else {
+        ctx.fillStyle = rgba(scaleRGB(mixRGB(bodyBase, pal.fog, fog), f.shade), 0.94);
+      }
+      ctx.fill();
+
+      // 2. IBM System/360 live glowing register window matrix on side faces!
+      if (f.side && !isOffline && camC[2] < 360) {
+        const cols = tier.cols;
+        const rows = tier.rows;
+        // 4 color buckets per face for blazing 60 FPS batched Path2D/canvas fills
+        const bucketDim = [];
+        const bucketMain = [];
+        const bucketBright = [];
+        const bucketHot = [];
+
+        const ux = p1[0] - p0[0], uz = p1[2] - p0[2];
+        const vy = p3[1] - p0[1];
+        const scrollSpeed = isThermal ? (2.8 + spikeFactor * 2.5) :
+                            isInference ? 2.2 :
+                            isRouter ? 3.2 : 1.9;
+        const scrollRows = time * scrollSpeed;
+        const rowShift = Math.floor(scrollRows);
+        const nightGain = state.mode === 'night' ? 0.55 : 1.0;
+
+        // Horizontal IBM S/360 anodized bus divider bands (every 4 rows)
+        const marginU = 0.08;
+        const marginV = 0.05;
+        const spanU = 1 - marginU * 2;
+        const spanV = 1 - marginV * 2;
+        const cellU = spanU / cols;
+        const cellV = spanV / rows;
+        const padU = cellU * 0.16;
+        const padV = cellV * 0.24;
+
+        for (let r = 0; r < rows; r++) {
+          const v0 = marginV + r * cellV + padV;
+          const v1 = marginV + (r + 1) * cellV - padV;
+          const wy0 = p0[1] + vy * v0;
+          const wy1 = p0[1] + vy * v1;
+          const absAltFrac = clamp((wy0 + wy1) * 0.5 / 92, 0, 1);
+
+          // Inference floor-by-floor sweeping wave on GROGU
+          let groguWave = 0;
+          if (isInference) {
+            const wPos1 = (time * 0.42) % 1.25 - 0.12;
+            const wPos2 = (time * 0.42 + 0.62) % 1.25 - 0.12;
+            const d1 = Math.abs(absAltFrac - wPos1);
+            const d2 = Math.abs(absAltFrac - wPos2);
+            groguWave = Math.max(0, 1 - Math.min(d1, d2) * 7.5);
+          }
+
+          const logicRow = r - rowShift;
+          for (let c = 0; c < cols; c++) {
+            // Deterministic fast bit-hash for authentic IBM register bank rhythm
+            const h = Math.imul((logicRow * 73856093) ^ (c * 19349663) ^ (f.faceId * 83492791) ^ tier.seed, 0x27d4eb2d);
+            const bits = ((h ^ (h >>> 15)) >>> 0) & 255;
+
+            // Skip some windows to create authentic IBM register gaps
+            if (!tier.isBridge && bits < (isThermal ? 42 : 76)) continue;
+
+            const u0 = marginU + c * cellU + padU;
+            const u1 = marginU + (c + 1) * cellU - padU;
+
+            const wx0 = p0[0] + ux * u0, wz0 = p0[2] + uz * u0;
+            const wx1 = p0[0] + ux * u1, wz1 = p0[2] + uz * u1;
+
+            // Project 4 corners of this 3D register window
+            const q0 = projectWorld(wx0, wy0, wz0);
+            if (!q0) continue;
+            const q1 = projectWorld(wx1, wy0, wz1);
+            if (!q1) continue;
+            const q2 = projectWorld(wx1, wy1, wz1);
+            if (!q2) continue;
+            const q3 = projectWorld(wx0, wy1, wz0);
+            if (!q3) continue;
+
+            const quad = [q0[0], q0[1], q1[0], q1[1], q2[0], q2[1], q3[0], q3[1]];
+
+            // Assign to brightness/thermal color bucket
+            if (isThermal) {
+              const thermalVal = absAltFrac + spikeFactor * 0.25 + (bits / 255) * 0.22;
+              if (thermalVal > 0.78) bucketHot.push(quad);
+              else if (thermalVal > 0.50) bucketBright.push(quad);
+              else if (bits > 140) bucketMain.push(quad);
+              else bucketDim.push(quad);
+            } else if (isInference) {
+              if (groguWave > 0.42) bucketBright.push(quad);
+              else if (groguWave > 0.12 || bits > 175) bucketMain.push(quad);
+              else bucketDim.push(quad);
+            } else if (isRouter) {
+              if (tier.isBridge) {
+                if (bits > 155) bucketBright.push(quad);
+                else bucketMain.push(quad);
+              } else if (spikeFactor > 0.25 && absAltFrac > 0.45 && bits > 160) {
+                bucketHot.push(quad);
+              } else if (bits > 205) {
+                bucketBright.push(quad);
+              } else if (bits > 125) {
+                bucketMain.push(quad);
+              } else {
+                bucketDim.push(quad);
+              }
+            } else {
+              // WORKSTATION: classic IBM Z cobalt/cyan with bright scrolling data bursts
+              const pulseLine = ((r + Math.floor(time * 5.2)) % 9 === 0);
+              if (pulseLine && bits > 130) bucketBright.push(quad);
+              else if (bits > 218) bucketBright.push(quad);
+              else if (bits > 132) bucketMain.push(quad);
+              else bucketDim.push(quad);
+            }
+          }
+        }
+
+        // Flush batched register buckets
+        const drawBucket = (arr, color, alpha) => {
+          if (arr.length === 0) return;
+          ctx.fillStyle = rgba(mixRGB(color, pal.fog, fog * 0.6), alpha * vis * nightGain);
+          ctx.beginPath();
+          for (let i = 0; i < arr.length; i++) {
+            const q = arr[i];
+            ctx.moveTo(q[0], q[1]);
+            ctx.lineTo(q[2], q[3]);
+            ctx.lineTo(q[4], q[5]);
+            ctx.lineTo(q[6], q[7]);
+            ctx.closePath();
+          }
+          ctx.fill();
+        };
+
+        if (isThermal) {
+          drawBucket(bucketDim, pal.primary, 0.55);
+          drawBucket(bucketMain, mixRGB(pal.primary, pal.warn, 0.58), 0.78);
+          drawBucket(bucketBright, pal.warn, 0.92);
+          drawBucket(bucketHot, mixRGB(pal.hot, pal.hotCore, 0.22), 0.98);
+        } else if (isInference) {
+          drawBucket(bucketDim, pal.primary, 0.42);
+          drawBucket(bucketMain, pal.accent, 0.78);
+          drawBucket(bucketBright, mixRGB(pal.accent, [255, 255, 255], 0.42), 0.96);
+        } else if (isRouter) {
+          drawBucket(bucketDim, pal.primary, 0.45);
+          drawBucket(bucketMain, pal.bridge, 0.80);
+          drawBucket(bucketBright, pal.secondary, 0.95);
+          drawBucket(bucketHot, pal.warn, 0.94);
+        } else {
+          drawBucket(bucketDim, pal.primary, 0.42);
+          drawBucket(bucketMain, mixRGB(pal.primary, pal.secondary, 0.45), 0.80);
+          drawBucket(bucketBright, mixRGB(pal.secondary, [255, 255, 255], 0.35), 0.96);
+        }
+
+        // Architectural horizontal IBM S/360 bus-bar mullions every 4 floors
+        if (rows >= 8) {
+          ctx.strokeStyle = rgba(edgeFogged, 0.26 * vis);
+          ctx.lineWidth = 1;
+          for (let r = 4; r < rows; r += 4) {
+            const wy = p0[1] + vy * (marginV + (r / rows) * spanV);
+            const seg = projectSegment(p0[0], wy, p0[2], p1[0], wy, p1[2]);
+            if (seg) {
+              ctx.beginPath();
+              ctx.moveTo(seg[0], seg[1]);
+              ctx.lineTo(seg[2], seg[3]);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      // 3. Offline DARTH subtle ghost wireframe cross-ribs
+      if (f.side && isOffline) {
+        const vy = p3[1] - p0[1];
+        ctx.strokeStyle = rgba(pal.ghostEdge, 0.32 * vis);
+        ctx.lineWidth = 1;
+        for (let r = 1; r <= 3; r++) {
+          const wy = p0[1] + vy * (r / 4);
+          const seg = projectSegment(p0[0], wy, p0[2], p1[0], wy, p1[2]);
+          if (seg) {
+            ctx.beginPath();
+            ctx.moveTo(seg[0], seg[1]);
+            ctx.lineTo(seg[2], seg[3]);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 4. Rooftop IBM mainframe cooling vents / bus frame
+      if (!f.side && !isOffline && vis > 0.1) {
+        const inset = 0.22;
+        const rp = [
+          [lerp(bx0, bx1, inset), y1 + 0.08, lerp(bz0, bz1, inset)],
+          [lerp(bx1, bx0, inset), y1 + 0.08, lerp(bz0, bz1, inset)],
+          [lerp(bx1, bx0, inset), y1 + 0.08, lerp(bz1, bz0, inset)],
+          [lerp(bx0, bx1, inset), y1 + 0.08, lerp(bz1, bz0, inset)]
+        ];
+        const rpoly = projectPoly(rp);
+        if (rpoly) {
+          tracePoly(rpoly);
+          ctx.strokeStyle = rgba(edgeFogged, 0.55 * vis);
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      // 5. Razor-sharp glowing neon corner & cornice rails
+      tracePoly(poly);
+      ctx.strokeStyle = rgba(edgeFogged, (isOffline ? 0.58 : 0.88) * vis);
+      ctx.lineWidth = isOffline ? 1.0 : (tier.isBridge ? 1.8 : 1.45);
+      ctx.stroke();
+    }
+  }
+
+  function drawTowerSpire(tower, pal, sprites, time, nightDim, spikeFactor) {
+    const isOffline = tower.role === 'offline';
+    const isThermal = tower.role === 'thermal';
+    const isRouter = tower.role === 'router';
+
+    const drawMast = (mx, mz, yStart, yEnd, col, strobeMode) => {
+      const seg = projectSegment(mx, yStart, mz, mx, yEnd, mz);
+      if (!seg) return;
+      const fog = 1 - fogFactor(seg[4]);
+      if (fog <= 0.02) return;
+
+      ctx.strokeStyle = rgba(col, (isOffline ? 0.55 : 0.88) * fog * nightDim);
+      ctx.lineWidth = isOffline ? 1.3 : 2.0;
+      ctx.beginPath();
+      ctx.moveTo(seg[0], seg[1]);
+      ctx.lineTo(seg[2], seg[3]);
+      ctx.stroke();
+
+      // Apex beacon glow
+      const tip = projectWorld(mx, yEnd, mz);
+      if (!tip) return;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (strobeMode) {
+        // DARTH slow-blinking crimson aviation strobe
+        const blink = Math.pow(Math.max(0, Math.sin(time * 2.15 - 0.3)), 4);
+        const r = clamp(tip[3] * (2.6 + blink * 5.8), 6, 46);
+        ctx.globalAlpha = (0.14 + blink * 0.86) * fog;
+        ctx.drawImage(sprites.strobe, tip[0] - r, tip[1] - r, r * 2, r * 2);
+      } else {
+        const pulse = 0.72 + 0.28 * Math.sin(time * (isThermal ? 6.5 : 3.2) + mx);
+        const r = clamp(tip[3] * (isThermal ? 5.6 : 3.8) * (1 + spikeFactor * 0.35), 8, 54);
+        const spr = isThermal ? sprites.hot :
+                    tower.role === 'inference' ? sprites.accent : sprites.secondary;
+        ctx.globalAlpha = 0.85 * pulse * fog * nightDim;
+        ctx.drawImage(spr, tip[0] - r, tip[1] - r, r * 2, r * 2);
+      }
+      ctx.restore();
+    };
+
+    if (isRouter) {
+      drawMast(tower.x - 11, tower.z, 65, tower.spireY, pal.bridge, false);
+      drawMast(tower.x + 11, tower.z, 65, tower.spireY, pal.bridge, false);
+    } else if (isOffline) {
+      drawMast(tower.x, tower.z, 66, tower.spireY, pal.ghostEdge, true);
+    } else if (isThermal) {
+      drawMast(tower.x, tower.z, 92, tower.spireY, pal.hot, false);
+    } else if (tower.role === 'inference') {
+      drawMast(tower.x, tower.z, 76, tower.spireY, pal.accent, false);
+    } else {
+      drawMast(tower.x, tower.z, 95, tower.spireY, pal.secondary, false);
+    }
+  }
+
+  // =========================================================================
+  // 11. 3D RINGS, ORBITING DRONES, CONDUITS, QUEUED PACKETS, EMBERS, LIGHTNING
+  // =========================================================================
+  function queueRingSegments(renderList, cx, cy, cz, radius, tiltX, tiltZ, segs, rotOffset, col, width, dashed, alphaScale) {
+    for (let i = 0; i < segs; i++) {
+      if (dashed && i % 2 === 1) continue;
+      const a0 = rotOffset + (i / segs) * Math.PI * 2;
+      const a1 = rotOffset + ((i + 0.88) / segs) * Math.PI * 2;
+      const x0 = Math.cos(a0) * radius, z0 = Math.sin(a0) * radius;
+      const y0 = x0 * tiltX + z0 * tiltZ;
+      const x1 = Math.cos(a1) * radius, z1 = Math.sin(a1) * radius;
+      const y1 = x1 * tiltX + z1 * tiltZ;
+      const mx = cx + (x0 + x1) * 0.5;
+      const my = cy + (y0 + y1) * 0.5;
+      const mz = cz + (z0 + z1) * 0.5;
+      const dx = cam.px - mx, dy = cam.py - my, dz = cam.pz - mz;
+      renderList.push({
+        type: 'ringSeg',
+        distSq: dx * dx + dy * dy + dz * dz,
+        ax: cx + x0, ay: cy + y0, az: cz + z0,
+        bx: cx + x1, by: cy + y1, bz: cz + z1,
+        col, width, alphaScale
+      });
+    }
+  }
+
+  function drawLightningBolt(bolt, pal, nightDim) {
+    const lifeFrac = bolt.age / bolt.life;
+    const flicker = 0.65 + 0.35 * Math.sin(bolt.age * 78 + bolt.flickerSeed);
+    const alpha = Math.pow(1 - lifeFrac, 0.55) * flicker * (state.mode === 'night' ? 0.65 : 1.0);
+    if (alpha <= 0.02) return;
+
+    const haloCol = bolt.hot ? pal.boltHot : pal.boltPrimary;
+
+    const strokePath = (pts, isFork) => {
+      const segs = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const s = projectSegment(a[0], a[1], a[2], b[0], b[1], b[2]);
+        if (s) segs.push(s);
+      }
+      if (segs.length === 0) return;
+
+      // Pass 1: Wide electric outer bloom
+      ctx.lineCap = 'round';
+      ctx.lineWidth = isFork ? 5.5 : 10.5;
+      ctx.strokeStyle = rgba(haloCol, 0.22 * alpha);
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i++) {
+        ctx.moveTo(segs[i][0], segs[i][1]);
+        ctx.lineTo(segs[i][2], segs[i][3]);
+      }
+      ctx.stroke();
+
+      // Pass 2: Intense electric mid-halo
+      ctx.lineWidth = isFork ? 2.6 : 4.2;
+      ctx.strokeStyle = rgba(haloCol, 0.58 * alpha);
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i++) {
+        ctx.moveTo(segs[i][0], segs[i][1]);
+        ctx.lineTo(segs[i][2], segs[i][3]);
+      }
+      ctx.stroke();
+
+      // Pass 3: White-hot razor core
+      ctx.lineWidth = isFork ? 1.0 : 1.65;
+      ctx.strokeStyle = `rgba(255,255,255,${(0.95 * alpha).toFixed(3)})`;
+      ctx.beginPath();
+      for (let i = 0; i < segs.length; i++) {
+        ctx.moveTo(segs[i][0], segs[i][1]);
+        ctx.lineTo(segs[i][2], segs[i][3]);
+      }
+      ctx.stroke();
+    };
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    strokePath(bolt.main, false);
+    for (let f = 0; f < bolt.forks.length; f++) {
+      strokePath(bolt.forks[f], true);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 12. IN-WORLD 3D PROJECTED SKYLINE CALLOUTS & BROADCAST LINE (ZERO BOXES!)
+  // =========================================================================
+  function drawSkylineCallouts(pal, time, nightDim, spikeFactor) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+
+    for (let i = 0; i < heroTowers.length; i++) {
+      const tw = heroTowers[i];
+      const anchorY = tw.spireY + 7.5;
+      const p = projectWorld(tw.x, anchorY, tw.z);
+      if (!p) continue;
+      const [sx, sy, cz, inv] = p;
+      if (sx < -160 || sx > W + 160 || sy < -40 || sy > H + 60) continue;
+
+      const fog = 1 - fogFactor(cz);
+      if (fog <= 0.08) continue;
+
+      // Natural perspective depth scaling (clamped for crisp readability)
+      const scale = clamp(inv * 2.15, 0.64, 1.24);
+      const fontSize = Math.round(13 * scale);
+      const subSize = Math.round(10.5 * scale);
+
+      const isThermal = tw.role === 'thermal';
+      const isOffline = tw.role === 'offline';
+      const isRouter = tw.role === 'router';
+
+      // Subtle dynamic telemetry readout fluctuation
+      const wobbleC = Math.round(Math.sin(time * 1.1 + i * 2.1) * 1.4);
+      const wobbleG = Math.round(Math.cos(time * 0.9 + i * 1.7) * 1.4);
+      const cpu = clamp(Math.round(lerp(tw.cpuBase, tw.cpuSpike, spikeFactor)) + wobbleC, 0, 99);
+      const gpu = clamp(Math.round(lerp(tw.gpuBase, tw.gpuSpike, spikeFactor)) + wobbleG, 0, 99);
+
+      // Delicate vertical hairline tether down to spire apex (no box!)
+      const spireP = projectWorld(tw.x, tw.spireY + 1.2, tw.z);
+      const tetherCol = isThermal ? pal.hot :
+                        isOffline ? pal.strobe :
+                        tw.role === 'inference' ? pal.accent : pal.secondary;
+      if (spireP) {
+        ctx.strokeStyle = rgba(tetherCol, 0.45 * fog * nightDim);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy + 2);
+        ctx.lineTo(spireP[0], spireP[1]);
+        ctx.stroke();
+
+        // Tiny glowing reticle tick
+        ctx.fillStyle = rgba(tetherCol, 0.82 * fog);
+        ctx.fillRect(sx - 1.5, sy + 1, 3, 3);
+      }
+
+      // Main floating 3D holographic callout line
+      let mainText = '';
+      let mainCol = pal.textMain;
+      let tagText = '';
+      let tagCol = pal.hot;
+
+      if (isOffline) {
+        mainText = `${tw.label}  OFFLINE`;
+        mainCol = pal.textMuted;
+        tagText = 'NO TELEMETRY';
+        tagCol = pal.strobe;
+      } else if (isThermal) {
+        mainText = `${tw.label}  ${cpu}%C ${gpu}%G`;
+        mainCol = mixRGB(pal.warn, pal.hotCore, 0.42);
+        tagText = spikeFactor > 0.5 ? '[OVERLOAD]' : '[BOTTLENECK]';
+        tagCol = pal.hot;
+      } else if (isRouter && spikeFactor > 0.5) {
+        mainText = `${tw.label}  ${cpu}%C ${gpu}%G`;
+        mainCol = mixRGB(pal.textMain, pal.warn, 0.45);
+        tagText = '[QUEUE]';
+        tagCol = pal.warn;
+      } else {
+        mainText = `${tw.label}  ${cpu}%C ${gpu}%G`;
+        mainCol = tw.role === 'inference' ? mixRGB(pal.textMain, pal.accent, 0.35) : pal.textMain;
+      }
+
+      // Crisp dark readability drop-shadow (purely text halo, zero box)
+      ctx.font = `600 ${fontSize}px "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace`;
+      ctx.fillStyle = `rgba(1,4,10,${(0.75 * fog).toFixed(3)})`;
+      ctx.fillText(mainText, sx + 1.2, sy - 2.8);
+
+      ctx.fillStyle = rgba(mainCol, (isOffline ? 0.72 : 0.94) * fog * (state.mode === 'night' ? 0.78 : 1));
+      ctx.fillText(mainText, sx, sy - 4);
+
+      if (tagText) {
+        const blink = isOffline
+          ? (0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(time * 2.15 - 0.3)), 2))
+          : (0.68 + 0.32 * Math.sin(time * (spikeFactor > 0.5 ? 11 : 6.2)));
+        ctx.font = `700 ${subSize}px "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace`;
+        ctx.fillStyle = `rgba(1,4,10,${(0.72 * fog).toFixed(3)})`;
+        ctx.fillText(tagText, sx + 1, sy - 4 - fontSize - 1);
+        ctx.fillStyle = rgba(tagCol, 0.95 * blink * fog);
+        ctx.fillText(tagText, sx, sy - 4 - fontSize - 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawWhisperBroadcast(pal, time, nightDim, spikeFactor) {
+    let msg = '// VIGILIA · BUILDING DUAL-NATIVE METAL & D3D SCREEN SAVER + RUST DAEMON';
+    if (state.redacted) {
+      if (state.spike) {
+        msg = '// VIGILIA · [REDACTED] · FLEET THERMAL SPIKE & GPU BOTTLENECK ACTIVE';
+      } else if (state.mode === 'night') {
+        msg = '// VIGILIA · [REDACTED] · NIGHT WATCH LOW-POWER TELEMETRY';
+      } else {
+        msg = '// VIGILIA · [REDACTED] · DUAL-NATIVE HARDWARE TELEMETRY ACTIVE';
+      }
+    } else if (state.spike) {
+      msg = '// VIGILIA · THERMAL SPIKE · GPU BOTTLENECK CONTENTION ON DARK HORSE';
+    } else if (state.mode === 'night') {
+      msg = '// VIGILIA · NIGHT WATCH · QUIET FLEET HEARTBEAT MONITOR';
+    }
+
+    const pulse = 0.78 + 0.22 * Math.sin(time * 2.2);
+    const x = 28;
+    const y = H - 24;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '500 12.5px "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace';
+
+    // Tiny pulsing live cursor dot (no box!)
+    const dotCol = state.spike ? pal.hot : pal.secondary;
+    ctx.fillStyle = rgba(dotCol, 0.85 * pulse);
+    ctx.beginPath();
+    ctx.arc(x - 10, y - 4, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Whisper-clean translucent floating monospace text
+    ctx.fillStyle = 'rgba(0, 2, 6, 0.65)';
+    ctx.fillText(msg, x + 1, y + 1);
+    ctx.fillStyle = rgba(state.spike ? mixRGB(pal.textMain, pal.warn, 0.35) : pal.textMain, 0.62 * nightDim + 0.16);
+    ctx.fillText(msg, x, y);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 13. SIMULATION STEP
+  // =========================================================================
+  let simTime = 0;
+  let boltCooldown = 0.55;
+  let sparkCooldown = 0.25;
+
+  function stepSimulation(dt) {
+    const nightSpeed = state.mode === 'night' ? 0.42 : 1.0;
+    const spikeBoost = state.spike ? 1.55 : 1.0;
+    simTime += dt;
+
+    // 1. Update conduit packets (with VISIBLE QUEUEING BOTTLENECK at DARK HORSE!)
+    for (let i = 0; i < packets.length; i++) {
+      const pk = packets[i];
+      const c = conduits[pk.conduitIndex];
+      let spd = c.speed * nightSpeed;
+
+      if (c.congested) {
+        // Queue starts further back during a fleet spike!
+        const queueStart = state.spike ? 0.44 : 0.60;
+        if (pk.u > queueStart) {
+          // Dramatic deceleration into a dense pulsing amber-crimson bottleneck cluster!
+          const qFrac = clamp((pk.u - queueStart) / (1 - queueStart), 0, 1);
+          const stall = state.spike ? 0.08 : 0.13;
+          spd *= lerp(1.0, stall, Math.pow(qFrac, 0.65));
+        } else {
+          spd *= spikeBoost;
+        }
+        pk.u += spd * dt;
+        if (pk.u >= 0.995) pk.u -= 0.995;
+      } else {
+        pk.u += spd * pk.dir * dt * (state.spike ? 1.35 : 1.0);
+        if (pk.u > 1) pk.u -= 1;
+        if (pk.u < 0) pk.u += 1;
+      }
+    }
+
+    // 2. Update orbiting T3 Subagent Drone trails
+    for (let i = 0; i < subagentDrones.length; i++) {
+      const d = subagentDrones[i];
+      const pos = droneWorldPos(d, simTime * nightSpeed);
+      d.trail.unshift(pos);
+      if (d.trail.length > 22) d.trail.length = 22;
+    }
+
+    // 3. Update rising thermal embers from DARK HORSE
+    const emberRate = (state.mode === 'night' ? 0.45 : 1.0) * (state.spike ? 1.8 : 1.0);
+    for (let i = 0; i < embers.length; i++) {
+      const e = embers[i];
+      e.y += e.vy * dt * emberRate;
+      e.ang += e.spin * dt * emberRate;
+      if (e.y > 128) {
+        e.y = 46 + (e.y - 128) * 0.2;
+        e.rad = 4 + Math.random() * 10;
+      }
+    }
+
+    // 4. Update ambient rising cyberspace bit-motes
+    for (let i = 0; i < ambientMotes.length; i++) {
+      const m = ambientMotes[i];
+      m.y += m.vy * dt * nightSpeed;
+      if (m.y > 142) m.y = 4;
+    }
+
+    // 5. Update canyon floor pulses
+    for (let i = 0; i < floorPulses.length; i++) {
+      const fp = floorPulses[i];
+      fp.z += fp.speed * dt * nightSpeed * spikeBoost;
+      if (fp.z > 190) fp.z = -150;
+      if (fp.z < -150) fp.z = 190;
+    }
+
+    // 6. Update floating 3D T3 Code ops
+    for (let i = 0; i < floatingOps.length; i++) {
+      const op = floatingOps[i];
+      if (op.mode === 'workstation') {
+        op.y += op.speed * dt * nightSpeed;
+        op.ang += 0.12 * dt * nightSpeed;
+        if (op.y > 98) op.y = 14;
+      } else {
+        op.u += op.speed * dt * nightSpeed;
+        if (op.u > 1) op.u -= 1;
+      }
+    }
+
+    // 7. Age & spawn 3D forked lightning bolts + bottleneck overload sparks
+    for (let i = lightningBolts.length - 1; i >= 0; i--) {
+      lightningBolts[i].age += dt;
+      if (lightningBolts[i].age >= lightningBolts[i].life) {
+        lightningBolts.splice(i, 1);
+      }
+    }
+
+    boltCooldown -= dt;
+    if (boltCooldown <= 0) {
+      const pairIdx = state.spike
+        ? ((Math.random() * BOLT_PAIRS.length) | 0)
+        : (Math.random() < 0.55 ? ((Math.random() * 3) | 0) : ((Math.random() * BOLT_PAIRS.length) | 0));
+      const bp = BOLT_PAIRS[pairIdx];
+      spawnLightningBolt(bp.a, bp.b, bp.hot || state.spike, bp.rough + (state.spike ? 4 : 0), 0.24 + Math.random() * 0.22);
+      boltCooldown = state.spike
+        ? (0.14 + Math.random() * 0.20)
+        : state.mode === 'night'
+          ? (1.6 + Math.random() * 2.2)
+          : (0.48 + Math.random() * 0.72);
+    }
+
+    sparkCooldown -= dt;
+    if (sparkCooldown <= 0) {
+      spawnOverloadSpark();
+      if (state.spike) spawnOverloadSpark();
+      sparkCooldown = state.spike
+        ? (0.10 + Math.random() * 0.14)
+        : state.mode === 'night'
+          ? (1.1 + Math.random() * 1.4)
+          : (0.28 + Math.random() * 0.45);
+    }
+  }
+
+  // Pre-fill drone trails at t=0 so opening frame has luminous sweeping orbital ribbons!
+  function seedDroneTrails() {
+    for (let i = 0; i < subagentDrones.length; i++) {
+      const d = subagentDrones[i];
+      d.trail.length = 0;
+      for (let k = 0; k < 22; k++) {
+        d.trail.push(droneWorldPos(d, -k * 0.032));
+      }
+    }
+  }
+  seedDroneTrails();
+
+  // =========================================================================
+  // 14. MASTER 3D FRAME RENDERER
+  // =========================================================================
+  function renderFrame() {
+    const pal = PALETTES[state.palette] || PALETTES['gibson-cobalt'];
+    const sprites = rebuildSprites(pal);
+    const nightDim = state.mode === 'night' ? 0.52 : 1.0;
+    const spikeFactor = state.spike ? 1.0 : 0.0;
+
+    evaluateCamera(simTime);
+
+    // PASS 1: Atmospheric sky & cyberspace horizon
+    drawSkyAndAtmosphere(pal, simTime, nightDim, spikeFactor);
+
+    // PASS 2: Infinite circuit-board floor & canyon bus highways
+    drawCircuitFloor(pal, sprites, simTime, nightDim, spikeFactor);
+
+    // PASS 3: Unified depth-sorted 3D world queue (back-to-front)
+    const renderList = [];
+
+    // 3a. Background wireframe/ghost mainframe city blocks
+    for (let i = 0; i < ghostBlocks.length; i++) {
+      const b = ghostBlocks[i];
+      renderList.push({
+        type: 'ghost',
+        distSq: aabbCamDistSq(b),
+        block: b
+      });
+    }
+
+    // 3b. The 5 Hero Mainframe Skyscrapers (atomic bottom-to-top tiered drawing for razor-sharp seams!)
+    for (let i = 0; i < heroTowers.length; i++) {
+      const tw = heroTowers[i];
+      const baseTier = tw.tiers[0];
+      const footBox = {
+        x0: tw.x - baseTier.w * 0.5, x1: tw.x + baseTier.w * 0.5,
+        y0: 0, y1: tw.spireY,
+        z0: tw.z - baseTier.d * 0.5, z1: tw.z + baseTier.d * 0.5
+      };
+      renderList.push({
+        type: 'heroTower',
+        distSq: aabbCamDistSq(footBox),
+        tower: tw
+      });
+    }
+
+    // 3c. Tilted 3D holographic data rings around WORKSTATION
+    const ws = heroMap['WORKSTATION'];
+    queueRingSegments(
+      renderList, ws.x, 66, ws.z, 19.5, 0.24, -0.18, 28, simTime * 0.55,
+      pal.secondary, 1.7, true, 0.78 * nightDim
+    );
+    queueRingSegments(
+      renderList, ws.x, 44, ws.z, 23.0, -0.18, 0.22, 32, -simTime * 0.38,
+      pal.primary, 1.5, true, 0.62 * nightDim
+    );
+
+    // 3d. Pulsing red containment rings around DARK HORSE's congested spire!
+    const dh = heroMap['DARK HORSE'];
+    const dhPulse = 0.75 + 0.25 * Math.sin(simTime * (6.8 + spikeFactor * 4.5));
+    const dhRad1 = 12.2 + Math.sin(simTime * 4.8) * 0.65;
+    queueRingSegments(
+      renderList, dh.x, 86, dh.z, dhRad1, 0.08, -0.06, 28, simTime * 1.15,
+      pal.hot, 2.5, true, 0.96 * dhPulse
+    );
+    queueRingSegments(
+      renderList, dh.x, 82, dh.z, dhRad1 + 2.4, -0.12, 0.10, 24, -simTime * 0.85,
+      pal.warn, 1.6, true, 0.72 * dhPulse
+    );
+
+    // 3e. Rhythmic ascending inference ring on GROGU
+    const gr = heroMap['GROGU'];
+    const groguCycle = (simTime * 0.42) % 1.0;
+    const groguRingY = 12 + groguCycle * 64;
+    queueRingSegments(
+      renderList, gr.x, groguRingY, gr.z, 11.4, 0, 0, 20, simTime * 0.6,
+      pal.accent, 1.7, false, Math.sin(groguCycle * Math.PI) * 0.75 * nightDim
+    );
+
+    // 3f. 3D Orbiting T3 Subagent Drones + ribbon trails
+    for (let i = 0; i < subagentDrones.length; i++) {
+      const d = subagentDrones[i];
+      const head = d.trail[0] || droneWorldPos(d, simTime);
+      const dx = cam.px - head[0], dy = cam.py - head[1], dz = cam.pz - head[2];
+      renderList.push({
+        type: 'drone',
+        distSq: dx * dx + dy * dy + dz * dz,
+        drone: d,
+        head
+      });
+    }
+
+    // 3g. 3D Arched Data Conduits (segmented for accurate depth occlusion!)
+    for (let ci = 0; ci < conduits.length; ci++) {
+      const c = conduits[ci];
+      const segs = 12;
+      for (let s = 0; s < segs; s++) {
+        const u0 = s / segs;
+        const u1 = (s + 1) / segs;
+        const p0 = bezier3(c.p0, c.p1, c.p2, u0);
+        const p1 = bezier3(c.p0, c.p1, c.p2, u1);
+        const mx = (p0[0] + p1[0]) * 0.5;
+        const my = (p0[1] + p1[1]) * 0.5;
+        const mz = (p0[2] + p1[2]) * 0.5;
+        const dx = cam.px - mx, dy = cam.py - my, dz = cam.pz - mz;
+        renderList.push({
+          type: 'conduitSeg',
+          distSq: dx * dx + dy * dy + dz * dz,
+          conduit: c,
+          uMid: (u0 + u1) * 0.5,
+          p0, p1
+        });
+      }
+    }
+
+    // 3h. Glowing Data Packets (with congested amber-red queue cluster at DARK HORSE!)
+    for (let i = 0; i < packets.length; i++) {
+      const pk = packets[i];
+      const c = conduits[pk.conduitIndex];
+      const pos = bezier3(c.p0, c.p1, c.p2, pk.u);
+      // Thermal jitter when stalled in the bottleneck queue
+      const queueStart = state.spike ? 0.44 : 0.60;
+      const inQueue = c.congested && pk.u > queueStart;
+      const qFrac = inQueue ? clamp((pk.u - queueStart) / (1 - queueStart), 0, 1) : 0;
+      if (inQueue) {
+        const j = qFrac * (0.65 + spikeFactor * 0.55);
+        pos[0] += Math.sin(simTime * 19 + pk.jitterSeed) * j;
+        pos[1] += Math.cos(simTime * 23 + pk.jitterSeed) * j;
+        pos[2] += Math.sin(simTime * 17 - pk.jitterSeed) * j;
+      }
+      const tailU = clamp(pk.u - pk.dir * (inQueue ? 0.018 : 0.042), 0, 1);
+      const tail = bezier3(c.p0, c.p1, c.p2, tailU);
+      const dx = cam.px - pos[0], dy = cam.py - pos[1], dz = cam.pz - pos[2];
+      renderList.push({
+        type: 'packet',
+        distSq: dx * dx + dy * dy + dz * dz,
+        pos, tail, pk, conduit: c, inQueue, qFrac
+      });
+    }
+
+    // 3i. Floating 3D-Projected T3 Code Operations
+    for (let i = 0; i < floatingOps.length; i++) {
+      const op = floatingOps[i];
+      let wx, wy, wz;
+      if (op.mode === 'workstation') {
+        wx = ws.x + Math.cos(op.ang) * op.rad;
+        wy = op.y;
+        wz = ws.z + Math.sin(op.ang) * op.rad;
+      } else {
+        const c = conduits[op.conduitIndex];
+        const pt = bezier3(c.p0, c.p1, c.p2, op.u);
+        wx = pt[0];
+        wy = pt[1] + 3.2;
+        wz = pt[2];
+      }
+      const dx = cam.px - wx, dy = cam.py - wy, dz = cam.pz - wz;
+      renderList.push({
+        type: 'codeOp',
+        distSq: dx * dx + dy * dy + dz * dz,
+        op, wx, wy, wz
+      });
+    }
+
+    // Painter's sort: farthest first
+    renderList.sort((a, b) => b.distSq - a.distSq);
+
+    // Execute sorted 3D draw queue
+    for (let i = 0; i < renderList.length; i++) {
+      const item = renderList[i];
+      switch (item.type) {
+        case 'ghost':
+          drawGhostBlock(item.block, pal, nightDim);
+          break;
+
+        case 'heroTower': {
+          const tw = item.tower;
+          const makeTierItem = (tier) => {
+            const ox = tier.ox || 0;
+            const oz = tier.oz || 0;
+            return {
+              tower: tw,
+              tier,
+              x0: tw.x + ox - tier.w * 0.5,
+              x1: tw.x + ox + tier.w * 0.5,
+              y0: tier.y0,
+              y1: tier.y1,
+              z0: tw.z + oz - tier.d * 0.5,
+              z1: tw.z + oz + tier.d * 0.5
+            };
+          };
+          if (tw.role === 'router') {
+            // Plinth first, then sort twin cores + sky-bridge back-to-front!
+            drawHeroTier(makeTierItem(tw.tiers[0]), pal, simTime, nightDim, spikeFactor);
+            const parts = [
+              makeTierItem(tw.tiers[1]),
+              makeTierItem(tw.tiers[2]),
+              makeTierItem(tw.tiers[3])
+            ];
+            parts.sort((a, b) => aabbCamDistSq(b) - aabbCamDistSq(a));
+            for (let p = 0; p < parts.length; p++) {
+              drawHeroTier(parts[p], pal, simTime, nightDim, spikeFactor);
+            }
+          } else {
+            // Concentric stepped IBM monolith: strict bottom-to-top guarantees clean roofs & seams!
+            for (let k = 0; k < tw.tiers.length; k++) {
+              drawHeroTier(makeTierItem(tw.tiers[k]), pal, simTime, nightDim, spikeFactor);
+            }
+          }
+          drawTowerSpire(tw, pal, sprites, simTime, nightDim, spikeFactor);
+          break;
+        }
+
+        case 'ringSeg': {
+          const seg = projectSegment(item.ax, item.ay, item.az, item.bx, item.by, item.bz);
+          if (!seg) break;
+          const fog = 1 - fogFactor(seg[4]);
+          if (fog <= 0.02) break;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineWidth = item.width * 2.2;
+          ctx.strokeStyle = rgba(item.col, 0.22 * item.alphaScale * fog);
+          ctx.beginPath();
+          ctx.moveTo(seg[0], seg[1]);
+          ctx.lineTo(seg[2], seg[3]);
+          ctx.stroke();
+
+          ctx.lineWidth = item.width;
+          ctx.strokeStyle = rgba(item.col, 0.85 * item.alphaScale * fog);
+          ctx.beginPath();
+          ctx.moveTo(seg[0], seg[1]);
+          ctx.lineTo(seg[2], seg[3]);
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
+
+        case 'conduitSeg': {
+          const seg = projectSegment(
+            item.p0[0], item.p0[1], item.p0[2],
+            item.p1[0], item.p1[1], item.p1[2]
+          );
+          if (!seg) break;
+          const fog = 1 - fogFactor(seg[4]);
+          if (fog <= 0.02) break;
+          const c = item.conduit;
+          let col = c.kind === 'accent' ? pal.accent :
+                    c.kind === 'bridge' ? pal.bridge : pal.primary;
+          const queueStart = state.spike ? 0.44 : 0.60;
+          if (c.congested && item.uMid > queueStart) {
+            const q = clamp((item.uMid - queueStart) / (1 - queueStart), 0, 1);
+            col = mixRGB(pal.warn, pal.hot, q);
+          }
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          // Soft plasma bridge ribbon
+          ctx.lineWidth = 4.2;
+          ctx.strokeStyle = rgba(col, 0.14 * fog * nightDim);
+          ctx.beginPath();
+          ctx.moveTo(seg[0], seg[1]);
+          ctx.lineTo(seg[2], seg[3]);
+          ctx.stroke();
+          // Crisp twin-rail center line
+          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = rgba(col, 0.46 * fog * nightDim);
+          ctx.beginPath();
+          ctx.moveTo(seg[0], seg[1]);
+          ctx.lineTo(seg[2], seg[3]);
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
+
+        case 'packet': {
+          const pHead = projectWorld(item.pos[0], item.pos[1], item.pos[2]);
+          if (!pHead) break;
+          const fog = 1 - fogFactor(pHead[2]);
+          if (fog <= 0.03) break;
+
+          let col = item.conduit.kind === 'accent' ? pal.accent : pal.secondary;
+          let spr = item.conduit.kind === 'accent' ? sprites.accent : sprites.secondary;
+          if (item.inQueue) {
+            col = mixRGB(pal.warn, pal.hot, item.qFrac);
+            spr = item.qFrac > 0.48 ? sprites.hot : sprites.warn;
+          }
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const seg = projectSegment(
+            item.tail[0], item.tail[1], item.tail[2],
+            item.pos[0], item.pos[1], item.pos[2]
+          );
+          if (seg) {
+            ctx.lineWidth = item.inQueue ? 2.6 : 1.9;
+            ctx.strokeStyle = rgba(col, 0.82 * fog * nightDim);
+            ctx.beginPath();
+            ctx.moveTo(seg[0], seg[1]);
+            ctx.lineTo(seg[2], seg[3]);
+            ctx.stroke();
+          }
+
+          const pulse = item.inQueue ? (0.85 + 0.3 * Math.sin(simTime * 14 + item.pk.phase)) : 1.0;
+          const r = clamp(pHead[3] * (item.inQueue ? 2.4 : 1.55) * item.pk.size * pulse, 3.2, 22);
+          ctx.globalAlpha = 0.92 * fog * nightDim;
+          ctx.drawImage(spr, pHead[0] - r, pHead[1] - r, r * 2, r * 2);
+          ctx.restore();
+          break;
+        }
+
+        case 'drone': {
+          const d = item.drone;
+          const col = pal[d.colorKey] || pal.secondary;
+          const spr = sprites[d.colorKey] || sprites.secondary;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          // Glowing ribbon trail
+          for (let t = 0; t < d.trail.length - 1; t++) {
+            const a = d.trail[t], b = d.trail[t + 1];
+            const seg = projectSegment(a[0], a[1], a[2], b[0], b[1], b[2]);
+            if (!seg) continue;
+            const fade = (1 - t / d.trail.length) * (1 - fogFactor(seg[4])) * nightDim;
+            ctx.lineWidth = 1.0 + (1 - t / d.trail.length) * 2.4;
+            ctx.strokeStyle = rgba(col, 0.72 * fade);
+            ctx.beginPath();
+            ctx.moveTo(seg[0], seg[1]);
+            ctx.lineTo(seg[2], seg[3]);
+            ctx.stroke();
+          }
+          // Luminous diamond drone body
+          const ph = projectWorld(item.head[0], item.head[1], item.head[2]);
+          if (ph) {
+            const fog = 1 - fogFactor(ph[2]);
+            const r = clamp(ph[3] * 2.8, 5, 28);
+            ctx.globalAlpha = 0.95 * fog * nightDim;
+            ctx.drawImage(spr, ph[0] - r, ph[1] - r, r * 2, r * 2);
+
+            const dm = clamp(ph[3] * 0.7, 2.2, 7.5);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(ph[0], ph[1] - dm);
+            ctx.lineTo(ph[0] + dm * 0.75, ph[1]);
+            ctx.lineTo(ph[0], ph[1] + dm);
+            ctx.lineTo(ph[0] - dm * 0.75, ph[1]);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+          break;
+        }
+
+        case 'codeOp': {
+          const p = projectWorld(item.wx, item.wy, item.wz);
+          if (!p) break;
+          const [sx, sy, cz, inv] = p;
+          if (cz > 230 || sx < -220 || sx > W + 220 || sy < -30 || sy > H + 30) break;
+          const fog = clamp(1 - (cz - 55) / 175, 0, 1);
+          if (fog <= 0.06) break;
+
+          const scale = clamp(inv * 1.42, 0.56, 1.48);
+          const fSize = Math.round(10.5 * scale);
+          const opDef = item.op.def;
+          const textBody = state.redacted ? opDef.redacted : opDef.text;
+          const full = `${opDef.tag} ${textBody}`;
+
+          ctx.save();
+          ctx.font = `600 ${fSize}px "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+
+          const isHotOp = (opDef.tag === 'TRACE' && state.spike);
+          const tagCol = isHotOp ? pal.hot :
+                         opDef.tag === 'AGENT' ? pal.accent : pal.secondary;
+
+          // Subtle leading telemetry diamond pip (no card/box!)
+          const pipR = Math.max(1.5, 2.2 * scale);
+          ctx.fillStyle = rgba(tagCol, 0.85 * fog * nightDim);
+          ctx.fillRect(sx - pipR * 3, sy - pipR * 0.5, pipR * 1.6, pipR * 1.6);
+
+          // Subtle dark readability backing shadow
+          ctx.fillStyle = `rgba(1,4,10,${(0.62 * fog).toFixed(3)})`;
+          ctx.fillText(full, sx + 1, sy + 1);
+
+          // Colored tag + bright translucent payload
+          ctx.fillStyle = rgba(tagCol, 0.90 * fog * nightDim);
+          ctx.fillText(opDef.tag, sx, sy);
+          const tagW = ctx.measureText(opDef.tag + ' ').width;
+          ctx.fillStyle = rgba(pal.textMain, 0.78 * fog * nightDim);
+          ctx.fillText(textBody, sx + tagW, sy);
+          ctx.restore();
+          break;
+        }
+      }
+    }
+
+    // PASS 4: Additive Atmospheric Particles (Thermal Embers, Ambient Data-Motes & 3D Forked Lightning!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 4a. Rising Thermal Embers around DARK HORSE
+    for (let i = 0; i < embers.length; i++) {
+      const e = embers[i];
+      const ex = dh.x + Math.cos(e.ang) * (e.rad + (e.y - 44) * 0.08);
+      const ez = dh.z + Math.sin(e.ang) * (e.rad + (e.y - 44) * 0.08);
+      const p = projectWorld(ex, e.y, ez);
+      if (!p) continue;
+      const fog = 1 - fogFactor(p[2]);
+      const altFade = clamp(1 - (e.y - 82) / 46, 0, 1);
+      if (fog * altFade <= 0.04) continue;
+      const r = clamp(p[3] * e.size * (0.75 + spikeFactor * 0.45), 1.8, 12);
+      ctx.globalAlpha = 0.85 * fog * altFade * (state.mode === 'night' ? 0.5 : 1.0);
+      ctx.drawImage(e.heat > 0.45 ? sprites.hot : sprites.warn, p[0] - r, p[1] - r, r * 2, r * 2);
+    }
+
+    // 4b. Ambient floating cyberspace bit-motes
+    for (let i = 0; i < ambientMotes.length; i++) {
+      const m = ambientMotes[i];
+      const p = projectWorld(m.x, m.y, m.z);
+      if (!p) continue;
+      const fog = 1 - fogFactor(p[2]);
+      if (fog <= 0.05) continue;
+      const twk = 0.55 + 0.45 * Math.sin(simTime * 2.4 + m.phase);
+      const r = clamp(p[3] * m.size * 0.7, 1.0, 5.5);
+      ctx.globalAlpha = 0.45 * fog * twk * nightDim;
+      ctx.drawImage(sprites.secondary, p[0] - r, p[1] - r, r * 2, r * 2);
+    }
+
+    // 4c. Volumetric tower heat aura & glowing congestion flare at DARK HORSE's intake cluster
+    const dhAuraP = projectWorld(dh.x, 76, dh.z);
+    if (dhAuraP) {
+      const fog = 1 - fogFactor(dhAuraP[2]);
+      const r = clamp(dhAuraP[3] * (28 + spikeFactor * 14), 40, 260);
+      ctx.globalAlpha = (0.24 + spikeFactor * 0.24) * fog * nightDim;
+      ctx.drawImage(sprites.hot, dhAuraP[0] - r, dhAuraP[1] - r, r * 2, r * 2);
+    }
+    const intakeP = projectWorld(45.5, 62, 5.5);
+    if (intakeP) {
+      const fog = 1 - fogFactor(intakeP[2]);
+      const flarePulse = 0.72 + 0.28 * Math.sin(simTime * 11.5);
+      const r = clamp(intakeP[3] * (13 + spikeFactor * 8) * flarePulse, 18, 128);
+      ctx.globalAlpha = (0.52 + spikeFactor * 0.32) * fog * nightDim;
+      ctx.drawImage(sprites.hot, intakeP[0] - r, intakeP[1] - r, r * 2, r * 2);
+    }
+    ctx.restore();
+
+    // 4d. Real 3D Multi-Segment Forked Lightning Bolts
+    for (let i = 0; i < lightningBolts.length; i++) {
+      drawLightningBolt(lightningBolts[i], pal, nightDim);
+    }
+
+    // PASS 5: In-World 3D Skyline Callouts + Subtle CRT Optics + Whisper Broadcast
+    drawSkylineCallouts(pal, simTime, nightDim, spikeFactor);
+
+    // Subtle phosphor scanlines & cached cinematic corner vignette
+    ctx.fillStyle = scanPattern;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = vignetteGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Single zero-box bottom-left translucent broadcast line
+    drawWhisperBroadcast(pal, simTime, nightDim, spikeFactor);
+  }
+
+  // =========================================================================
+  // 15. LIVE INTERACTIVE API & 60 FPS ANIMATION LOOP
+  // =========================================================================
+  window.setVigiliaState = function setVigiliaState(patch) {
+    if (patch && typeof patch === 'object') {
+      if (patch.palette && PALETTES[patch.palette]) {
+        state.palette = patch.palette;
+      }
+      if (patch.mode === 'active' || patch.mode === 'night') {
+        state.mode = patch.mode;
+      }
+      if (typeof patch.spike === 'boolean') {
+        const wasSpike = state.spike;
+        state.spike = patch.spike;
+        if (state.spike && !wasSpike) {
+          // Immediately trigger dramatic fleet-wide storm bolts when spike turns on!
+          for (let i = 0; i < 3; i++) {
+            const bp = BOLT_PAIRS[i];
+            spawnLightningBolt(bp.a, bp.b, true, bp.rough + 4, 0.38);
+          }
+          spawnOverloadSpark();
+          spawnOverloadSpark();
+        }
+      }
+      if (typeof patch.redacted === 'boolean') {
+        state.redacted = patch.redacted;
+      }
+      if (patch.camera === 'flythrough' || patch.camera === 'orbit' || patch.camera === 'canyon') {
+        state.camera = patch.camera;
+      }
+    }
+    // Render immediately so live controls or synchronous captures reflect state instantly
+    renderFrame();
+    return Object.assign({}, state);
+  };
+
+  window.getVigiliaState = function getVigiliaState() {
+    return Object.assign({}, state);
+  };
+
+  // Optional deterministic scrub helper for frame inspection
+  window.setVigiliaTime = function setVigiliaTime(seconds) {
+    if (typeof seconds === 'number' && isFinite(seconds)) {
+      simTime = Math.max(0, seconds);
+      renderFrame();
+    }
+  };
+
+  // Render dramatic t=0 hero frame synchronously on load!
+  renderFrame();
+
+  // Start silky-smooth 60 FPS live loop
+  let lastTs = 0;
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    stepSimulation(dt);
+    renderFrame();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

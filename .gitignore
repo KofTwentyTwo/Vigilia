@@ -1,0 +1,26 @@
+# Build outputs and release packages
+/dist/
+/daemon/target/
+/daemon/fuzz/target/
+/daemon/fuzz/artifacts/
+/daemon/fuzz/corpus/*/
+/windows/**/bin/
+/windows/**/obj/
+/windows/artifacts/
+/macos/build/
+/macos/.build/
+/macos/Vigilia.xcodeproj/
+/macos/DerivedData/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vs/
+*.user
+*.suo
+*.log
+
+# Local secrets & user configs
+vigilia.local.toml
+*.local.json

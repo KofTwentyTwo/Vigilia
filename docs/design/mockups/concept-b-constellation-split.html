@@ -1,0 +1,2080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1600, initial-scale=1.0" />
+  <title>Vigilia — Concept B: Asymmetric Constellation &amp; Terminal Wall</title>
+  <style>
+    :root {
+      /* Cyberdeck Cyan Palette Tokens (protocol/palettes.json) */
+      --bg: #05080D;
+      --panel-bg: #0A111C;
+      --panel-border: #17324D;
+      --grid-line: #0E1A2B;
+      --text-primary: #E4F1FF;
+      --text-secondary: #7B98B8;
+      --text-muted: #455E7A;
+      --accent-primary: #00E5FF;
+      --accent-secondary: #38BDF8;
+      --status-active: #10F5A0;
+      --status-warn: #FFB020;
+      --status-error: #FF4769;
+      --status-offline: #475569;
+      --glow-alpha: 0.28;
+
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #020408;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Fixed 1600x900 HUD Frame */
+    .hud-frame {
+      position: relative;
+      width: 1600px;
+      height: 900px;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 22% 28%, rgba(0, 229, 255, 0.09) 0%, rgba(0, 229, 255, 0.02) 32%, transparent 60%),
+        radial-gradient(circle at 78% 18%, rgba(56, 189, 248, 0.07) 0%, transparent 48%),
+        linear-gradient(to right, rgba(14, 26, 43, 0.65) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(14, 26, 43, 0.65) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(23, 50, 77, 0.55);
+    }
+
+    /* Subtle edge vignette */
+    .hud-frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 62%, rgba(2, 4, 8, 0.55) 100%);
+      z-index: 50;
+    }
+
+    /* ============================================================
+       TOP SLIM TELEMETRY RAIL (44px)
+       ============================================================ */
+    .top-rail {
+      position: relative;
+      height: 44px;
+      min-height: 44px;
+      padding: 0 18px;
+      background: linear-gradient(180deg, rgba(10, 17, 28, 0.96) 0%, rgba(7, 12, 20, 0.94) 100%);
+      border-bottom: 1px solid var(--panel-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 10;
+    }
+
+    .top-rail::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent 0%, rgba(0, 229, 255, 0.55) 18%, rgba(56, 189, 248, 0.25) 55%, transparent 100%);
+      pointer-events: none;
+    }
+
+    .rail-left,
+    .rail-center,
+    .rail-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-wordmark {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.24em;
+      color: var(--text-primary);
+      text-shadow: 0 0 14px rgba(0, 229, 255, 0.42);
+    }
+
+    .rail-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--panel-border);
+    }
+
+    .concept-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--accent-secondary);
+      padding: 3px 9px;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 2px;
+    }
+
+    .ops-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--status-active);
+      padding: 3px 10px;
+      background: rgba(16, 245, 160, 0.09);
+      border: 1px solid rgba(16, 245, 160, 0.38);
+      border-radius: 2px;
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--status-active);
+      box-shadow: 0 0 8px var(--status-active);
+      animation: dotPulse 2.2s ease-in-out infinite;
+    }
+
+    .fleet-readout {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      padding: 4px 12px;
+      background: rgba(14, 26, 43, 0.65);
+      border: 1px solid var(--panel-border);
+      border-radius: 2px;
+    }
+
+    .fleet-readout .metric {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .fleet-readout .val {
+      color: var(--text-primary);
+      font-weight: 700;
+    }
+
+    .fleet-readout .val-cyan {
+      color: var(--accent-primary);
+      font-weight: 700;
+    }
+
+    .fleet-readout .val-warn {
+      color: var(--status-warn);
+      font-weight: 700;
+    }
+
+    .fleet-readout .val-green {
+      color: var(--status-active);
+      font-weight: 700;
+    }
+
+    .fleet-readout .dot-div {
+      color: var(--text-muted);
+    }
+
+    .rail-meta {
+      font-size: 10.5px;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .rail-meta strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .clock-box {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding-left: 4px;
+    }
+
+    .clock-date {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+    }
+
+    .clock-time {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-primary);
+    }
+
+    .clock-tz {
+      font-size: 10px;
+      color: var(--accent-primary);
+      letter-spacing: 0.1em;
+    }
+
+    /* ============================================================
+       MAIN ASYMMETRIC SPLIT WORKSPACE (856px)
+       ============================================================ */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 594px 1fr; /* ~38% / ~62% */
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+      position: relative;
+      z-index: 5;
+    }
+
+    .col-left,
+    .col-right {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    /* Shared Tactical Panel Shell */
+    .panel {
+      position: relative;
+      background: linear-gradient(180deg, rgba(10, 17, 28, 0.94) 0%, rgba(8, 14, 23, 0.96) 100%);
+      border: 1px solid var(--panel-border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Crisp HUD corner brackets */
+    .panel::before,
+    .panel::after {
+      content: "";
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    .panel::before {
+      top: -1px;
+      left: -1px;
+      border-top: 2px solid var(--accent-primary);
+      border-left: 2px solid var(--accent-primary);
+    }
+
+    .panel::after {
+      bottom: -1px;
+      right: -1px;
+      border-bottom: 2px solid rgba(0, 229, 255, 0.65);
+      border-right: 2px solid rgba(0, 229, 255, 0.65);
+    }
+
+    .panel-header {
+      height: 32px;
+      min-height: 32px;
+      padding: 0 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--panel-border);
+      background: rgba(14, 26, 43, 0.55);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .panel-title .tick {
+      width: 4px;
+      height: 11px;
+      background: var(--accent-primary);
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.65);
+    }
+
+    .panel-meta {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .panel-meta .hi {
+      color: var(--accent-primary);
+      font-weight: 600;
+    }
+
+    .panel-meta .ok {
+      color: var(--status-active);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       LEFT TOP: RADIAL / ORBITAL FLEET CONSTELLATION (~422px)
+       ============================================================ */
+    .constellation-panel {
+      height: 424px;
+      min-height: 424px;
+    }
+
+    .constellation-stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background:
+        radial-gradient(circle at 50% 51%, rgba(0, 229, 255, 0.11) 0%, rgba(10, 17, 28, 0.2) 44%, transparent 72%);
+      overflow: hidden;
+    }
+
+    .constellation-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .pulse-ring-hub {
+      transform-origin: 296px 196px;
+      animation: radarPulse 3.6s ease-out infinite;
+    }
+
+    .pulse-ring-dh {
+      transform-origin: 468px 104px;
+      animation: warnPulse 2.1s ease-out infinite;
+    }
+
+    .pulse-ring-grogu {
+      transform-origin: 122px 102px;
+      animation: softPulse 3.2s ease-out infinite;
+    }
+
+    .pulse-ring-lore {
+      transform-origin: 136px 294px;
+      animation: softPulse 4.2s ease-out infinite;
+    }
+
+    .radar-sweep {
+      transform-origin: 296px 196px;
+      animation: spinSlow 24s linear infinite;
+    }
+
+    /* ============================================================
+       LEFT BOTTOM: 5-NODE COMPACT TELEMETRY STACK (~392px)
+       ============================================================ */
+    .nodes-panel {
+      flex: 1;
+    }
+
+    .node-stack {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 6px 10px 8px;
+      gap: 6px;
+      justify-content: space-between;
+    }
+
+    .node-strip {
+      position: relative;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 152px 226px 96px 64px;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px 6px 12px;
+      background: rgba(14, 26, 43, 0.42);
+      border: 1px solid rgba(23, 50, 77, 0.85);
+      border-left: 3px solid var(--accent-primary);
+    }
+
+    .node-strip.is-local {
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.08) 0%, rgba(14, 26, 43, 0.48) 55%);
+      border-left-color: var(--accent-primary);
+    }
+
+    .node-strip.is-warn {
+      background: linear-gradient(90deg, rgba(255, 176, 32, 0.09) 0%, rgba(14, 26, 43, 0.48) 60%);
+      border-color: rgba(255, 176, 32, 0.34);
+      border-left: 3px solid var(--status-warn);
+    }
+
+    .node-strip.is-active {
+      border-left-color: var(--status-active);
+    }
+
+    .node-strip.is-calm {
+      border-left-color: var(--accent-secondary);
+    }
+
+    .node-strip.is-offline {
+      background: rgba(10, 17, 28, 0.55);
+      border-color: rgba(71, 85, 105, 0.38);
+      border-style: dashed;
+      border-left: 3px solid var(--status-offline);
+    }
+
+    .node-id {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .node-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .n-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .n-dot.cyan { background: var(--accent-primary); box-shadow: 0 0 6px var(--accent-primary); }
+    .n-dot.amber { background: var(--status-warn); box-shadow: 0 0 7px var(--status-warn); }
+    .n-dot.green { background: var(--status-active); box-shadow: 0 0 6px var(--status-active); }
+    .n-dot.sky { background: var(--accent-secondary); box-shadow: 0 0 6px var(--accent-secondary); }
+    .n-dot.offline { background: transparent; border: 1.5px solid var(--status-offline); }
+
+    .node-name {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .node-strip.is-offline .node-name {
+      color: var(--status-offline);
+    }
+
+    .node-sub-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-left: 12px;
+    }
+
+    .node-arch {
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .warn-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      font-size: 8.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #05080D;
+      background: var(--status-warn);
+      border-radius: 2px;
+      box-shadow: 0 0 8px rgba(255, 176, 32, 0.4);
+      white-space: nowrap;
+    }
+
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--status-offline);
+      border: 1px solid rgba(71, 85, 105, 0.65);
+      border-radius: 2px;
+      white-space: nowrap;
+    }
+
+    /* Inline CPU / RAM / GPU Micro-Bars */
+    .micro-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mbar-row {
+      display: grid;
+      grid-template-columns: 26px 1fr 30px;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      line-height: 1;
+    }
+
+    .mbar-lbl {
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .mbar-track {
+      height: 5px;
+      background: rgba(5, 8, 13, 0.9);
+      border: 1px solid rgba(23, 50, 77, 0.85);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .mbar-fill {
+      height: 100%;
+      position: relative;
+    }
+
+    .mbar-fill.cyan { background: linear-gradient(90deg, rgba(0, 229, 255, 0.55), var(--accent-primary)); }
+    .mbar-fill.sky { background: linear-gradient(90deg, rgba(56, 189, 248, 0.5), var(--accent-secondary)); }
+    .mbar-fill.green { background: linear-gradient(90deg, rgba(16, 245, 160, 0.5), var(--status-active)); }
+    .mbar-fill.amber { background: linear-gradient(90deg, rgba(255, 176, 32, 0.65), var(--status-warn)); box-shadow: 0 0 8px rgba(255, 176, 32, 0.55); }
+
+    .mbar-val {
+      text-align: right;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .mbar-val.warn { color: var(--status-warn); font-weight: 700; }
+    .mbar-val.hi { color: var(--text-primary); }
+    .mbar-val.muted { color: var(--status-offline); }
+
+    /* Inline Sparkline */
+    .spark-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+    }
+
+    .spark-svg {
+      width: 92px;
+      height: 28px;
+      display: block;
+    }
+
+    .spark-meta {
+      font-size: 8.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+    }
+
+    /* Agent Count Badge */
+    .agent-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      border: 1px solid var(--panel-border);
+      background: rgba(5, 8, 13, 0.72);
+      border-radius: 2px;
+    }
+
+    .agent-badge.active {
+      border-color: rgba(0, 229, 255, 0.45);
+      background: rgba(0, 229, 255, 0.08);
+    }
+
+    .agent-badge.warn {
+      border-color: rgba(255, 176, 32, 0.45);
+      background: rgba(255, 176, 32, 0.08);
+    }
+
+    .agent-badge.green {
+      border-color: rgba(16, 245, 160, 0.4);
+      background: rgba(16, 245, 160, 0.07);
+    }
+
+    .agent-badge.offline {
+      border-color: rgba(71, 85, 105, 0.4);
+      background: transparent;
+    }
+
+    .agent-num {
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.05;
+      color: var(--text-primary);
+    }
+
+    .agent-badge.active .agent-num { color: var(--accent-primary); }
+    .agent-badge.warn .agent-num { color: var(--status-warn); }
+    .agent-badge.green .agent-num { color: var(--status-active); }
+    .agent-badge.offline .agent-num { color: var(--status-offline); font-size: 12px; }
+
+    .agent-lbl {
+      font-size: 8px;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* ============================================================
+       RIGHT TOP: BOLD MISSION SPOTLIGHT HERO (~36% = 298px)
+       ============================================================ */
+    .hero-panel {
+      height: 298px;
+      min-height: 298px;
+      border-left: 3px solid var(--accent-primary);
+      background:
+        radial-gradient(circle at 8% 15%, rgba(0, 229, 255, 0.13) 0%, transparent 45%),
+        linear-gradient(180deg, rgba(10, 17, 28, 0.96) 0%, rgba(7, 13, 22, 0.98) 100%);
+    }
+
+    .hero-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 13px 18px 11px;
+      min-height: 0;
+    }
+
+    .hero-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hero-badges {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .digest-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: #05080D;
+      background: var(--accent-primary);
+      padding: 3px 8px;
+      border-radius: 2px;
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+    }
+
+    .hero-kicker {
+      font-size: 10.5px;
+      letter-spacing: 0.13em;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .hero-stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+    }
+
+    .hero-stats strong {
+      color: var(--text-primary);
+      font-weight: 700;
+    }
+
+    .hero-stats .ok {
+      color: var(--status-active);
+      font-weight: 700;
+    }
+
+    .hero-headline-block {
+      margin: 2px 0 4px;
+    }
+
+    .hero-headline {
+      font-size: 25px;
+      font-weight: 800;
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      text-shadow: 0 0 22px rgba(0, 229, 255, 0.16);
+    }
+
+    .hero-headline .accent-word {
+      color: var(--accent-primary);
+    }
+
+    .hero-subcopy {
+      margin-top: 6px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--text-secondary);
+      max-width: 900px;
+    }
+
+    /* Active Thread Pills */
+    .thread-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .thread-pill {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 10px;
+      background: rgba(14, 26, 43, 0.65);
+      border: 1px solid var(--panel-border);
+      border-radius: 2px;
+    }
+
+    .thread-pill.primary {
+      border-color: rgba(0, 229, 255, 0.42);
+      background: rgba(0, 229, 255, 0.06);
+    }
+
+    .thread-pill.warn {
+      border-color: rgba(255, 176, 32, 0.36);
+      background: rgba(255, 176, 32, 0.05);
+    }
+
+    .tp-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .tp-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .tp-branch {
+      font-size: 10px;
+      color: var(--accent-secondary);
+      background: rgba(56, 189, 248, 0.1);
+      padding: 1px 6px;
+      border-radius: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 158px;
+    }
+
+    .tp-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+    }
+
+    .tp-provider {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .tp-agents {
+      color: var(--status-active);
+      font-weight: 700;
+    }
+
+    .tp-agents.warn {
+      color: var(--status-warn);
+    }
+
+    /* Compact Remote Peer Work Summary Strip */
+    .peer-strip {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(23, 50, 77, 0.85);
+      font-size: 10.5px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .peer-strip-lbl {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--text-muted);
+      padding: 2px 6px;
+      border: 1px solid var(--panel-border);
+      background: rgba(5, 8, 13, 0.65);
+      flex-shrink: 0;
+    }
+
+    .peer-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-secondary);
+    }
+
+    .peer-item .p-host {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .peer-item .p-host.amber { color: var(--status-warn); }
+    .peer-item .p-host.green { color: var(--status-active); }
+    .peer-item .p-host.sky { color: var(--accent-secondary); }
+
+    .peer-div {
+      color: var(--panel-border);
+    }
+
+    /* ============================================================
+       RIGHT BOTTOM: TALL LIVE OPS CODE STREAM WATERFALL (~64% = 518px)
+       ============================================================ */
+    .waterfall-panel {
+      flex: 1;
+      position: relative;
+    }
+
+    .filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: 10px;
+    }
+
+    .f-pill {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 2px 6px;
+      border-radius: 2px;
+      color: var(--text-muted);
+      border: 1px solid rgba(23, 50, 77, 0.75);
+      background: rgba(5, 8, 13, 0.5);
+    }
+
+    .f-pill.is-on {
+      color: var(--accent-primary);
+      border-color: rgba(0, 229, 255, 0.55);
+      background: rgba(0, 229, 255, 0.12);
+    }
+
+    .waterfall-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #060B12;
+      overflow: hidden;
+    }
+
+    /* Subtle CRT scanline overlay */
+    .waterfall-wrap::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 229, 255, 0.025) 0px,
+        rgba(0, 229, 255, 0.025) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* Active Running Command Row */
+    .active-cmd-row {
+      position: relative;
+      z-index: 3;
+      height: 36px;
+      min-height: 36px;
+      padding: 0 14px;
+      display: grid;
+      grid-template-columns: 56px 76px 80px 108px 1fr 68px;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      white-space: nowrap;
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.14) 0%, rgba(0, 229, 255, 0.05) 55%, rgba(10, 17, 28, 0.85) 100%);
+      border-bottom: 1px solid rgba(0, 229, 255, 0.42);
+      border-left: 3px solid var(--accent-primary);
+    }
+
+    .spinner-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--accent-primary);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    .hud-spinner {
+      width: 11px;
+      height: 11px;
+      border: 1.5px solid rgba(0, 229, 255, 0.25);
+      border-top-color: var(--accent-primary);
+      border-right-color: var(--accent-primary);
+      border-radius: 50%;
+      animation: spinFast 0.9s linear infinite;
+      flex-shrink: 0;
+    }
+
+    .cursor-block {
+      display: inline-block;
+      width: 7px;
+      height: 12px;
+      background: var(--accent-primary);
+      vertical-align: -2px;
+      margin-left: 5px;
+      box-shadow: 0 0 8px var(--accent-primary);
+      animation: blinkCursor 1.05s steps(2, start) infinite;
+    }
+
+    /* Event Feed Rows */
+    .ops-feed {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 4px 0 3px;
+      overflow: hidden;
+    }
+
+    .ops-row {
+      display: grid;
+      grid-template-columns: 56px 76px 80px 108px 1fr 68px;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px 0 17px;
+      height: 30px;
+      font-size: 11px;
+      border-bottom: 1px solid rgba(14, 26, 43, 0.85);
+      white-space: nowrap;
+    }
+
+    .ops-row:nth-child(even) {
+      background: rgba(10, 17, 28, 0.42);
+    }
+
+    .ops-row.is-err {
+      background: rgba(255, 71, 105, 0.085);
+      border-bottom-color: rgba(255, 71, 105, 0.22);
+      border-left: 2px solid var(--status-error);
+      padding-left: 15px;
+    }
+
+    .ops-row.is-checkpoint {
+      background: rgba(0, 229, 255, 0.045);
+      border-bottom-color: rgba(56, 189, 248, 0.2);
+    }
+
+    .ops-row.is-fade-1 { opacity: 0.88; }
+    .ops-row.is-fade-2 { opacity: 0.76; }
+
+    .ev-ts {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.03em;
+    }
+
+    .ev-node {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ev-node.local { color: var(--accent-secondary); }
+    .ev-node.warn { color: var(--status-warn); }
+    .ev-node.err { color: var(--status-error); }
+
+    /* Crisp Color-Coded Verb Pills */
+    .verb {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 19px;
+      width: 78px;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.09em;
+      border-radius: 2px;
+      border: 1px solid transparent;
+    }
+
+    .verb-exec {
+      color: var(--accent-primary);
+      background: rgba(0, 229, 255, 0.11);
+      border-color: rgba(0, 229, 255, 0.45);
+    }
+
+    .verb-edit {
+      color: var(--accent-secondary);
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .verb-tool {
+      color: var(--status-active);
+      background: rgba(16, 245, 160, 0.10);
+      border-color: rgba(16, 245, 160, 0.42);
+    }
+
+    .verb-agent {
+      color: #05080D;
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.28);
+    }
+
+    .verb-checkpoint {
+      color: var(--text-primary);
+      background: rgba(228, 241, 255, 0.11);
+      border-color: rgba(123, 152, 184, 0.55);
+      font-size: 8.5px;
+      letter-spacing: 0.08em;
+    }
+
+    .verb-err {
+      color: var(--status-error);
+      background: rgba(255, 71, 105, 0.16);
+      border-color: rgba(255, 71, 105, 0.65);
+    }
+
+    .ev-proj {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 1px 6px;
+      background: rgba(14, 26, 43, 0.85);
+      border: 1px solid rgba(23, 50, 77, 0.75);
+      border-radius: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ev-msg {
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ev-msg .path {
+      color: var(--accent-secondary);
+    }
+
+    .ev-msg .cmd {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .ev-msg .dim {
+      color: var(--text-secondary);
+    }
+
+    .ev-msg .diff-add {
+      color: var(--status-active);
+      font-weight: 600;
+    }
+
+    .ev-msg .diff-del {
+      color: var(--status-error);
+      font-weight: 600;
+    }
+
+    .ev-msg .err-txt {
+      color: #FF8AA0;
+    }
+
+    .ev-msg .warn-txt {
+      color: var(--status-warn);
+      font-weight: 600;
+    }
+
+    .ev-meta {
+      text-align: right;
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .ev-meta.ok { color: var(--status-active); }
+    .ev-meta.cyan { color: var(--accent-primary); font-weight: 700; }
+    .ev-meta.warn { color: var(--status-warn); }
+    .ev-meta.err { color: var(--status-error); font-weight: 700; }
+
+    .waterfall-footer {
+      position: relative;
+      z-index: 5;
+      height: 24px;
+      min-height: 24px;
+      padding: 0 14px;
+      background: rgba(10, 17, 28, 0.96);
+      border-top: 1px solid var(--panel-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+    }
+
+    .waterfall-footer .hi {
+      color: var(--text-secondary);
+    }
+
+    /* ============================================================
+       KEYFRAMES (All start visible & sharp at t=0)
+       ============================================================ */
+    @keyframes dotPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.88); }
+    }
+
+    @keyframes radarPulse {
+      0% { transform: scale(0.95); opacity: 0.62; }
+      75% { transform: scale(1.38); opacity: 0.06; }
+      100% { transform: scale(1.42); opacity: 0; }
+    }
+
+    @keyframes warnPulse {
+      0% { transform: scale(0.96); opacity: 0.72; }
+      70% { transform: scale(1.44); opacity: 0.08; }
+      100% { transform: scale(1.48); opacity: 0; }
+    }
+
+    @keyframes softPulse {
+      0% { transform: scale(0.96); opacity: 0.5; }
+      75% { transform: scale(1.32); opacity: 0.05; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes spinFast {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes blinkCursor {
+      0% { opacity: 1; }
+      50% { opacity: 0.18; }
+      100% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-frame">
+    <!-- ======================================================
+         TOP SLIM TELEMETRY RAIL (44px)
+         ====================================================== -->
+    <header class="top-rail">
+      <div class="rail-left">
+        <div class="brand">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polygon points="12,1.5 21,6.7 21,17.3 12,22.5 3,17.3 3,6.7" stroke="#00E5FF" stroke-width="1.5" fill="rgba(0,229,255,0.09)" />
+            <polygon points="12,5.5 17.6,8.75 17.6,15.25 12,18.5 6.4,15.25 6.4,8.75" stroke="#38BDF8" stroke-width="1" fill="none" opacity="0.7" />
+            <circle cx="12" cy="12" r="2.6" fill="#00E5FF" />
+          </svg>
+          <span class="brand-wordmark">VIGILIA</span>
+        </div>
+        <span class="rail-sep"></span>
+        <span class="concept-tag">CONCEPT B · ASYMMETRIC CONSTELLATION</span>
+      </div>
+
+      <div class="rail-center">
+        <div class="ops-pill">
+          <span class="live-dot"></span>
+          <span>ACTIVE OPS</span>
+        </div>
+        <div class="fleet-readout">
+          <span class="metric">CPU <span class="val-cyan">50%</span></span>
+          <span class="dot-div">·</span>
+          <span class="metric">GPU <span class="val-warn">69%</span></span>
+          <span class="dot-div">·</span>
+          <span class="metric"><span class="val-green">6 AGENTS</span></span>
+        </div>
+      </div>
+
+      <div class="rail-right">
+        <div class="rail-meta">
+          <span>MESH <strong>4/5</strong></span>
+          <span>·</span>
+          <span>OLED SHIFT <strong>+2px</strong></span>
+        </div>
+        <span class="rail-sep"></span>
+        <div class="clock-box">
+          <span class="clock-date">2026-12-08</span>
+          <span class="clock-time">18:42:07</span>
+          <span class="clock-tz">UTC</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================
+         MAIN ASYMMETRIC WORKSPACE (LEFT 38% / RIGHT 62%)
+         ====================================================== -->
+    <main class="workspace">
+      <!-- ==================== LEFT COLUMN (38%) ==================== -->
+      <section class="col-left">
+        <!-- Top Half: Radial / Orbital Fleet Constellation -->
+        <div class="panel constellation-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tick"></span>
+              <span>FLEET CONSTELLATION · ORBITAL MESH</span>
+            </div>
+            <div class="panel-meta">
+              <span>HUB <span class="hi">WORKSTATION</span></span>
+              <span>·</span>
+              <span>RTT <span class="ok">6–12ms</span></span>
+            </div>
+          </div>
+
+          <div class="constellation-stage">
+            <svg class="constellation-svg" viewBox="0 0 592 390" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <radialGradient id="hubGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.34" />
+                  <stop offset="48%" stop-color="#00E5FF" stop-opacity="0.11" />
+                  <stop offset="100%" stop-color="#00E5FF" stop-opacity="0" />
+                </radialGradient>
+
+                <radialGradient id="warnGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#FFB020" stop-opacity="0.36" />
+                  <stop offset="55%" stop-color="#FFB020" stop-opacity="0.10" />
+                  <stop offset="100%" stop-color="#FFB020" stop-opacity="0" />
+                </radialGradient>
+
+                <radialGradient id="greenGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#10F5A0" stop-opacity="0.28" />
+                  <stop offset="60%" stop-color="#10F5A0" stop-opacity="0.06" />
+                  <stop offset="100%" stop-color="#10F5A0" stop-opacity="0" />
+                </radialGradient>
+
+                <radialGradient id="skyGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24" />
+                  <stop offset="60%" stop-color="#38BDF8" stop-opacity="0.05" />
+                  <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+                </radialGradient>
+
+                <linearGradient id="linkDarkHorse" x1="296" y1="196" x2="468" y2="104" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.9" />
+                  <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.85" />
+                  <stop offset="100%" stop-color="#FFB020" stop-opacity="0.95" />
+                </linearGradient>
+
+                <linearGradient id="linkGrogu" x1="296" y1="196" x2="122" y2="102" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.9" />
+                  <stop offset="100%" stop-color="#10F5A0" stop-opacity="0.9" />
+                </linearGradient>
+
+                <linearGradient id="linkLore" x1="296" y1="196" x2="136" y2="294" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.78" />
+                  <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.78" />
+                </linearGradient>
+
+                <linearGradient id="sweepGrad" x1="296" y1="196" x2="445" y2="120" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.14" />
+                  <stop offset="100%" stop-color="#00E5FF" stop-opacity="0" />
+                </linearGradient>
+
+                <filter id="glowSoft" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3.2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+
+                <!-- Curved Bezier Link Paths -->
+                <path id="path-dh" d="M 296 196 Q 366 116 468 104" />
+                <path id="path-grogu" d="M 296 196 Q 222 114 122 102" />
+                <path id="path-lore" d="M 296 196 Q 224 274 136 294" />
+                <path id="path-darth" d="M 296 196 Q 378 272 466 292" />
+              </defs>
+
+              <!-- Tactical Range Rings & Axis Crosshairs -->
+              <g stroke="#0E1A2B" stroke-width="1" fill="none">
+                <line x1="20" y1="196" x2="572" y2="196" stroke-dasharray="3 5" />
+                <line x1="296" y1="16" x2="296" y2="374" stroke-dasharray="3 5" />
+                <circle cx="296" cy="196" r="76" stroke="#17324D" stroke-opacity="0.55" />
+                <circle cx="296" cy="196" r="136" stroke="#17324D" stroke-opacity="0.45" stroke-dasharray="4 4" />
+                <circle cx="296" cy="196" r="196" stroke="#17324D" stroke-opacity="0.42" />
+                <circle cx="296" cy="196" r="246" stroke="#0E1A2B" stroke-opacity="0.85" />
+              </g>
+
+              <!-- Subtle Rotating Radar Sweep Sector -->
+              <g class="radar-sweep">
+                <path d="M 296 196 L 454 114 A 178 178 0 0 1 474 196 Z" fill="url(#sweepGrad)" opacity="0.6" />
+              </g>
+
+              <!-- Compass Degree Ticks -->
+              <g fill="#455E7A" font-size="8.5" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace" letter-spacing="0.1em">
+                <text x="296" y="20" text-anchor="middle">000°</text>
+                <text x="296" y="382" text-anchor="middle">180°</text>
+                <text x="24" y="199" text-anchor="start">270°</text>
+                <text x="568" y="199" text-anchor="end">090°</text>
+              </g>
+
+              <!-- Curved Bezier Data Links -->
+              <!-- Dark Horse Link (12ms) -->
+              <use href="#path-dh" fill="none" stroke="url(#linkDarkHorse)" stroke-width="5.5" opacity="0.14" />
+              <use href="#path-dh" fill="none" stroke="url(#linkDarkHorse)" stroke-width="1.8" />
+              <circle r="3.2" fill="#FFB020" filter="url(#glowSoft)">
+                <animateMotion dur="2.2s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear">
+                  <mpath href="#path-dh" />
+                </animateMotion>
+              </circle>
+              <circle r="2.4" fill="#00E5FF" opacity="0.9">
+                <animateMotion dur="2.2s" begin="-1.1s" repeatCount="indefinite">
+                  <mpath href="#path-dh" />
+                </animateMotion>
+              </circle>
+
+              <!-- Grogu Link (9ms) -->
+              <use href="#path-grogu" fill="none" stroke="url(#linkGrogu)" stroke-width="5" opacity="0.13" />
+              <use href="#path-grogu" fill="none" stroke="url(#linkGrogu)" stroke-width="1.7" />
+              <circle r="2.8" fill="#10F5A0" filter="url(#glowSoft)">
+                <animateMotion dur="2.8s" repeatCount="indefinite">
+                  <mpath href="#path-grogu" />
+                </animateMotion>
+              </circle>
+
+              <!-- Lore Link (6ms) -->
+              <use href="#path-lore" fill="none" stroke="url(#linkLore)" stroke-width="4.5" opacity="0.12" />
+              <use href="#path-lore" fill="none" stroke="url(#linkLore)" stroke-width="1.5" />
+              <circle r="2.4" fill="#38BDF8" filter="url(#glowSoft)">
+                <animateMotion dur="3.4s" repeatCount="indefinite">
+                  <mpath href="#path-lore" />
+                </animateMotion>
+              </circle>
+
+              <!-- Darth Dashed Dimmed Tether (NO TELEMETRY) -->
+              <use href="#path-darth" fill="none" stroke="#475569" stroke-width="1.4" stroke-dasharray="5 5" opacity="0.72" />
+
+              <!-- Latency Badges Along Arcs -->
+              <!-- 12ms Dark Horse -->
+              <g transform="translate(373, 126)">
+                <rect x="-22" y="-10" width="44" height="19" rx="2" fill="#05080D" stroke="#FFB020" stroke-opacity="0.65" stroke-width="1" />
+                <text x="0" y="3" text-anchor="middle" fill="#FFB020" font-size="9.5" font-weight="700" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">12ms</text>
+              </g>
+
+              <!-- 9ms Grogu -->
+              <g transform="translate(216, 126)">
+                <rect x="-20" y="-10" width="40" height="19" rx="2" fill="#05080D" stroke="#10F5A0" stroke-opacity="0.58" stroke-width="1" />
+                <text x="0" y="3" text-anchor="middle" fill="#10F5A0" font-size="9.5" font-weight="700" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">9ms</text>
+              </g>
+
+              <!-- 6ms Lore -->
+              <g transform="translate(218, 266)">
+                <rect x="-20" y="-10" width="40" height="19" rx="2" fill="#05080D" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1" />
+                <text x="0" y="3" text-anchor="middle" fill="#38BDF8" font-size="9.5" font-weight="700" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">6ms</text>
+              </g>
+
+              <!-- NO TELEMETRY Darth -->
+              <g transform="translate(405, 256)">
+                <rect x="-42" y="-9.5" width="84" height="19" rx="2" fill="#05080D" stroke="#64748B" stroke-dasharray="3 2" stroke-width="1" />
+                <text x="0" y="3" text-anchor="middle" fill="#7B98B8" font-size="8.2" font-weight="700" letter-spacing="0.06em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">NO TELEMETRY</text>
+              </g>
+
+              <!-- ================================================
+                   NODE: CENTRAL HUB — WORKSTATION (296, 196)
+                   ================================================ -->
+              <g>
+                <circle cx="296" cy="196" r="66" fill="url(#hubGlow)" />
+                <!-- Static load-scaled ring + animated outer pulse -->
+                <circle cx="296" cy="196" r="42" fill="none" stroke="#00E5FF" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="6 4" />
+                <circle class="pulse-ring-hub" cx="296" cy="196" r="44" fill="none" stroke="#00E5FF" stroke-width="1.4" />
+                <!-- Load progress arc (GPU 78% / CPU 68%) -->
+                <circle cx="296" cy="196" r="34" fill="#0A111C" stroke="#17324D" stroke-width="2.5" />
+                <circle cx="296" cy="196" r="34" fill="none" stroke="#00E5FF" stroke-width="2.8"
+                        stroke-dasharray="166 214" stroke-dashoffset="0" transform="rotate(-90 296 196)" filter="url(#glowSoft)" />
+                <!-- Inner Hex Core -->
+                <polygon points="296,170 318.5,183 318.5,209 296,222 273.5,209 273.5,183"
+                         fill="#071321" stroke="#00E5FF" stroke-width="1.4" />
+                <circle cx="296" cy="196" r="6.5" fill="#00E5FF" filter="url(#glowSoft)" />
+                <circle cx="296" cy="196" r="2.5" fill="#E4F1FF" />
+
+                <!-- Label Pill below hub -->
+                <rect x="241" y="229" width="110" height="31" rx="2" fill="rgba(5,8,13,0.92)" stroke="#00E5FF" stroke-opacity="0.58" stroke-width="1" />
+                <text x="296" y="242" text-anchor="middle" fill="#E4F1FF" font-size="10.5" font-weight="800" letter-spacing="0.1em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">WORKSTATION</text>
+                <text x="296" y="254" text-anchor="middle" fill="#00E5FF" font-size="8.5" font-weight="600" letter-spacing="0.06em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">HUB · 4 AGT · 68%</text>
+              </g>
+
+              <!-- ================================================
+                   NODE: DARK HORSE (468, 104) — HIGH GPU (94%)
+                   ================================================ -->
+              <g>
+                <circle cx="468" cy="104" r="54" fill="url(#warnGlow)" />
+                <!-- Large pulse ring scaled by high 94% GPU load -->
+                <circle cx="468" cy="104" r="33" fill="none" stroke="#FFB020" stroke-opacity="0.45" stroke-width="1.2" />
+                <circle class="pulse-ring-dh" cx="468" cy="104" r="34" fill="none" stroke="#FFB020" stroke-width="1.5" />
+                <circle cx="468" cy="104" r="24" fill="#0A111C" stroke="#17324D" stroke-width="2.5" />
+                <circle cx="468" cy="104" r="24" fill="none" stroke="#FFB020" stroke-width="2.8"
+                        stroke-dasharray="142 151" transform="rotate(-90 468 104)" filter="url(#glowSoft)" />
+                <polygon points="468,89 481,96.5 481,111.5 468,119 455,111.5 455,96.5"
+                         fill="#171108" stroke="#FFB020" stroke-width="1.3" />
+                <circle cx="468" cy="104" r="4.5" fill="#FFB020" />
+
+                <!-- Label -->
+                <rect x="412" y="134" width="112" height="31" rx="2" fill="rgba(5,8,13,0.92)" stroke="#FFB020" stroke-opacity="0.6" stroke-width="1" />
+                <text x="468" y="147" text-anchor="middle" fill="#E4F1FF" font-size="10" font-weight="800" letter-spacing="0.08em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">DARK HORSE</text>
+                <text x="468" y="159" text-anchor="middle" fill="#FFB020" font-size="8.5" font-weight="700" letter-spacing="0.05em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">GPU 94% · HIGH</text>
+              </g>
+
+              <!-- ================================================
+                   NODE: GROGU (122, 102) — ACTIVE (CPU 42% / GPU 66%)
+                   ================================================ -->
+              <g>
+                <circle cx="122" cy="102" r="44" fill="url(#greenGlow)" />
+                <circle cx="122" cy="102" r="28" fill="none" stroke="#10F5A0" stroke-opacity="0.34" stroke-width="1.1" />
+                <circle class="pulse-ring-grogu" cx="122" cy="102" r="29" fill="none" stroke="#10F5A0" stroke-width="1.3" />
+                <circle cx="122" cy="102" r="21" fill="#0A111C" stroke="#17324D" stroke-width="2.2" />
+                <circle cx="122" cy="102" r="21" fill="none" stroke="#10F5A0" stroke-width="2.4"
+                        stroke-dasharray="87 132" transform="rotate(-90 122 102)" />
+                <circle cx="122" cy="102" r="10.5" fill="#071812" stroke="#10F5A0" stroke-width="1.2" />
+                <circle cx="122" cy="102" r="3.8" fill="#10F5A0" />
+
+                <!-- Label -->
+                <rect x="70" y="130" width="104" height="31" rx="2" fill="rgba(5,8,13,0.92)" stroke="#10F5A0" stroke-opacity="0.48" stroke-width="1" />
+                <text x="122" y="143" text-anchor="middle" fill="#E4F1FF" font-size="10" font-weight="800" letter-spacing="0.08em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">GROGU</text>
+                <text x="122" y="155" text-anchor="middle" fill="#10F5A0" font-size="8.5" font-weight="600" letter-spacing="0.05em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">GPU 66% · 1 AGT</text>
+              </g>
+
+              <!-- ================================================
+                   NODE: LORE (136, 294) — CALM (CPU 28% / GPU 38%)
+                   ================================================ -->
+              <g>
+                <circle cx="136" cy="294" r="36" fill="url(#skyGlow)" />
+                <circle cx="136" cy="294" r="24" fill="none" stroke="#38BDF8" stroke-opacity="0.3" stroke-width="1" />
+                <circle class="pulse-ring-lore" cx="136" cy="294" r="24" fill="none" stroke="#38BDF8" stroke-width="1.2" />
+                <circle cx="136" cy="294" r="18" fill="#0A111C" stroke="#17324D" stroke-width="2" />
+                <circle cx="136" cy="294" r="18" fill="none" stroke="#38BDF8" stroke-width="2.2"
+                        stroke-dasharray="43 114" transform="rotate(-90 136 294)" />
+                <circle cx="136" cy="294" r="8.5" fill="#081524" stroke="#38BDF8" stroke-width="1.1" />
+                <circle cx="136" cy="294" r="3.2" fill="#38BDF8" />
+
+                <!-- Label -->
+                <rect x="86" y="319" width="100" height="31" rx="2" fill="rgba(5,8,13,0.92)" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1" />
+                <text x="136" y="332" text-anchor="middle" fill="#E4F1FF" font-size="10" font-weight="800" letter-spacing="0.08em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">LORE</text>
+                <text x="136" y="344" text-anchor="middle" fill="#38BDF8" font-size="8.5" font-weight="600" letter-spacing="0.05em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">CPU 28% · RELAY</text>
+              </g>
+
+              <!-- ================================================
+                   NODE: DARTH (466, 292) — OFFLINE
+                   ================================================ -->
+              <g opacity="0.78">
+                <circle cx="466" cy="292" r="22" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4" />
+                <circle cx="466" cy="292" r="15" fill="#0A111C" stroke="#475569" stroke-width="1.4" />
+                <line x1="461" y1="287" x2="471" y2="297" stroke="#475569" stroke-width="1.6" />
+                <line x1="471" y1="287" x2="461" y2="297" stroke="#475569" stroke-width="1.6" />
+
+                <!-- Label -->
+                <rect x="415" y="319" width="102" height="31" rx="2" fill="rgba(5,8,13,0.88)" stroke="#475569" stroke-dasharray="3 2" stroke-width="1" />
+                <text x="466" y="332" text-anchor="middle" fill="#7B98B8" font-size="10" font-weight="700" letter-spacing="0.08em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">DARTH</text>
+                <text x="466" y="344" text-anchor="middle" fill="#475569" font-size="8.5" font-weight="600" letter-spacing="0.05em" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace">OFFLINE · 4h AGO</text>
+              </g>
+
+              <!-- Corner Tactical Micro-Legend -->
+              <g font-size="8.5" fill="#455E7A" font-family="JetBrains Mono, Cascadia Code, Consolas, monospace" letter-spacing="0.08em">
+                <text x="14" y="376">RING RADIUS ∝ LOAD</text>
+                <text x="578" y="376" text-anchor="end">QUIC MESH · ED25519</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Bottom Half: Compact Vertical Stack of All 5 Node Telemetry Strips -->
+        <div class="panel nodes-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tick"></span>
+              <span>NODE TELEMETRY STACK</span>
+            </div>
+            <div class="panel-meta">
+              <span>CPU · RAM · GPU</span>
+              <span>·</span>
+              <span>60s TREND</span>
+              <span>·</span>
+              <span>AGENTS</span>
+            </div>
+          </div>
+
+          <div class="node-stack">
+            <!-- 1. WORKSTATION -->
+            <div class="node-strip is-local">
+              <div class="node-id">
+                <div class="node-name-row">
+                  <span class="n-dot cyan"></span>
+                  <span class="node-name">WORKSTATION</span>
+                </div>
+                <div class="node-sub-row">
+                  <span class="node-arch">WIN11 · RTX 4090 · HUB</span>
+                </div>
+              </div>
+
+              <div class="micro-bars">
+                <div class="mbar-row">
+                  <span class="mbar-lbl">CPU</span>
+                  <div class="mbar-track"><div class="mbar-fill cyan" style="width: 68%;"></div></div>
+                  <span class="mbar-val hi">68%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">RAM</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 61%;"></div></div>
+                  <span class="mbar-val">61%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">GPU</span>
+                  <div class="mbar-track"><div class="mbar-fill cyan" style="width: 78%;"></div></div>
+                  <span class="mbar-val hi">78%</span>
+                </div>
+              </div>
+
+              <div class="spark-wrap">
+                <svg class="spark-svg" viewBox="0 0 92 28">
+                  <defs>
+                    <linearGradient id="spCyan" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.32" />
+                      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points="0,28 0,16 12,14 24,17 36,11 48,13 60,9 72,11 84,7 89,8 89,28" fill="url(#spCyan)" />
+                  <polyline points="0,16 12,14 24,17 36,11 48,13 60,9 72,11 84,7 89,8" fill="none" stroke="#00E5FF" stroke-width="1.5" />
+                  <circle cx="89" cy="8" r="2.2" fill="#00E5FF" />
+                </svg>
+                <span class="spark-meta">64°C · 292W</span>
+              </div>
+
+              <div class="agent-badge active">
+                <span class="agent-num">4</span>
+                <span class="agent-lbl">AGENTS</span>
+              </div>
+            </div>
+
+            <!-- 2. DARK HORSE (HIGH GPU WARNING) -->
+            <div class="node-strip is-warn">
+              <div class="node-id">
+                <div class="node-name-row">
+                  <span class="n-dot amber"></span>
+                  <span class="node-name">Dark Horse</span>
+                </div>
+                <div class="node-sub-row">
+                  <span class="warn-pill">HIGH GPU</span>
+                  <span class="node-arch">LINUX · 12ms</span>
+                </div>
+              </div>
+
+              <div class="micro-bars">
+                <div class="mbar-row">
+                  <span class="mbar-lbl">CPU</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 62%;"></div></div>
+                  <span class="mbar-val">62%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">RAM</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 74%;"></div></div>
+                  <span class="mbar-val">74%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">GPU</span>
+                  <div class="mbar-track"><div class="mbar-fill amber" style="width: 94%;"></div></div>
+                  <span class="mbar-val warn">94%</span>
+                </div>
+              </div>
+
+              <div class="spark-wrap">
+                <svg class="spark-svg" viewBox="0 0 92 28">
+                  <defs>
+                    <linearGradient id="spAmber" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#FFB020" stop-opacity="0.36" />
+                      <stop offset="100%" stop-color="#FFB020" stop-opacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points="0,28 0,15 12,12 24,10 36,9 48,6 60,5 72,4 84,3 89,4 89,28" fill="url(#spAmber)" />
+                  <polyline points="0,15 12,12 24,10 36,9 48,6 60,5 72,4 84,3 89,4" fill="none" stroke="#FFB020" stroke-width="1.6" />
+                  <circle cx="89" cy="4" r="2.3" fill="#FFB020" />
+                </svg>
+                <span class="spark-meta" style="color: #FFB020;">81°C · 418W</span>
+              </div>
+
+              <div class="agent-badge warn">
+                <span class="agent-num">1</span>
+                <span class="agent-lbl">AGENT</span>
+              </div>
+            </div>
+
+            <!-- 3. GROGU -->
+            <div class="node-strip is-active">
+              <div class="node-id">
+                <div class="node-name-row">
+                  <span class="n-dot green"></span>
+                  <span class="node-name">Grogu</span>
+                </div>
+                <div class="node-sub-row">
+                  <span class="node-arch">MACOS · M3 MAX · 9ms</span>
+                </div>
+              </div>
+
+              <div class="micro-bars">
+                <div class="mbar-row">
+                  <span class="mbar-lbl">CPU</span>
+                  <div class="mbar-track"><div class="mbar-fill green" style="width: 42%;"></div></div>
+                  <span class="mbar-val">42%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">RAM</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 55%;"></div></div>
+                  <span class="mbar-val">55%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">GPU</span>
+                  <div class="mbar-track"><div class="mbar-fill green" style="width: 66%;"></div></div>
+                  <span class="mbar-val hi">66%</span>
+                </div>
+              </div>
+
+              <div class="spark-wrap">
+                <svg class="spark-svg" viewBox="0 0 92 28">
+                  <defs>
+                    <linearGradient id="spGreen" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#10F5A0" stop-opacity="0.28" />
+                      <stop offset="100%" stop-color="#10F5A0" stop-opacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points="0,28 0,19 12,17 24,15 36,16 48,13 60,12 72,14 84,11 89,12 89,28" fill="url(#spGreen)" />
+                  <polyline points="0,19 12,17 24,15 36,16 48,13 60,12 72,14 84,11 89,12" fill="none" stroke="#10F5A0" stroke-width="1.5" />
+                  <circle cx="89" cy="12" r="2.1" fill="#10F5A0" />
+                </svg>
+                <span class="spark-meta">56°C · METAL3</span>
+              </div>
+
+              <div class="agent-badge green">
+                <span class="agent-num">1</span>
+                <span class="agent-lbl">AGENT</span>
+              </div>
+            </div>
+
+            <!-- 4. LORE -->
+            <div class="node-strip is-calm">
+              <div class="node-id">
+                <div class="node-name-row">
+                  <span class="n-dot sky"></span>
+                  <span class="node-name">Lore</span>
+                </div>
+                <div class="node-sub-row">
+                  <span class="node-arch">MACOS · M2 PRO · 6ms</span>
+                </div>
+              </div>
+
+              <div class="micro-bars">
+                <div class="mbar-row">
+                  <span class="mbar-lbl">CPU</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 28%;"></div></div>
+                  <span class="mbar-val">28%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">RAM</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 38%;"></div></div>
+                  <span class="mbar-val">38%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">GPU</span>
+                  <div class="mbar-track"><div class="mbar-fill sky" style="width: 38%;"></div></div>
+                  <span class="mbar-val">38%</span>
+                </div>
+              </div>
+
+              <div class="spark-wrap">
+                <svg class="spark-svg" viewBox="0 0 92 28">
+                  <defs>
+                    <linearGradient id="spSky" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22" />
+                      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <polygon points="0,28 0,21 14,20 28,22 42,19 56,20 70,18 84,19 89,18 89,28" fill="url(#spSky)" />
+                  <polyline points="0,21 14,20 28,22 42,19 56,20 70,18 84,19 89,18" fill="none" stroke="#38BDF8" stroke-width="1.4" />
+                  <circle cx="89" cy="18" r="2" fill="#38BDF8" />
+                </svg>
+                <span class="spark-meta">43°C · RELAY</span>
+              </div>
+
+              <div class="agent-badge">
+                <span class="agent-num" style="color: #7B98B8;">0</span>
+                <span class="agent-lbl">IDLE</span>
+              </div>
+            </div>
+
+            <!-- 5. DARTH (OFFLINE) -->
+            <div class="node-strip is-offline">
+              <div class="node-id">
+                <div class="node-name-row">
+                  <span class="n-dot offline"></span>
+                  <span class="node-name">Darth</span>
+                </div>
+                <div class="node-sub-row">
+                  <span class="offline-pill">NO TELEMETRY</span>
+                </div>
+              </div>
+
+              <div class="micro-bars">
+                <div class="mbar-row">
+                  <span class="mbar-lbl">CPU</span>
+                  <div class="mbar-track"></div>
+                  <span class="mbar-val muted">--%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">RAM</span>
+                  <div class="mbar-track"></div>
+                  <span class="mbar-val muted">--%</span>
+                </div>
+                <div class="mbar-row">
+                  <span class="mbar-lbl">GPU</span>
+                  <div class="mbar-track"></div>
+                  <span class="mbar-val muted">--%</span>
+                </div>
+              </div>
+
+              <div class="spark-wrap">
+                <svg class="spark-svg" viewBox="0 0 92 28">
+                  <line x1="0" y1="18" x2="90" y2="18" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4" />
+                </svg>
+                <span class="spark-meta">LAST 4h AGO</span>
+              </div>
+
+              <div class="agent-badge offline">
+                <span class="agent-num">--</span>
+                <span class="agent-lbl">OFFLINE</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RIGHT COLUMN (62%) ==================== -->
+      <section class="col-right">
+        <!-- Top ~36%: Bold Mission Spotlight Hero -->
+        <div class="panel hero-panel">
+          <div class="hero-body">
+            <div class="hero-top-row">
+              <div class="hero-badges">
+                <span class="digest-badge">[LLM DIGEST]</span>
+                <span class="hero-kicker">MISSION SPOTLIGHT · UPDATED 14s AGO</span>
+              </div>
+              <div class="hero-stats">
+                <span>THREADS <strong>3 ACTIVE</strong></span>
+                <span>·</span>
+                <span>FLEET <span class="ok">6 AGENTS</span></span>
+                <span>·</span>
+                <span>BRANCHES <strong>3</strong></span>
+              </div>
+            </div>
+
+            <div class="hero-headline-block">
+              <h1 class="hero-headline">
+                Building <span class="accent-word">Vigilia</span> dual-native Cyberdeck screen saver &amp; Rust fleet telemetry daemon
+              </h1>
+              <p class="hero-subcopy">
+                Converging Metal 3 &amp; Direct2D HUD geometry, verifying zero-copy IPC frame snapshots across 4 online peers, and profiling NVML GPU pressure on Dark Horse.
+              </p>
+            </div>
+
+            <!-- Active Thread Pills -->
+            <div class="thread-pills">
+              <div class="thread-pill primary">
+                <div class="tp-top">
+                  <span class="tp-name"><span class="n-dot cyan"></span>vigilia-hud</span>
+                  <span class="tp-branch">feat/constellation-hud</span>
+                </div>
+                <div class="tp-bottom">
+                  <span class="tp-provider">CLAUDE 3.7 · WORKSTATION</span>
+                  <span class="tp-agents">3 SUBAGENTS</span>
+                </div>
+              </div>
+
+              <div class="thread-pill">
+                <div class="tp-top">
+                  <span class="tp-name"><span class="n-dot green"></span>vigilia-daemon</span>
+                  <span class="tp-branch">feat/ipc-ringbuf</span>
+                </div>
+                <div class="tp-bottom">
+                  <span class="tp-provider">CODEX O3 · WORKSTATION</span>
+                  <span class="tp-agents">1 SUBAGENT</span>
+                </div>
+              </div>
+
+              <div class="thread-pill warn">
+                <div class="tp-top">
+                  <span class="tp-name"><span class="n-dot amber"></span>nvml-collector</span>
+                  <span class="tp-branch">fix/gpu-throttle</span>
+                </div>
+                <div class="tp-bottom">
+                  <span class="tp-provider">GEMINI 2.5 · DARK HORSE</span>
+                  <span class="tp-agents warn">1 SUBAGENT</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact Remote Peer Work Summary Strip -->
+            <div class="peer-strip">
+              <span class="peer-strip-lbl">REMOTE PEERS</span>
+              <span class="peer-item">
+                <span class="n-dot amber"></span>
+                <span class="p-host amber">Dark Horse</span>
+                <span>fp8-quantize bench (GPU 94%)</span>
+              </span>
+              <span class="peer-div">|</span>
+              <span class="peer-item">
+                <span class="n-dot green"></span>
+                <span class="p-host green">Grogu</span>
+                <span>Metal 3 bloom &amp; scanline pass</span>
+              </span>
+              <span class="peer-div">|</span>
+              <span class="peer-item">
+                <span class="n-dot sky"></span>
+                <span class="p-host sky">Lore</span>
+                <span>QUIC relay healthy (6ms)</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom ~64%: Tall Live Ops Code Stream Waterfall -->
+        <div class="panel waterfall-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="tick"></span>
+              <span>LIVE OPS WATERFALL · TERMINAL STREAM</span>
+              <div class="filter-pills">
+                <span class="f-pill is-on">ALL</span>
+                <span class="f-pill">EXEC</span>
+                <span class="f-pill">EDIT</span>
+                <span class="f-pill">TOOL</span>
+                <span class="f-pill">AGENT</span>
+                <span class="f-pill">ERR</span>
+              </div>
+            </div>
+            <div class="panel-meta">
+              <span>RATE <span class="hi">14.2 EV/M</span></span>
+              <span>·</span>
+              <span>IPC RING <span class="ok">SYNCED</span></span>
+            </div>
+          </div>
+
+          <div class="waterfall-wrap">
+            <!-- Active Spinner / Running Command Row -->
+            <div class="active-cmd-row">
+              <span class="spinner-wrap">
+                <span class="hud-spinner"></span>
+                <span>LIVE</span>
+              </span>
+              <span class="ev-node local">WORKSTATION</span>
+              <span class="verb verb-exec">EXEC</span>
+              <span class="ev-proj">vigilia-daemon</span>
+              <span class="ev-msg">
+                <span class="cmd">cargo test --workspace --release -- --nocapture</span><span class="cursor-block"></span>
+              </span>
+              <span class="ev-meta cyan">00:04.8</span>
+            </div>
+
+            <!-- Live Ops Stream Rows (14 crisp rows, zero clipping) -->
+            <div class="ops-feed">
+              <div class="ops-row">
+                <span class="ev-ts">18:42:04</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-edit">EDIT</span>
+                <span class="ev-proj">vigilia-hud</span>
+                <span class="ev-msg"><span class="path">win-d2d/src/constellation.cpp</span> <span class="dim">— bezier link pass</span> <span class="diff-add">+142</span> <span class="diff-del">-18</span></span>
+                <span class="ev-meta">142ms</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:59</span>
+                <span class="ev-node">GROGU</span>
+                <span class="verb verb-tool">TOOL</span>
+                <span class="ev-proj">vigilia-metal</span>
+                <span class="ev-msg">xcrun metal <span class="path">ScanlineBloom.metal</span> <span class="dim">→ VigiliaHUD.metallib (0 warn)</span></span>
+                <span class="ev-meta ok">OK · 0.9s</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:52</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-agent">AGENT</span>
+                <span class="ev-proj">vigilia-hud</span>
+                <span class="ev-msg">Spawned <span class="path">hud-verifier</span> <span class="dim">— 1600×900 layout parity vs Direct2D spec</span></span>
+                <span class="ev-meta cyan">ACTIVE</span>
+              </div>
+
+              <div class="ops-row is-checkpoint">
+                <span class="ev-ts">18:41:44</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-checkpoint">CHECKPOINT</span>
+                <span class="ev-proj">vigilia-daemon</span>
+                <span class="ev-msg"><span class="cmd">Snapshot #418</span> <span class="dim">— zero-copy IPC ring passed 50k fuzz frames</span></span>
+                <span class="ev-meta ok">9f4c2a1</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:37</span>
+                <span class="ev-node warn">DARK HORSE</span>
+                <span class="verb verb-exec">EXEC</span>
+                <span class="ev-proj">nvml-collector</span>
+                <span class="ev-msg">nvml_probe --250ms <span class="dim">→</span> <span class="warn-txt">GPU0 94% · 81°C · 418W (headroom 4°C)</span></span>
+                <span class="ev-meta warn">WARN</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:28</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-edit">EDIT</span>
+                <span class="ev-proj">vigilia-daemon</span>
+                <span class="ev-msg"><span class="path">vigilia-ipc/src/frame.rs</span> <span class="dim">— align frame to 64B cacheline</span> <span class="diff-add">+38</span> <span class="diff-del">-11</span></span>
+                <span class="ev-meta">88ms</span>
+              </div>
+
+              <div class="ops-row is-err">
+                <span class="ev-ts">18:41:19</span>
+                <span class="ev-node err">DARTH</span>
+                <span class="verb verb-err">ERR</span>
+                <span class="ev-proj">fleet-mesh</span>
+                <span class="ev-msg"><span class="err-txt">quic://darth.lan:9420 heartbeat timeout (3/3) — marked OFFLINE</span></span>
+                <span class="ev-meta err">TIMEOUT</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:11</span>
+                <span class="ev-node">GROGU</span>
+                <span class="verb verb-edit">EDIT</span>
+                <span class="ev-proj">vigilia-metal</span>
+                <span class="ev-msg"><span class="path">VigiliaSaver/OLEDShiftPass.swift</span> <span class="dim">— 60s drift ±6px</span> <span class="diff-add">+64</span> <span class="diff-del">-9</span></span>
+                <span class="ev-meta">112ms</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:41:03</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-tool">TOOL</span>
+                <span class="ev-proj">vigilia-proto</span>
+                <span class="ev-msg">schema_validate <span class="path">protocol/palettes.json</span> <span class="dim">— cyan, amber, emerald</span></span>
+                <span class="ev-meta ok">3/3 PASS</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:40:54</span>
+                <span class="ev-node warn">DARK HORSE</span>
+                <span class="verb verb-agent">AGENT</span>
+                <span class="ev-proj">nvml-collector</span>
+                <span class="ev-msg">Digesting <span class="path">fp8-quantize</span> <span class="dim">CUDA occupancy histogram into fleet feed</span></span>
+                <span class="ev-meta">1.8s</span>
+              </div>
+
+              <div class="ops-row">
+                <span class="ev-ts">18:40:46</span>
+                <span class="ev-node">LORE</span>
+                <span class="verb verb-tool">TOOL</span>
+                <span class="ev-proj">fleet-mesh</span>
+                <span class="ev-msg">mesh_ping --all <span class="dim">→ workstation 6ms · grogu 9ms · dark-horse 12ms</span></span>
+                <span class="ev-meta ok">3/4 UP</span>
+              </div>
+
+              <div class="ops-row is-checkpoint">
+                <span class="ev-ts">18:40:35</span>
+                <span class="ev-node">GROGU</span>
+                <span class="verb verb-checkpoint">CHECKPOINT</span>
+                <span class="ev-proj">vigilia-metal</span>
+                <span class="ev-msg"><span class="cmd">Frame pacing locked 60.0 FPS</span> <span class="dim">— 1.4ms GPU time at 4K HiDPI</span></span>
+                <span class="ev-meta ok">1.4ms/f</span>
+              </div>
+
+              <div class="ops-row is-fade-1">
+                <span class="ev-ts">18:40:24</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-exec">EXEC</span>
+                <span class="ev-proj">vigilia-daemon</span>
+                <span class="ev-msg">cargo clippy --all-targets -- -D warnings <span class="dim">→ 0 errors (5 crates)</span></span>
+                <span class="ev-meta ok">EXIT 0</span>
+              </div>
+
+              <div class="ops-row is-fade-2">
+                <span class="ev-ts">18:40:12</span>
+                <span class="ev-node local">WORKSTATION</span>
+                <span class="verb verb-edit">EDIT</span>
+                <span class="ev-proj">vigilia-hud</span>
+                <span class="ev-msg"><span class="path">mockups/concept-b-constellation-split.html</span> <span class="dim">— HUD v1</span> <span class="diff-add">+612</span></span>
+                <span class="ev-meta">DONE</span>
+              </div>
+            </div>
+
+            <div class="waterfall-footer">
+              <span>STREAM <span class="hi">TAIL -F</span> · BUFFER <span class="hi">128/128</span> · PALETTE <span class="hi">CYBERDECK-CYAN</span></span>
+              <span>NIGHT-WATCH LUMINANCE <span class="hi">0.60×</span> · OLED SHIFT <span class="hi">60s / ±6px</span></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

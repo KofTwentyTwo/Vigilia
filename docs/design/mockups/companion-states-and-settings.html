@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1600, initial-scale=1.0" />
+  <title>Vigilia — UX States, Privacy &amp; Native Settings Board (1600×900)</title>
+  <style>
+    :root {
+      --bg: #05080D;
+      --panel: #0A111C;
+      --border: #17324D;
+      --grid: #0E1A2B;
+      --text-primary: #E4F1FF;
+      --text-secondary: #7B98B8;
+      --text-muted: #455E7A;
+      --accent: #00E5FF;
+      --accent-2: #38BDF8;
+      --active: #10F5A0;
+      --warn: #FFB020;
+      --error: #FF4769;
+      --offline: #475569;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+      --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #020408;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .board {
+      width: 1600px;
+      height: 900px;
+      flex-shrink: 0;
+      background: #03060A;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Board Header: 36px */
+    .board-header {
+      height: 36px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.14);
+    }
+
+    .board-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--text-primary);
+    }
+
+    .board-title span.cy {
+      color: var(--accent);
+    }
+
+    .board-specs {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+    }
+
+    .spec-pill {
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      background: rgba(5, 8, 13, 0.8);
+    }
+
+    .spec-pill strong {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* 2x2 Quadrant Grid: 1572 x 826 */
+    .quad-grid {
+      flex: 1;
+      height: 826px;
+      display: grid;
+      grid-template-columns: 779px 779px;
+      grid-template-rows: 406px 406px;
+      gap: 14px;
+    }
+
+    .quad {
+      width: 779px;
+      height: 406px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .quad-bar {
+      height: 28px;
+      flex-shrink: 0;
+      background: #0A111C;
+      border-bottom: 1px solid var(--border);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 5;
+    }
+
+    .quad-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .quad-num {
+      font-size: 10px;
+      font-weight: 700;
+      color: #05080D;
+      background: var(--accent);
+      padding: 1px 5px;
+      letter-spacing: 0.06em;
+    }
+
+    .quad-num.amber { background: var(--warn); }
+    .quad-num.emerald { background: var(--active); }
+    .quad-num.sky { background: var(--accent-2); }
+
+    .quad-name {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--text-primary);
+    }
+
+    .quad-tag {
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+    }
+
+    /* Viewport inside each quadrant: 777 x 376 */
+    .viewport {
+      width: 777px;
+      height: 376px;
+      position: relative;
+      overflow: hidden;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    .mini-hud-bar {
+      height: 28px;
+      padding: 0 10px;
+      background: rgba(10, 17, 28, 0.92);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+    }
+
+    .mini-hud-left, .mini-hud-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.active { background: var(--active); box-shadow: 0 0 6px rgba(16, 245, 160, 0.7); }
+    .dot.cyan { background: var(--accent); box-shadow: 0 0 6px rgba(0, 229, 255, 0.7); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 6px rgba(255, 176, 32, 0.7); }
+    .dot.err { background: var(--error); box-shadow: 0 0 6px rgba(255, 71, 105, 0.7); }
+
+    @keyframes pulse-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    @keyframes spin-slow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* ============================================================
+       QUADRANT 01: NIGHT WATCH STANDBY (0.6x LUMINANCE)
+       ============================================================ */
+    .nw-viewport {
+      background-color: #030508;
+      background-image:
+        radial-gradient(ellipse 520px 180px at 50% 34%, rgba(0, 229, 255, 0.045), transparent 70%),
+        linear-gradient(to right, rgba(14, 26, 43, 0.55) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(14, 26, 43, 0.55) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* True 0.6x luminance container for Night Watch content */
+    .nw-dimmed {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      filter: brightness(0.62);
+    }
+
+    .nw-oled-badge {
+      position: absolute;
+      top: 36px;
+      right: 12px;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: #6EA8C4;
+      background: rgba(10, 17, 28, 0.85);
+      border: 1px solid rgba(23, 50, 77, 0.85);
+      padding: 2px 7px;
+      z-index: 4;
+    }
+
+    .nw-wave-box {
+      height: 128px;
+      margin: 10px 12px 8px 12px;
+      background: rgba(10, 17, 28, 0.65);
+      border: 1px solid var(--border);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8px 12px;
+    }
+
+    .nw-wave-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: var(--text-secondary);
+      letter-spacing: 0.1em;
+    }
+
+    .nw-wave-title {
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    .nw-wave-sub {
+      font-size: 9.5px;
+      color: var(--text-muted);
+      text-align: center;
+      letter-spacing: 0.14em;
+    }
+
+    .nw-lower {
+      flex: 1;
+      display: flex;
+      gap: 10px;
+      padding: 0 12px 12px 12px;
+      min-height: 0;
+    }
+
+    .nw-card {
+      background: rgba(10, 17, 28, 0.72);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 9px 11px;
+    }
+
+    .nw-recap {
+      width: 432px;
+      flex-shrink: 0;
+    }
+
+    .nw-fleet {
+      flex: 1;
+    }
+
+    .sub-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--accent-2);
+      padding-bottom: 6px;
+      margin-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sub-hdr span.muted {
+      color: var(--text-muted);
+      font-weight: 400;
+      font-size: 9px;
+    }
+
+    .recap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .recap-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 6px 8px;
+      background: rgba(5, 8, 13, 0.65);
+      border: 1px solid var(--grid);
+      border-left: 2px solid var(--active);
+    }
+
+    .recap-check {
+      color: var(--active);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .recap-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .recap-title {
+      font-size: 10.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .recap-meta {
+      margin-top: 2px;
+      font-size: 9px;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .quiet-fleet-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .quiet-node {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      padding: 4px 7px;
+      background: rgba(5, 8, 13, 0.55);
+      border: 1px solid var(--grid);
+    }
+
+    .quiet-node-l {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-primary);
+    }
+
+    .quiet-node-r {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-secondary);
+      font-size: 9.5px;
+    }
+
+    /* ============================================================
+       QUADRANT 02: PUBLIC / REDACTED MODE
+       ============================================================ */
+    .redacted-viewport {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .redacted-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 1px 7px;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #05080D;
+      background: var(--warn);
+      letter-spacing: 0.08em;
+    }
+
+    .redacted-body {
+      flex: 1;
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      min-height: 0;
+    }
+
+    .redacted-fleet {
+      width: 318px;
+      flex-shrink: 0;
+      background: rgba(10, 17, 28, 0.9);
+      border: 1px solid var(--border);
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .mini-node-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex: 1;
+      justify-content: space-between;
+    }
+
+    .mini-node {
+      background: rgba(5, 8, 13, 0.78);
+      border: 1px solid var(--grid);
+      border-left: 2px solid var(--accent);
+      padding: 5px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .mini-node.warn { border-left-color: var(--warn); }
+
+    .mini-node-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+    }
+
+    .mini-node-name {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .mini-node-agt {
+      color: var(--active);
+      font-size: 9px;
+      font-weight: 700;
+    }
+
+    .mini-node-stats {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--text-secondary);
+    }
+
+    .mini-node-stats strong { color: var(--text-primary); }
+    .mini-node-stats strong.cy { color: var(--accent); }
+    .mini-node-stats strong.wa { color: var(--warn); }
+
+    .mini-bars {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 5px;
+    }
+
+    .mbar {
+      height: 3px;
+      background: var(--grid);
+    }
+    .mbar > div { height: 100%; }
+    .mbar.c > div { background: var(--accent); }
+    .mbar.r > div { background: var(--accent-2); }
+    .mbar.g > div { background: var(--active); }
+    .mbar.w > div { background: var(--warn); }
+
+    .redacted-right {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .spotlight-box {
+      background: linear-gradient(135deg, rgba(255, 176, 32, 0.08) 0%, rgba(10, 17, 28, 0.94) 60%);
+      border: 1px solid rgba(255, 176, 32, 0.42);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spot-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+    }
+
+    .ws-pill {
+      padding: 1px 6px;
+      background: rgba(0, 229, 255, 0.12);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      color: var(--accent);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    .task-pills {
+      display: flex;
+      gap: 6px;
+    }
+
+    .task-pill {
+      padding: 1px 6px;
+      background: rgba(16, 245, 160, 0.09);
+      border: 1px solid rgba(16, 245, 160, 0.35);
+      color: var(--active);
+      font-size: 9px;
+      font-weight: 700;
+    }
+
+    .redacted-headline {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 9px;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(23, 50, 77, 0.32),
+        rgba(23, 50, 77, 0.32) 6px,
+        rgba(5, 8, 13, 0.72) 6px,
+        rgba(5, 8, 13, 0.72) 12px
+      );
+      border: 1px solid var(--border);
+    }
+
+    .redacted-headline strong {
+      font-size: 14px;
+      letter-spacing: 0.16em;
+      color: var(--warn);
+    }
+
+    .redacted-headline span {
+      font-size: 9.5px;
+      color: var(--text-secondary);
+    }
+
+    .spot-note {
+      font-size: 9px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .redacted-ops {
+      flex: 1;
+      background: rgba(10, 17, 28, 0.9);
+      border: 1px solid var(--border);
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .rops-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      justify-content: space-between;
+    }
+
+    .rops-row {
+      display: grid;
+      grid-template-columns: 52px 44px 1fr;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      padding: 4px 6px;
+      background: rgba(5, 8, 13, 0.72);
+      border-left: 2px solid var(--border);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .rops-row.run {
+      border-left-color: var(--accent);
+      background: rgba(0, 229, 255, 0.08);
+    }
+
+    .rops-row.err {
+      border-left-color: var(--error);
+      background: rgba(255, 71, 105, 0.1);
+    }
+
+    .rops-time { color: var(--text-muted); font-size: 9px; }
+    .rops-verb {
+      font-size: 8.5px;
+      font-weight: 700;
+      text-align: center;
+      padding: 1px 3px;
+      border: 1px solid var(--border);
+      color: var(--accent-2);
+    }
+    .rops-row.run .rops-verb { color: var(--accent); border-color: rgba(0,229,255,0.45); }
+    .rops-row.err .rops-verb { color: #05080D; background: var(--error); border-color: var(--error); }
+
+    .rops-msg {
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rops-msg .mask { color: var(--text-muted); }
+
+    /* ============================================================
+       QUADRANT 03: DAEMON LINK LOST — RECONNECTING
+       ============================================================ */
+    .lost-viewport {
+      background-color: #05080D;
+      background-image:
+        radial-gradient(circle 220px at 50% 45%, rgba(255, 176, 32, 0.11), transparent 72%),
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .lost-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 24px 10px 24px;
+      gap: 10px;
+      position: relative;
+    }
+
+    .reticle-wrap {
+      width: 112px;
+      height: 112px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .reticle-spin {
+      animation: spin-slow 18s linear infinite;
+      transform-origin: center;
+    }
+
+    .reticle-pulse {
+      animation: pulse-soft 2.2s ease-in-out infinite;
+    }
+
+    .lost-headline {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--warn);
+      text-shadow: 0 0 16px rgba(255, 176, 32, 0.35);
+      text-align: center;
+    }
+
+    .lost-endpoint {
+      font-size: 11.5px;
+      color: var(--text-primary);
+      background: rgba(10, 17, 28, 0.92);
+      border: 1px solid rgba(255, 176, 32, 0.38);
+      padding: 5px 14px;
+      letter-spacing: 0.04em;
+    }
+
+    .lost-endpoint span {
+      color: var(--text-muted);
+      margin-right: 6px;
+      font-size: 10px;
+    }
+
+    .retry-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .retry-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: #05080D;
+      background: var(--warn);
+      padding: 4px 12px;
+    }
+
+    .retry-bar-wrap {
+      width: 170px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .retry-bar-lbl {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--text-secondary);
+    }
+
+    .retry-bar {
+      height: 4px;
+      background: var(--grid);
+      border: 1px solid rgba(255, 176, 32, 0.25);
+    }
+
+    .retry-bar-fill {
+      width: 60%;
+      height: 100%;
+      background: var(--warn);
+    }
+
+    .fallback-box {
+      width: 640px;
+      margin-top: 4px;
+      padding: 8px 12px;
+      background: rgba(10, 17, 28, 0.85);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--warn);
+      font-size: 9.5px;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      line-height: 1.35;
+    }
+
+    .fallback-box strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       QUADRANT 04: NATIVE SETTINGS DIALOG (macOS Sheet & Win /c)
+       ============================================================ */
+    .settings-viewport {
+      background:
+        radial-gradient(ellipse 460px 260px at 50% 45%, rgba(0, 229, 255, 0.08), transparent 72%),
+        linear-gradient(to right, rgba(14, 26, 43, 0.7) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(14, 26, 43, 0.7) 1px, transparent 1px),
+        #04070C;
+      background-size: 100% 100%, 32px 32px, 32px 32px, 100% 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-ui);
+    }
+
+    .native-dialog {
+      width: 590px;
+      background: #101722;
+      border: 1px solid #243952;
+      border-radius: 10px;
+      box-shadow:
+        0 18px 46px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(228, 241, 255, 0.05) inset;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dlg-titlebar {
+      height: 36px;
+      background: #141E2D;
+      border-bottom: 1px solid #1E334B;
+      padding: 0 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tl-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .tl-dot.r { background: #FF5F57; }
+    .tl-dot.y { background: #FEBC2E; }
+    .tl-dot.g { background: #28C840; }
+
+    .dlg-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: 0.01em;
+    }
+
+    .parity-badge {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-secondary);
+      background: rgba(5, 8, 13, 0.6);
+      border: 1px solid #223852;
+      border-radius: 4px;
+      padding: 2px 6px;
+    }
+
+    .dlg-body {
+      padding: 12px 16px 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 162px 1fr;
+      align-items: center;
+      gap: 12px;
+      min-height: 30px;
+    }
+
+    .form-label-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .form-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .form-hint {
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+
+    /* 1. Palette Swatch Pills */
+    .palette-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+
+    .swatch-pill {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #0A111C;
+      border: 1px solid #1E344D;
+    }
+
+    .swatch-pill.selected {
+      border-color: var(--accent);
+      background: rgba(0, 229, 255, 0.08);
+      box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.35);
+    }
+
+    .swatch-bars {
+      display: flex;
+      gap: 3px;
+      height: 6px;
+    }
+
+    .swatch-bars span {
+      flex: 1;
+      border-radius: 2px;
+    }
+
+    .swatch-name {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .swatch-pill.selected .swatch-name {
+      color: var(--text-primary);
+    }
+
+    .swatch-check {
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* 2 & 6. Toggle Switch */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .toggle-desc {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .switch {
+      width: 38px;
+      height: 21px;
+      border-radius: 999px;
+      background: #1C2B3D;
+      border: 1px solid #2C435E;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #9DB5CE;
+    }
+
+    .switch.on {
+      background: rgba(0, 229, 255, 0.28);
+      border-color: var(--accent);
+    }
+
+    .switch.on::after {
+      left: 19px;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.65);
+    }
+
+    /* 3 & 5. Segmented Control */
+    .segmented {
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      width: 248px;
+      background: #080E17;
+      border: 1px solid #1E344D;
+      border-radius: 6px;
+      padding: 2px;
+    }
+
+    .seg-item {
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 4px;
+      color: var(--text-secondary);
+    }
+
+    .seg-item.active {
+      background: #1B344F;
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(0, 229, 255, 0.25);
+    }
+
+    /* 4. Daemon URL Input */
+    .url-input {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #070C14;
+      border: 1px solid #243D5A;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-primary);
+    }
+
+    .url-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-ui);
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--active);
+    }
+
+    /* Dialog Footer */
+    .dlg-footer {
+      height: 46px;
+      background: #0C131E;
+      border-top: 1px solid #1C3047;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dlg-path {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .dlg-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 16px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+    }
+
+    .btn-cancel {
+      background: #172334;
+      border-color: #2A405C;
+      color: var(--text-primary);
+    }
+
+    .btn-save {
+      background: var(--accent);
+      color: #041019;
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.28);
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <!-- BOARD HEADER -->
+    <header class="board-header">
+      <div class="board-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 22,12 12,22 2,12" stroke="#00E5FF" stroke-width="1.8" fill="rgba(0,229,255,0.14)" />
+          <circle cx="12" cy="12" r="2.4" fill="#10F5A0" />
+        </svg>
+        <span>VIGILIA <span class="cy">//</span> UX STATES, PRIVACY &amp; NATIVE SETTINGS BOARD</span>
+      </div>
+      <div class="board-specs">
+        <span class="spec-pill">PALETTE <strong>CYBERDECK CYAN</strong></span>
+        <span class="spec-pill">NIGHT WATCH <strong>0.6× LUMINANCE</strong></span>
+        <span class="spec-pill">PARITY <strong>macOS METAL · WIN DIRECT2D</strong></span>
+      </div>
+    </header>
+
+    <!-- 2x2 QUADRANTS -->
+    <main class="quad-grid">
+      <!-- ====================================================
+           TOP-LEFT: NIGHT WATCH STANDBY MODE
+           ==================================================== -->
+      <section class="quad">
+        <div class="quad-bar">
+          <div class="quad-bar-left">
+            <span class="quad-num">01</span>
+            <span class="quad-name">NIGHT WATCH STANDBY MODE</span>
+          </div>
+          <span class="quad-tag">IDLE &gt; 5 MIN · 40% DIMMED (0.6×) · OLED SHIFT</span>
+        </div>
+
+        <div class="viewport nw-viewport">
+          <div class="nw-oled-badge">OLED SHIFT +4px/-2px</div>
+
+          <div class="nw-dimmed">
+            <div class="mini-hud-bar">
+              <div class="mini-hud-left">
+                <span class="dot cyan"></span>
+                <strong style="color:#E4F1FF">VIGILIA</strong>
+                <span style="color:#455E7A">|</span>
+                <span style="color:#38BDF8">NIGHT WATCH STANDBY</span>
+              </div>
+              <div class="mini-hud-right">
+                <span style="color:#7B98B8">IDLE 08m 42s</span>
+                <span style="color:#455E7A">·</span>
+                <span style="color:#7B98B8">LUM 0.60×</span>
+                <span style="color:#455E7A">·</span>
+                <strong style="color:#E4F1FF">00:14:09</strong>
+              </div>
+            </div>
+
+            <!-- Calm Low-Frequency Heartbeat Sine Wave -->
+            <div class="nw-wave-box">
+              <div class="nw-wave-top">
+                <span class="nw-wave-title">STANDBY HEARTBEAT · 0.25 Hz</span>
+                <span>ALL AGENTS IDLE · LOW-POWER RENDER</span>
+              </div>
+              <svg width="100%" height="66" viewBox="0 0 726 66" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="nw-wave-g" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.15" />
+                    <stop offset="50%" stop-color="#00E5FF" stop-opacity="0.95" />
+                    <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.2" />
+                  </linearGradient>
+                  <linearGradient id="nw-fill-g" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.18" />
+                    <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.0" />
+                  </linearGradient>
+                </defs>
+                <line x1="0" y1="33" x2="726" y2="33" stroke="#17324D" stroke-width="1" stroke-dasharray="4 4" />
+                <path d="M0,33 C45,33 70,33 110,33 C140,33 160,18 190,18 C220,18 240,48 270,48 C300,48 320,11 363,11 C406,11 426,55 456,55 C486,55 506,20 536,20 C566,20 586,33 626,33 C666,33 696,33 726,33 L726,66 L0,66 Z" fill="url(#nw-fill-g)" />
+                <path d="M0,33 C45,33 70,33 110,33 C140,33 160,18 190,18 C220,18 240,48 270,48 C300,48 320,11 363,11 C406,11 426,55 456,55 C486,55 506,20 536,20 C566,20 586,33 626,33 C666,33 696,33 726,33" fill="none" stroke="url(#nw-wave-g)" stroke-width="2" />
+                <circle cx="363" cy="11" r="3.5" fill="#00E5FF" />
+              </svg>
+              <div class="nw-wave-sub">AWAITING NEXT OPERATOR OR AGENT DISPATCH · SSE KEEP-ALIVE NOMINAL</div>
+            </div>
+
+            <!-- Lower Split: Last Completed 3-Task Recap + Quiet Fleet Heartbeats -->
+            <div class="nw-lower">
+              <div class="nw-card nw-recap">
+                <div class="sub-hdr">
+                  <span>LAST COMPLETED</span>
+                  <span class="muted">3 RECENT TASKS</span>
+                </div>
+                <div class="recap-list">
+                  <div class="recap-item">
+                    <span class="recap-check">✓</span>
+                    <div class="recap-body">
+                      <div class="recap-title">Validate Direct2D 60 FPS swapchain frame pacing</div>
+                      <div class="recap-meta"><span>Vigilia · WORKSTATION</span><span>12m ago</span></div>
+                    </div>
+                  </div>
+                  <div class="recap-item">
+                    <span class="recap-check">✓</span>
+                    <div class="recap-body">
+                      <div class="recap-title">Implement SSE v1 snapshot schema fuzz harness</div>
+                      <div class="recap-meta"><span>Infra-Sync · Darth</span><span>27m ago</span></div>
+                    </div>
+                  </div>
+                  <div class="recap-item">
+                    <span class="recap-check">✓</span>
+                    <div class="recap-body">
+                      <div class="recap-title">Sync Metal palette shaders with protocol/palettes.json</div>
+                      <div class="recap-meta"><span>Vigilia-macOS · Dark Horse</span><span>41m ago</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="nw-card nw-fleet">
+                <div class="sub-hdr">
+                  <span>QUIET FLEET HEARTBEATS</span>
+                  <span class="muted">5/5 IDLE</span>
+                </div>
+                <div class="quiet-fleet-list">
+                  <div class="quiet-node">
+                    <span class="quiet-node-l"><span class="dot active"></span>WORKSTATION</span>
+                    <span class="quiet-node-r"><span>CPU 4%</span><span>0 AGT</span><span>0ms</span></span>
+                  </div>
+                  <div class="quiet-node">
+                    <span class="quiet-node-l"><span class="dot active"></span>Dark Horse</span>
+                    <span class="quiet-node-r"><span>CPU 2%</span><span>0 AGT</span><span>4ms</span></span>
+                  </div>
+                  <div class="quiet-node">
+                    <span class="quiet-node-l"><span class="dot active"></span>Grogu</span>
+                    <span class="quiet-node-r"><span>CPU 3%</span><span>0 AGT</span><span>9ms</span></span>
+                  </div>
+                  <div class="quiet-node">
+                    <span class="quiet-node-l"><span class="dot active"></span>Lore</span>
+                    <span class="quiet-node-r"><span>CPU 6%</span><span>0 AGT</span><span>14ms</span></span>
+                  </div>
+                  <div class="quiet-node">
+                    <span class="quiet-node-l"><span class="dot active"></span>Darth</span>
+                    <span class="quiet-node-r"><span>CPU 2%</span><span>0 AGT</span><span>18ms</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================
+           TOP-RIGHT: PUBLIC / REDACTED MODE
+           ==================================================== -->
+      <section class="quad">
+        <div class="quad-bar">
+          <div class="quad-bar-left">
+            <span class="quad-num amber">02</span>
+            <span class="quad-name">PUBLIC / REDACTED MODE</span>
+          </div>
+          <span class="quad-tag">ZERO SENSITIVE LEAKS · FULL FLEET TELEMETRY</span>
+        </div>
+
+        <div class="viewport redacted-viewport">
+          <div class="mini-hud-bar">
+            <div class="mini-hud-left">
+              <span class="dot active"></span>
+              <strong style="color:#E4F1FF">VIGILIA</strong>
+              <span class="redacted-pill">REDACTED MODE</span>
+            </div>
+            <div class="mini-hud-right">
+              <span style="color:#10F5A0">14 AGENTS ACTIVE</span>
+              <span style="color:#455E7A">|</span>
+              <strong style="color:#E4F1FF">23:42:18</strong>
+            </div>
+          </div>
+
+          <div class="redacted-body">
+            <!-- Left: Full Crystal-Clear Fleet Load -->
+            <div class="redacted-fleet">
+              <div class="sub-hdr">
+                <span>FLEET TELEMETRY</span>
+                <span class="muted">LIVE HARDWARE</span>
+              </div>
+              <div class="mini-node-list">
+                <div class="mini-node">
+                  <div class="mini-node-top">
+                    <span class="mini-node-name"><span class="dot active"></span>WORKSTATION</span>
+                    <span class="mini-node-agt">5 AGT</span>
+                  </div>
+                  <div class="mini-node-stats">
+                    <span>CPU <strong class="cy">64%</strong></span>
+                    <span>RAM <strong>42.8/64G</strong></span>
+                    <span>GPU <strong>58%</strong></span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mbar c"><div style="width:64%"></div></div>
+                    <div class="mbar r"><div style="width:67%"></div></div>
+                    <div class="mbar g"><div style="width:58%"></div></div>
+                  </div>
+                </div>
+
+                <div class="mini-node">
+                  <div class="mini-node-top">
+                    <span class="mini-node-name"><span class="dot active"></span>Dark Horse</span>
+                    <span class="mini-node-agt">4 AGT</span>
+                  </div>
+                  <div class="mini-node-stats">
+                    <span>CPU <strong class="cy">55%</strong></span>
+                    <span>RAM <strong>38.4/64G</strong></span>
+                    <span>GPU <strong>46%</strong></span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mbar c"><div style="width:55%"></div></div>
+                    <div class="mbar r"><div style="width:60%"></div></div>
+                    <div class="mbar g"><div style="width:46%"></div></div>
+                  </div>
+                </div>
+
+                <div class="mini-node">
+                  <div class="mini-node-top">
+                    <span class="mini-node-name"><span class="dot active"></span>Grogu</span>
+                    <span class="mini-node-agt">2 AGT</span>
+                  </div>
+                  <div class="mini-node-stats">
+                    <span>CPU <strong class="cy">34%</strong></span>
+                    <span>RAM <strong>16.2/32G</strong></span>
+                    <span>GPU <strong>21%</strong></span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mbar c"><div style="width:34%"></div></div>
+                    <div class="mbar r"><div style="width:51%"></div></div>
+                    <div class="mbar g"><div style="width:21%"></div></div>
+                  </div>
+                </div>
+
+                <div class="mini-node warn">
+                  <div class="mini-node-top">
+                    <span class="mini-node-name"><span class="dot warn"></span>Lore</span>
+                    <span class="mini-node-agt">2 AGT</span>
+                  </div>
+                  <div class="mini-node-stats">
+                    <span>CPU <strong class="cy">74%</strong></span>
+                    <span>RAM <strong>28.6/64G</strong></span>
+                    <span>GPU <strong class="wa">88%</strong></span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mbar c"><div style="width:74%"></div></div>
+                    <div class="mbar r"><div style="width:45%"></div></div>
+                    <div class="mbar w"><div style="width:88%"></div></div>
+                  </div>
+                </div>
+
+                <div class="mini-node">
+                  <div class="mini-node-top">
+                    <span class="mini-node-name"><span class="dot active"></span>Darth</span>
+                    <span class="mini-node-agt">1 AGT</span>
+                  </div>
+                  <div class="mini-node-stats">
+                    <span>CPU <strong class="cy">28%</strong></span>
+                    <span>RAM <strong>10.2/32G</strong></span>
+                    <span>GPU <strong>14%</strong></span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mbar c"><div style="width:28%"></div></div>
+                    <div class="mbar r"><div style="width:32%"></div></div>
+                    <div class="mbar g"><div style="width:14%"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Redacted Mission Spotlight + Redacted Ops Stream -->
+            <div class="redacted-right">
+              <div class="spotlight-box">
+                <div class="spot-top">
+                  <span class="ws-pill">WORKSPACE</span>
+                  <div class="task-pills">
+                    <span class="task-pill">Active Task #01</span>
+                    <span class="task-pill">Active Task #02</span>
+                  </div>
+                </div>
+                <div class="redacted-headline">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="2" stroke="#FFB020" stroke-width="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" stroke="#FFB020" stroke-width="2" />
+                  </svg>
+                  <strong>[REDACTED]</strong>
+                  <span>Branch &amp; thread title suppressed</span>
+                </div>
+                <div class="spot-note">
+                  <span>LOCAL DAEMON REDACTION FILTER ACTIVE</span>
+                  <span>PII / PATHS: 0 EXPOSED</span>
+                </div>
+              </div>
+
+              <div class="redacted-ops">
+                <div class="sub-hdr">
+                  <span>OPS STREAM (REDACTED)</span>
+                  <span class="muted">SYS MASKED</span>
+                </div>
+                <div class="rops-list">
+                  <div class="rops-row run">
+                    <span class="rops-time">23:42:18</span>
+                    <span class="rops-verb">EDIT</span>
+                    <span class="rops-msg">SYS · File edit operation <span class="mask">[redacted]</span></span>
+                  </div>
+                  <div class="rops-row">
+                    <span class="rops-time">23:42:15</span>
+                    <span class="rops-verb">EXEC</span>
+                    <span class="rops-msg">SYS · Shell command execution <span class="mask">[redacted]</span></span>
+                  </div>
+                  <div class="rops-row">
+                    <span class="rops-time">23:42:11</span>
+                    <span class="rops-verb">TOOL</span>
+                    <span class="rops-msg">SYS · Tool invocation call <span class="mask">[redacted]</span></span>
+                  </div>
+                  <div class="rops-row">
+                    <span class="rops-time">23:42:06</span>
+                    <span class="rops-verb">AGENT</span>
+                    <span class="rops-msg">SYS · Active Task #01 subagent <span class="mask">[redacted]</span></span>
+                  </div>
+                  <div class="rops-row">
+                    <span class="rops-time">23:41:59</span>
+                    <span class="rops-verb">CHK</span>
+                    <span class="rops-msg">SYS · Verification checkpoint <span class="mask">[redacted]</span></span>
+                  </div>
+                  <div class="rops-row err">
+                    <span class="rops-time">23:41:54</span>
+                    <span class="rops-verb">ERR</span>
+                    <span class="rops-msg">SYS · Non-fatal runtime event <span class="mask">[redacted]</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================
+           BOTTOM-LEFT: DAEMON LINK LOST — RECONNECTING
+           ==================================================== -->
+      <section class="quad">
+        <div class="quad-bar">
+          <div class="quad-bar-left">
+            <span class="quad-num amber">03</span>
+            <span class="quad-name">DAEMON LINK LOST — RECONNECTING</span>
+          </div>
+          <span class="quad-tag">IN-THEME STANDBY · EXPONENTIAL BACKOFF</span>
+        </div>
+
+        <div class="viewport lost-viewport">
+          <div class="mini-hud-bar">
+            <div class="mini-hud-left">
+              <span class="dot warn"></span>
+              <strong style="color:#E4F1FF">VIGILIA</strong>
+              <span style="color:#FFB020; font-weight:700">LINK OFFLINE</span>
+            </div>
+            <div class="mini-hud-right">
+              <span style="color:#7B98B8">ATTEMPT 03</span>
+              <span style="color:#455E7A">|</span>
+              <strong style="color:#E4F1FF">23:42:21</strong>
+            </div>
+          </div>
+
+          <div class="lost-center">
+            <!-- Pulsing Amber Tactical Reticle -->
+            <div class="reticle-wrap">
+              <svg width="112" height="112" viewBox="0 0 112 112" fill="none">
+                <circle cx="56" cy="56" r="50" stroke="#FFB020" stroke-opacity="0.22" stroke-width="1.2" />
+                <g class="reticle-spin">
+                  <circle cx="56" cy="56" r="44" stroke="#FFB020" stroke-width="1.8" stroke-dasharray="22 14 8 14" stroke-linecap="butt" />
+                </g>
+                <circle cx="56" cy="56" r="30" stroke="#FFB020" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 4" />
+                <!-- Crosshair Ticks -->
+                <line x1="56" y1="2" x2="56" y2="14" stroke="#FFB020" stroke-width="1.6" />
+                <line x1="56" y1="98" x2="56" y2="110" stroke="#FFB020" stroke-width="1.6" />
+                <line x1="2" y1="56" x2="14" y2="56" stroke="#FFB020" stroke-width="1.6" />
+                <line x1="98" y1="56" x2="110" y2="56" stroke="#FFB020" stroke-width="1.6" />
+                <!-- Center Disconnected Pulse Icon -->
+                <g class="reticle-pulse">
+                  <circle cx="56" cy="56" r="16" fill="rgba(255,176,32,0.14)" stroke="#FFB020" stroke-width="1.5" />
+                  <path d="M56 48 V57" stroke="#FFB020" stroke-width="2.4" stroke-linecap="round" />
+                  <circle cx="56" cy="62.5" r="1.6" fill="#FFB020" />
+                </g>
+              </svg>
+            </div>
+
+            <div class="lost-headline">DAEMON LINK LOST — RECONNECTING</div>
+
+            <div class="lost-endpoint">
+              <span>SSE</span>http://127.0.0.1:19773/v1/stream
+            </div>
+
+            <div class="retry-row">
+              <div class="retry-pill">
+                <span class="dot" style="background:#05080D"></span>
+                RETRY IN 2.4s
+              </div>
+              <div class="retry-bar-wrap">
+                <div class="retry-bar-lbl">
+                  <span>BACKOFF WINDOW</span>
+                  <span style="color:#FFB020">4.0s MAX 30s</span>
+                </div>
+                <div class="retry-bar">
+                  <div class="retry-bar-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="fallback-box">
+              <div><strong>CLEAN STANDBY FALLBACK:</strong> Rendering local obsidian HUD at 30 FPS eco with OLED shift active.</div>
+              <div>Start <strong>vigilia-daemon</strong> or toggle <strong>Demo Mode Preview</strong> in Settings to inspect synthetic telemetry.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================
+           BOTTOM-RIGHT: NATIVE SETTINGS DIALOG
+           ==================================================== -->
+      <section class="quad">
+        <div class="quad-bar">
+          <div class="quad-bar-left">
+            <span class="quad-num sky">04</span>
+            <span class="quad-name">NATIVE SETTINGS DIALOG</span>
+          </div>
+          <span class="quad-tag">macOS SHEET &amp; WINDOWS /c PARITY · 6 CONTROLS</span>
+        </div>
+
+        <div class="viewport settings-viewport">
+          <div class="native-dialog">
+            <!-- Native Window Chrome -->
+            <div class="dlg-titlebar">
+              <div class="traffic-lights">
+                <span class="tl-dot r"></span>
+                <span class="tl-dot y"></span>
+                <span class="tl-dot g"></span>
+              </div>
+              <div class="dlg-title">Vigilia Screen Saver Settings</div>
+              <span class="parity-badge">macOS Sheet / Win /c</span>
+            </div>
+
+            <!-- 6 Agreed Controls -->
+            <div class="dlg-body">
+              <!-- 1. Color Palette -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Color Palette</span>
+                  <span class="form-hint">Shared shader tokens</span>
+                </div>
+                <div class="palette-pills">
+                  <div class="swatch-pill selected">
+                    <div class="swatch-bars">
+                      <span style="background:#05080D; border:1px solid #17324D"></span>
+                      <span style="background:#00E5FF"></span>
+                      <span style="background:#10F5A0"></span>
+                    </div>
+                    <div class="swatch-name">
+                      <span>Cyberdeck Cyan</span>
+                      <span class="swatch-check">✓</span>
+                    </div>
+                  </div>
+                  <div class="swatch-pill">
+                    <div class="swatch-bars">
+                      <span style="background:#090602; border:1px solid #4A2E0B"></span>
+                      <span style="background:#FFB000"></span>
+                      <span style="background:#FFD166"></span>
+                    </div>
+                    <div class="swatch-name">
+                      <span>Amber CRT</span>
+                    </div>
+                  </div>
+                  <div class="swatch-pill">
+                    <div class="swatch-bars">
+                      <span style="background:#030A06; border:1px solid #144229"></span>
+                      <span style="background:#00FF88"></span>
+                      <span style="background:#34FF9E"></span>
+                    </div>
+                    <div class="swatch-name">
+                      <span>Terminal Emerald</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. Public / Redacted Mode -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Public / Redacted Mode</span>
+                </div>
+                <div class="toggle-row">
+                  <span class="toggle-desc">Mask repo names, file paths, and task headlines</span>
+                  <div class="switch" aria-label="Public / Redacted Mode Off"></div>
+                </div>
+              </div>
+
+              <!-- 3. Multi-Monitor Mode -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Multi-Monitor Mode</span>
+                </div>
+                <div class="segmented">
+                  <div class="seg-item active">Role-Aware</div>
+                  <div class="seg-item">Mirror</div>
+                </div>
+              </div>
+
+              <!-- 4. Daemon URL -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Daemon URL</span>
+                </div>
+                <div class="url-input">
+                  <span>http://127.0.0.1:19773</span>
+                  <span class="url-status"><span class="dot active"></span>Reachable</span>
+                </div>
+              </div>
+
+              <!-- 5. Frame Rate / Power -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Frame Rate / Power</span>
+                </div>
+                <div class="segmented">
+                  <div class="seg-item active">60 FPS</div>
+                  <div class="seg-item">30 FPS Eco</div>
+                </div>
+              </div>
+
+              <!-- 6. Demo Mode Preview -->
+              <div class="form-row">
+                <div class="form-label-col">
+                  <span class="form-label">Demo Mode Preview</span>
+                </div>
+                <div class="toggle-row">
+                  <span class="toggle-desc">Render synthetic fleet telemetry without live daemon</span>
+                  <div class="switch on" aria-label="Demo Mode Preview On"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Save / Cancel Actions -->
+            <div class="dlg-footer">
+              <span class="dlg-path">settings.json · Live reload enabled</span>
+              <div class="dlg-actions">
+                <div class="btn btn-cancel">Cancel</div>
+                <div class="btn btn-save">Save</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

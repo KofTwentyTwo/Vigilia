@@ -1,0 +1,13 @@
+<Solution>
+   <Configurations>
+      <Platform Name="ARM64" />
+      <Platform Name="x64" />
+   </Configurations>
+   <Folder Name="/src/">
+      <Project Path="src/Vigilia.Core/Vigilia.Core.csproj" />
+      <Project Path="src/Vigilia.Windows/Vigilia.Windows.csproj" />
+   </Folder>
+   <Folder Name="/tests/">
+      <Project Path="tests/Vigilia.Core.Tests/Vigilia.Core.Tests.csproj" />
+   </Folder>
+</Solution>

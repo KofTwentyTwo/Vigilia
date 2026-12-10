@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1600, initial-scale=1.0" />
+  <title>Vigilia — Palette Comparison Sheet (Cyan vs. Amber CRT vs. Terminal Emerald)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #04060A;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+      color: #DCE6F2;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow: hidden;
+    }
+
+    /* Exact 1600x900 Comparison Board */
+    .board {
+      position: relative;
+      width: 1600px;
+      height: 900px;
+      overflow: hidden;
+      background: #070A0F;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+      background-size: 40px 40px;
+      padding: 16px 20px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Top Board Header (44px) */
+    .board-header {
+      height: 44px;
+      flex: 0 0 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      background: #0C1018;
+      border: 1px solid #1E293B;
+      border-radius: 4px;
+    }
+
+    .board-title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .board-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #F1F5F9;
+    }
+    .board-title span {
+      color: #64748B;
+      font-weight: 500;
+    }
+
+    .board-sub {
+      font-size: 10px;
+      color: #64748B;
+      letter-spacing: 0.09em;
+      padding-left: 12px;
+      border-left: 1px solid #1E293B;
+    }
+
+    .spec-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .spec-pill {
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 2px;
+      background: #070A0F;
+      border: 1px solid #1E293B;
+      color: #94A3B8;
+    }
+    .spec-pill strong {
+      color: #E2E8F0;
+    }
+
+    /* 3-Column Triptych Grid */
+    .triptych {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    /* Exact Palette Theme Variables from protocol/palettes.json */
+    .theme-cyan {
+      --bg: #05080D;
+      --panel: #0A111C;
+      --border: #17324D;
+      --grid: #0E1A2B;
+      --text-primary: #E4F1FF;
+      --text-secondary: #7B98B8;
+      --text-muted: #455E7A;
+      --accent: #00E5FF;
+      --accent2: #38BDF8;
+      --active: #10F5A0;
+      --warn: #FFB020;
+      --error: #FF4769;
+      --offline: #475569;
+      --glow-rgb: 0, 229, 255;
+      --glow-alpha: 0.28;
+    }
+
+    .theme-amber {
+      --bg: #090602;
+      --panel: #140D04;
+      --border: #4A2E0B;
+      --grid: #1F1406;
+      --text-primary: #FFE8B8;
+      --text-secondary: #C4924A;
+      --text-muted: #704F22;
+      --accent: #FFB000;
+      --accent2: #FF8C1A;
+      --active: #FFD166;
+      --warn: #FF7A00;
+      --error: #FF3B30;
+      --offline: #59442B;
+      --glow-rgb: 255, 176, 0;
+      --glow-alpha: 0.32;
+    }
+
+    .theme-emerald {
+      --bg: #030A06;
+      --panel: #07150D;
+      --border: #144229;
+      --grid: #0B2114;
+      --text-primary: #D9FFE8;
+      --text-secondary: #6BB88A;
+      --text-muted: #346649;
+      --accent: #00FF88;
+      --accent2: #22D3A6;
+      --active: #34FF9E;
+      --warn: #FACC15;
+      --error: #FF4D6D;
+      --offline: #375243;
+      --glow-rgb: 0, 255, 136;
+      --glow-alpha: 0.30;
+    }
+
+    /* Palette Column Container */
+    .palette-col {
+      background: #0B0F17;
+      border: 1px solid #1E293B;
+      border-top: 2px solid var(--accent);
+      border-radius: 4px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Column Title Header */
+    .col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #182234;
+    }
+
+    .col-name-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .col-index {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 2px;
+      background: rgba(var(--glow-rgb), 0.14);
+      border: 1px solid rgba(var(--glow-rgb), 0.45);
+      color: var(--accent);
+    }
+
+    .col-name {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-primary);
+    }
+
+    .col-id {
+      font-size: 9.5px;
+      color: #64748B;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .col-id .glow-tag {
+      color: var(--accent2);
+      background: rgba(var(--glow-rgb), 0.08);
+      padding: 1px 5px;
+      border-radius: 2px;
+      border: 1px solid rgba(var(--glow-rgb), 0.22);
+    }
+
+    /* ============================================================
+       A. LIVE SCALED MINI-HUD PREVIEW (486 x 284 — crisp 16:9 bezel)
+    ============================================================ */
+    .mini-hud-bezel {
+      position: relative;
+      width: 100%;
+      height: 284px;
+      flex: 0 0 284px;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 300px 110px at 50% -20px, rgba(var(--glow-rgb), 0.11), transparent 72%),
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+      background-size: 100% 100%, 28px 28px, 28px 28px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow: hidden;
+      box-shadow:
+        inset 0 0 0 1px rgba(var(--glow-rgb), 0.08),
+        0 0 18px rgba(var(--glow-rgb), 0.08);
+    }
+
+    /* Mini Header */
+    .mh-top {
+      height: 19px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: 1px solid var(--accent);
+      border-radius: 2px;
+      font-size: 7.5px;
+    }
+    .mh-brand {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--text-primary);
+    }
+    .mh-brand .sl { color: var(--accent); }
+    .mh-ops {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 4px;
+      border-radius: 1px;
+      border: 1px solid var(--active);
+      color: var(--active);
+      font-size: 6.5px;
+      font-weight: 700;
+      background: rgba(var(--glow-rgb), 0.08);
+    }
+    .mh-ops .d {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--active);
+    }
+    .mh-clock {
+      color: var(--text-secondary);
+      font-size: 7px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .mh-clock strong { color: var(--text-primary); }
+    .mh-demo {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Mini Topology + 5 Node Cards */
+    .mh-topo {
+      height: 20px;
+      width: 100%;
+      display: block;
+    }
+
+    .mh-nodes {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      height: 78px;
+    }
+
+    .mh-node {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 4px 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .mh-node.local {
+      border-color: var(--accent);
+    }
+    .mh-node.warn {
+      border-color: var(--warn);
+    }
+    .mh-node.off {
+      border-style: dashed;
+      border-color: var(--offline);
+      opacity: 0.72;
+    }
+
+    .mh-nhead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 6.8px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .mh-nhead .led {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 3px;
+    }
+    .mh-nmeta {
+      font-size: 5.8px;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .mh-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin: 2px 0;
+    }
+    .mh-bar-row {
+      display: grid;
+      grid-template-columns: 14px 1fr 16px;
+      align-items: center;
+      gap: 3px;
+      font-size: 5.8px;
+      color: var(--text-secondary);
+    }
+    .mh-track {
+      height: 3.5px;
+      background: var(--bg);
+      border: 0.5px solid var(--border);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+    .mh-fill { height: 100%; }
+
+    .mh-spark {
+      width: 100%;
+      height: 18px;
+      display: block;
+    }
+
+    /* Mini Spotlight */
+    .mh-spot {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 2px solid var(--accent);
+      border-radius: 2px;
+      padding: 5px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mh-spot-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 7.4px;
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mh-digest {
+      flex-shrink: 0;
+      font-size: 6px;
+      padding: 1px 4px;
+      border-radius: 1px;
+      background: rgba(var(--glow-rgb), 0.16);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      letter-spacing: 0.06em;
+    }
+    .mh-threads {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    .mh-thread {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 3px 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5px;
+    }
+    .mh-th-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 6px;
+    }
+    .mh-th-repo { color: var(--accent2); font-weight: 700; }
+    .mh-th-run { color: var(--active); font-weight: 700; }
+    .mh-th-title {
+      font-size: 6.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mh-th-meta {
+      font-size: 5.8px;
+      color: var(--text-muted);
+    }
+
+    /* Mini Ticker */
+    .mh-ticker {
+      height: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      font-size: 6.1px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .mh-ticker strong { color: var(--accent); }
+    .mh-ticker .w { color: var(--warn); }
+
+    /* Mini Log Stream */
+    .mh-stream {
+      flex: 1;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 3px 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .mh-log {
+      display: grid;
+      grid-template-columns: 36px 34px 1fr;
+      align-items: center;
+      gap: 5px;
+      font-size: 6.2px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .mh-log .ts { color: var(--text-muted); }
+    .mh-log .vb {
+      text-align: center;
+      font-size: 5.6px;
+      font-weight: 700;
+      padding: 0.5px 2px;
+      border-radius: 1px;
+      border: 0.5px solid currentColor;
+    }
+    .mh-log .msg {
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mh-log .msg b { color: var(--text-primary); font-weight: 600; }
+
+    /* ============================================================
+       B. COLOR TOKEN SWATCHES MATRIX
+    ============================================================ */
+    .section-kicker {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #64748B;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .section-kicker span.val {
+      color: var(--accent2);
+      font-weight: 600;
+    }
+
+    .swatch-section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .swatch-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .swatch-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .swatch-card {
+      background: #070A10;
+      border: 1px solid #1A2436;
+      border-radius: 3px;
+      padding: 4px 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .swatch-chip {
+      width: 20px;
+      height: 20px;
+      border-radius: 2px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .swatch-info {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .swatch-label {
+      font-size: 8px;
+      color: #94A3B8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .swatch-hex {
+      font-size: 8.5px;
+      font-weight: 700;
+      color: #E2E8F0;
+      letter-spacing: 0.03em;
+    }
+
+    /* ============================================================
+       C. TYPOGRAPHY, CONTRAST & NIGHTWATCH SPECIMEN
+    ============================================================ */
+    .specimen-card {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 7px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .spec-type {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .spec-h1 {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.01em;
+    }
+    .spec-h2 {
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .spec-muted {
+      font-size: 9px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .spec-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .s-badge {
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 6px;
+      border-radius: 2px;
+      border: 1px solid currentColor;
+    }
+    .s-badge.active { color: var(--active); background: rgba(var(--glow-rgb), 0.10); }
+    .s-badge.accent { color: var(--accent); background: rgba(var(--glow-rgb), 0.12); box-shadow: 0 0 8px rgba(var(--glow-rgb), 0.25); }
+    .s-badge.warn { color: var(--warn); }
+    .s-badge.err { color: var(--error); }
+    .s-badge.off { color: var(--offline); border-style: dashed; }
+
+    /* Day vs NightWatch 0.6x luminance comparison strip */
+    .nw-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .nw-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 5px 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 8.5px;
+    }
+    .nw-box.dimmed {
+      filter: brightness(0.6);
+    }
+    .nw-box .tag {
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+    }
+    .nw-box .sample {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .spec-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 8.8px;
+      color: var(--text-secondary);
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
+    }
+    .spec-foot strong {
+      color: var(--text-primary);
+    }
+  </style>
+</head>
+<body>
+  <main class="board" aria-label="Vigilia Palette Comparison Sheet">
+    <!-- Top Comparison Board Header -->
+    <header class="board-header">
+      <div class="board-title-group">
+        <div class="board-title">VIGILIA <span>//</span> PALETTE COMPARISON SHEET</div>
+        <div class="board-sub">CONCEPT A: HORIZONTAL COMMAND DECK · PROTOCOL/PALETTES.JSON (SCHEMA v1)</div>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">NIGHTWATCH <strong>×0.60 LUM</strong></span>
+        <span class="spec-pill">OLED SHIFT <strong>60s / ±6px</strong></span>
+        <span class="spec-pill">FONT <strong>JETBRAINS MONO</strong></span>
+        <span class="spec-pill">TARGETS <strong>METAL + DIRECT2D</strong></span>
+      </div>
+    </header>
+
+    <!-- 3-Column Palette Triptych -->
+    <section class="triptych">
+
+      <!-- ====================================================
+           COLUMN 1: CYBERDECK CYAN
+      ==================================================== -->
+      <article class="palette-col theme-cyan">
+        <div class="col-header">
+          <div class="col-name-wrap">
+            <span class="col-index">01</span>
+            <h2 class="col-name">CYBERDECK CYAN</h2>
+          </div>
+          <div class="col-id">
+            <span>cyberdeck-cyan</span>
+            <span class="glow-tag">glow 0.28</span>
+          </div>
+        </div>
+
+        <!-- Mini HUD Preview -->
+        <div class="mini-hud-bezel">
+          <div class="mh-top">
+            <div class="mh-brand"><span>VIGILIA</span><span class="sl">//</span><span>FLEET WATCH</span></div>
+            <span class="mh-ops"><span class="d"></span>ACTIVE OPS</span>
+            <div class="mh-clock"><strong>18:42:09</strong><span>CST</span><span class="mh-demo">[DEMO]</span></div>
+          </div>
+
+          <svg class="mh-topo" viewBox="0 0 470 22" fill="none">
+            <path d="M 46 19 C 110 2, 360 2, 424 19" stroke="#475569" stroke-width="0.9" stroke-dasharray="2.5 2.5" />
+            <path d="M 46 19 C 100 4, 275 4, 330 19" stroke="#10F5A0" stroke-width="1" />
+            <path d="M 46 19 C 86 7, 194 7, 235 19" stroke="#38BDF8" stroke-width="1.1" />
+            <path d="M 46 19 C 70 10, 116 10, 141 19" stroke="#00E5FF" stroke-width="1.2" />
+            <circle cx="46" cy="19" r="2.6" fill="#00E5FF" />
+            <circle cx="141" cy="19" r="2" fill="#FFB020" />
+            <circle cx="235" cy="19" r="2" fill="#38BDF8" />
+            <circle cx="330" cy="19" r="2" fill="#10F5A0" />
+            <circle cx="424" cy="19" r="2" fill="#05080D" stroke="#475569" stroke-width="1" />
+            <circle cx="96" cy="12" r="1.6" fill="#00E5FF" />
+            <circle cx="176" cy="10" r="1.5" fill="#38BDF8" />
+            <circle cx="268" cy="8" r="1.5" fill="#10F5A0" />
+          </svg>
+
+          <div class="mh-nodes">
+            <div class="mh-node local">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>WKSTN</span><span style="color:var(--accent)">3A</span></div>
+                <div class="mh-nmeta">WIN · LOCAL · 0ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:46%;background:var(--accent)"></div></div><span>46</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:61%;background:var(--accent2)"></div></div><span>61</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:58%;background:var(--active)"></div></div><span>58</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,14 L14,12 L28,10 L42,11 L56,8 L70,9 L80,7 L80,18 L0,18 Z" fill="rgba(0,229,255,0.22)" />
+                <polyline points="0,14 14,12 28,10 42,11 56,8 70,9 80,7" fill="none" stroke="#00E5FF" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node warn">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--warn)"></i>DarkHr</span><span style="color:var(--warn)">2A</span></div>
+                <div class="mh-nmeta">MAC · HIGH GPU</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:74%;background:var(--accent)"></div></div><span>74</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:68%;background:var(--accent2)"></div></div><span>68</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:89%;background:var(--warn)"></div></div><span style="color:var(--warn)">89</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,11 L14,9 L28,7 L42,5 L56,4 L70,4 L80,3 L80,18 L0,18 Z" fill="rgba(255,176,32,0.28)" />
+                <polyline points="0,11 14,9 28,7 42,5 56,4 70,4 80,3" fill="none" stroke="#FFB020" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Grogu</span><span style="color:var(--accent)">1A</span></div>
+                <div class="mh-nmeta">MAC · T3 · 9ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:31%;background:var(--accent)"></div></div><span>31</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:51%;background:var(--accent2)"></div></div><span>51</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:44%;background:var(--active)"></div></div><span>44</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,15 L14,14 L28,12 L42,13 L56,11 L70,12 L80,10 L80,18 L0,18 Z" fill="rgba(56,189,248,0.22)" />
+                <polyline points="0,15 14,14 28,12 42,13 56,11 70,12 80,10" fill="none" stroke="#38BDF8" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Lore</span><span style="color:var(--text-muted)">0A</span></div>
+                <div class="mh-nmeta">LNX · MAN · 6ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:48%;background:var(--accent)"></div></div><span>48</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:73%;background:var(--accent2)"></div></div><span>73</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:84%;background:var(--accent)"></div></div><span>84</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,9 L14,8 L28,7 L42,7 L56,6 L70,5 L80,4 L80,18 L0,18 Z" fill="rgba(16,245,160,0.22)" />
+                <polyline points="0,9 14,8 28,7 42,7 56,6 70,5 80,4" fill="none" stroke="#10F5A0" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node off">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="border:1px solid var(--offline)"></i>Darth</span><span style="color:var(--offline)">--</span></div>
+                <div class="mh-nmeta">T3 · NO TELEM</div>
+              </div>
+              <div style="font-size:5.6px;color:var(--text-muted);text-align:center;padding:6px 0;border:0.5px dashed var(--offline);border-radius:1px;">LAST 18:19</div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <line x1="0" y1="14" x2="80" y2="14" stroke="#475569" stroke-width="1" stroke-dasharray="3 3" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="mh-spot">
+            <div class="mh-spot-head">
+              <span class="mh-digest">[LLM DIGEST]</span>
+              <span>Building Vigilia dual-native Cyberdeck screen saver &amp; Rust SSE daemon</span>
+            </div>
+            <div class="mh-threads">
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Direct2D Cyberdeck HUD &amp; Rust SSE daemon</div>
+                <div class="mh-th-meta">antigravity · gemini-4-neon · 2 sub</div>
+              </div>
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Verify Metal .saver shader bundle</div>
+                <div class="mh-th-meta">claudeAgent · claude-opus · 1 sub</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mh-ticker">
+            <strong class="w">DARK HORSE:</strong> Metal shaders · <strong>GROGU:</strong> Qwen3.8 · <strong>LORE:</strong> LiteLLM 27B
+          </div>
+
+          <div class="mh-stream">
+            <div class="mh-log"><span class="ts">18:42:08</span><span class="vb" style="color:var(--accent)">EXEC</span><span class="msg"><b>cargo test</b> --workspace --release</span></div>
+            <div class="mh-log"><span class="ts">18:41:59</span><span class="vb" style="color:var(--active)">EDIT</span><span class="msg"><b>HudCanvas.cs</b> (+148 -22) sparklines</span></div>
+            <div class="mh-log"><span class="ts">18:41:48</span><span class="vb" style="color:var(--accent2)">TOOL</span><span class="msg"><b>POST /v1/chat</b> qwen3.8-27b digest</span></div>
+            <div class="mh-log"><span class="ts">18:41:41</span><span class="vb" style="color:var(--error)">ERR</span><span class="msg"><b>darth.lan:7742</b> SSE timeout retry 3/5</span></div>
+          </div>
+        </div>
+
+        <!-- Token Swatches -->
+        <div class="swatch-section">
+          <div class="section-kicker"><span>COLOR TOKENS (13)</span><span class="val">COLD NOC · DEFAULT</span></div>
+
+          <div class="swatch-grid-4">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#05080D"></span><div class="swatch-info"><span class="swatch-label">background</span><span class="swatch-hex">#05080D</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#0A111C"></span><div class="swatch-info"><span class="swatch-label">panelBg</span><span class="swatch-hex">#0A111C</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#17324D"></span><div class="swatch-info"><span class="swatch-label">panelBorder</span><span class="swatch-hex">#17324D</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#0E1A2B"></span><div class="swatch-info"><span class="swatch-label">gridLine</span><span class="swatch-hex">#0E1A2B</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#E4F1FF"></span><div class="swatch-info"><span class="swatch-label">textPrimary</span><span class="swatch-hex">#E4F1FF</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#7B98B8"></span><div class="swatch-info"><span class="swatch-label">textSecondary</span><span class="swatch-hex">#7B98B8</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#455E7A"></span><div class="swatch-info"><span class="swatch-label">textMuted</span><span class="swatch-hex">#455E7A</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#00E5FF"></span><div class="swatch-info"><span class="swatch-label">accentPrimary</span><span class="swatch-hex">#00E5FF</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#38BDF8"></span><div class="swatch-info"><span class="swatch-label">accentSecond</span><span class="swatch-hex">#38BDF8</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#10F5A0"></span><div class="swatch-info"><span class="swatch-label">statusActive</span><span class="swatch-hex">#10F5A0</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FFB020"></span><div class="swatch-info"><span class="swatch-label">statusWarn</span><span class="swatch-hex">#FFB020</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FF4769"></span><div class="swatch-info"><span class="swatch-label">statusError</span><span class="swatch-hex">#FF4769</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#475569"></span><div class="swatch-info"><span class="swatch-label">statusOffline</span><span class="swatch-hex">#475569</span></div></div>
+          </div>
+        </div>
+
+        <!-- Typography & Contrast Specimen -->
+        <div class="specimen-card">
+          <div class="spec-type">
+            <div class="spec-h1">Vigilia Fleet Watch — Primary 16.4:1</div>
+            <div class="spec-h2">Secondary telemetry · 4/5 nodes online · 6 agents</div>
+            <div class="spec-muted"><span>MUTED METADATA · 18:42:09 CST</span><span>ACCENT 12.1:1</span></div>
+          </div>
+
+          <div class="spec-badges">
+            <span class="s-badge active">ACTIVE OPS</span>
+            <span class="s-badge accent">[LLM DIGEST]</span>
+            <span class="s-badge warn">HIGH GPU</span>
+            <span class="s-badge err">ERR</span>
+            <span class="s-badge off">OFFLINE</span>
+          </div>
+
+          <div class="nw-strip">
+            <div class="nw-box"><span class="tag">DAY 100%</span><span class="sample">CPU 46% · 12ms</span></div>
+            <div class="nw-box dimmed"><span class="tag">NIGHT ×0.60</span><span class="sample">CPU 46% · 12ms</span></div>
+          </div>
+
+          <div class="spec-foot">
+            <span><strong>Profile:</strong> Widest semantic hue separation</span>
+            <span>Ideal: 24/7 NOC</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ====================================================
+           COLUMN 2: AMBER CRT
+      ==================================================== -->
+      <article class="palette-col theme-amber">
+        <div class="col-header">
+          <div class="col-name-wrap">
+            <span class="col-index">02</span>
+            <h2 class="col-name">AMBER CRT</h2>
+          </div>
+          <div class="col-id">
+            <span>amber-crt</span>
+            <span class="glow-tag">glow 0.32</span>
+          </div>
+        </div>
+
+        <!-- Mini HUD Preview -->
+        <div class="mini-hud-bezel">
+          <div class="mh-top">
+            <div class="mh-brand"><span>VIGILIA</span><span class="sl">//</span><span>FLEET WATCH</span></div>
+            <span class="mh-ops"><span class="d"></span>ACTIVE OPS</span>
+            <div class="mh-clock"><strong>18:42:09</strong><span>CST</span><span class="mh-demo">[DEMO]</span></div>
+          </div>
+
+          <svg class="mh-topo" viewBox="0 0 470 22" fill="none">
+            <path d="M 46 19 C 110 2, 360 2, 424 19" stroke="#59442B" stroke-width="0.9" stroke-dasharray="2.5 2.5" />
+            <path d="M 46 19 C 100 4, 275 4, 330 19" stroke="#FFD166" stroke-width="1" />
+            <path d="M 46 19 C 86 7, 194 7, 235 19" stroke="#FF8C1A" stroke-width="1.1" />
+            <path d="M 46 19 C 70 10, 116 10, 141 19" stroke="#FFB000" stroke-width="1.2" />
+            <circle cx="46" cy="19" r="2.6" fill="#FFB000" />
+            <circle cx="141" cy="19" r="2" fill="#FF7A00" />
+            <circle cx="235" cy="19" r="2" fill="#FF8C1A" />
+            <circle cx="330" cy="19" r="2" fill="#FFD166" />
+            <circle cx="424" cy="19" r="2" fill="#090602" stroke="#59442B" stroke-width="1" />
+            <circle cx="96" cy="12" r="1.6" fill="#FFB000" />
+            <circle cx="176" cy="10" r="1.5" fill="#FF8C1A" />
+            <circle cx="268" cy="8" r="1.5" fill="#FFD166" />
+          </svg>
+
+          <div class="mh-nodes">
+            <div class="mh-node local">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>WKSTN</span><span style="color:var(--accent)">3A</span></div>
+                <div class="mh-nmeta">WIN · LOCAL · 0ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:46%;background:var(--accent)"></div></div><span>46</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:61%;background:var(--accent2)"></div></div><span>61</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:58%;background:var(--active)"></div></div><span>58</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,14 L14,12 L28,10 L42,11 L56,8 L70,9 L80,7 L80,18 L0,18 Z" fill="rgba(255,176,0,0.24)" />
+                <polyline points="0,14 14,12 28,10 42,11 56,8 70,9 80,7" fill="none" stroke="#FFB000" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node warn">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--warn)"></i>DarkHr</span><span style="color:var(--warn)">2A</span></div>
+                <div class="mh-nmeta">MAC · HIGH GPU</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:74%;background:var(--accent)"></div></div><span>74</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:68%;background:var(--accent2)"></div></div><span>68</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:89%;background:var(--warn)"></div></div><span style="color:var(--warn)">89</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,11 L14,9 L28,7 L42,5 L56,4 L70,4 L80,3 L80,18 L0,18 Z" fill="rgba(255,122,0,0.30)" />
+                <polyline points="0,11 14,9 28,7 42,5 56,4 70,4 80,3" fill="none" stroke="#FF7A00" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Grogu</span><span style="color:var(--accent)">1A</span></div>
+                <div class="mh-nmeta">MAC · T3 · 9ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:31%;background:var(--accent)"></div></div><span>31</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:51%;background:var(--accent2)"></div></div><span>51</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:44%;background:var(--active)"></div></div><span>44</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,15 L14,14 L28,12 L42,13 L56,11 L70,12 L80,10 L80,18 L0,18 Z" fill="rgba(255,140,26,0.24)" />
+                <polyline points="0,15 14,14 28,12 42,13 56,11 70,12 80,10" fill="none" stroke="#FF8C1A" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Lore</span><span style="color:var(--text-muted)">0A</span></div>
+                <div class="mh-nmeta">LNX · MAN · 6ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:48%;background:var(--accent)"></div></div><span>48</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:73%;background:var(--accent2)"></div></div><span>73</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:84%;background:var(--accent)"></div></div><span>84</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,9 L14,8 L28,7 L42,7 L56,6 L70,5 L80,4 L80,18 L0,18 Z" fill="rgba(255,209,102,0.24)" />
+                <polyline points="0,9 14,8 28,7 42,7 56,6 70,5 80,4" fill="none" stroke="#FFD166" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node off">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="border:1px solid var(--offline)"></i>Darth</span><span style="color:var(--offline)">--</span></div>
+                <div class="mh-nmeta">T3 · NO TELEM</div>
+              </div>
+              <div style="font-size:5.6px;color:var(--text-muted);text-align:center;padding:6px 0;border:0.5px dashed var(--offline);border-radius:1px;">LAST 18:19</div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <line x1="0" y1="14" x2="80" y2="14" stroke="#59442B" stroke-width="1" stroke-dasharray="3 3" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="mh-spot">
+            <div class="mh-spot-head">
+              <span class="mh-digest">[LLM DIGEST]</span>
+              <span>Building Vigilia dual-native Cyberdeck screen saver &amp; Rust SSE daemon</span>
+            </div>
+            <div class="mh-threads">
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Direct2D Cyberdeck HUD &amp; Rust SSE daemon</div>
+                <div class="mh-th-meta">antigravity · gemini-4-neon · 2 sub</div>
+              </div>
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Verify Metal .saver shader bundle</div>
+                <div class="mh-th-meta">claudeAgent · claude-opus · 1 sub</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mh-ticker">
+            <strong class="w">DARK HORSE:</strong> Metal shaders · <strong>GROGU:</strong> Qwen3.8 · <strong>LORE:</strong> LiteLLM 27B
+          </div>
+
+          <div class="mh-stream">
+            <div class="mh-log"><span class="ts">18:42:08</span><span class="vb" style="color:var(--accent)">EXEC</span><span class="msg"><b>cargo test</b> --workspace --release</span></div>
+            <div class="mh-log"><span class="ts">18:41:59</span><span class="vb" style="color:var(--active)">EDIT</span><span class="msg"><b>HudCanvas.cs</b> (+148 -22) sparklines</span></div>
+            <div class="mh-log"><span class="ts">18:41:48</span><span class="vb" style="color:var(--accent2)">TOOL</span><span class="msg"><b>POST /v1/chat</b> qwen3.8-27b digest</span></div>
+            <div class="mh-log"><span class="ts">18:41:41</span><span class="vb" style="color:var(--error)">ERR</span><span class="msg"><b>darth.lan:7742</b> SSE timeout retry 3/5</span></div>
+          </div>
+        </div>
+
+        <!-- Token Swatches -->
+        <div class="swatch-section">
+          <div class="section-kicker"><span>COLOR TOKENS (13)</span><span class="val">LOW-BLUE · PHOSPHOR</span></div>
+
+          <div class="swatch-grid-4">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#090602"></span><div class="swatch-info"><span class="swatch-label">background</span><span class="swatch-hex">#090602</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#140D04"></span><div class="swatch-info"><span class="swatch-label">panelBg</span><span class="swatch-hex">#140D04</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#4A2E0B"></span><div class="swatch-info"><span class="swatch-label">panelBorder</span><span class="swatch-hex">#4A2E0B</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#1F1406"></span><div class="swatch-info"><span class="swatch-label">gridLine</span><span class="swatch-hex">#1F1406</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FFE8B8"></span><div class="swatch-info"><span class="swatch-label">textPrimary</span><span class="swatch-hex">#FFE8B8</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#C4924A"></span><div class="swatch-info"><span class="swatch-label">textSecondary</span><span class="swatch-hex">#C4924A</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#704F22"></span><div class="swatch-info"><span class="swatch-label">textMuted</span><span class="swatch-hex">#704F22</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FFB000"></span><div class="swatch-info"><span class="swatch-label">accentPrimary</span><span class="swatch-hex">#FFB000</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FF8C1A"></span><div class="swatch-info"><span class="swatch-label">accentSecond</span><span class="swatch-hex">#FF8C1A</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FFD166"></span><div class="swatch-info"><span class="swatch-label">statusActive</span><span class="swatch-hex">#FFD166</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FF7A00"></span><div class="swatch-info"><span class="swatch-label">statusWarn</span><span class="swatch-hex">#FF7A00</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FF3B30"></span><div class="swatch-info"><span class="swatch-label">statusError</span><span class="swatch-hex">#FF3B30</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#59442B"></span><div class="swatch-info"><span class="swatch-label">statusOffline</span><span class="swatch-hex">#59442B</span></div></div>
+          </div>
+        </div>
+
+        <!-- Typography & Contrast Specimen -->
+        <div class="specimen-card">
+          <div class="spec-type">
+            <div class="spec-h1">Vigilia Fleet Watch — Primary 15.8:1</div>
+            <div class="spec-h2">Secondary telemetry · 4/5 nodes online · 6 agents</div>
+            <div class="spec-muted"><span>MUTED METADATA · 18:42:09 CST</span><span>ACCENT 10.6:1</span></div>
+          </div>
+
+          <div class="spec-badges">
+            <span class="s-badge active">ACTIVE OPS</span>
+            <span class="s-badge accent">[LLM DIGEST]</span>
+            <span class="s-badge warn">HIGH GPU</span>
+            <span class="s-badge err">ERR</span>
+            <span class="s-badge off">OFFLINE</span>
+          </div>
+
+          <div class="nw-strip">
+            <div class="nw-box"><span class="tag">DAY 100%</span><span class="sample">CPU 46% · 12ms</span></div>
+            <div class="nw-box dimmed"><span class="tag">NIGHT ×0.60</span><span class="sample">CPU 46% · 12ms</span></div>
+          </div>
+
+          <div class="spec-foot">
+            <span><strong>Profile:</strong> Zero blue-light warm phosphor</span>
+            <span>Ideal: Late Night</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ====================================================
+           COLUMN 3: TERMINAL EMERALD
+      ==================================================== -->
+      <article class="palette-col theme-emerald">
+        <div class="col-header">
+          <div class="col-name-wrap">
+            <span class="col-index">03</span>
+            <h2 class="col-name">TERMINAL EMERALD</h2>
+          </div>
+          <div class="col-id">
+            <span>terminal-emerald</span>
+            <span class="glow-tag">glow 0.30</span>
+          </div>
+        </div>
+
+        <!-- Mini HUD Preview -->
+        <div class="mini-hud-bezel">
+          <div class="mh-top">
+            <div class="mh-brand"><span>VIGILIA</span><span class="sl">//</span><span>FLEET WATCH</span></div>
+            <span class="mh-ops"><span class="d"></span>ACTIVE OPS</span>
+            <div class="mh-clock"><strong>18:42:09</strong><span>CST</span><span class="mh-demo">[DEMO]</span></div>
+          </div>
+
+          <svg class="mh-topo" viewBox="0 0 470 22" fill="none">
+            <path d="M 46 19 C 110 2, 360 2, 424 19" stroke="#375243" stroke-width="0.9" stroke-dasharray="2.5 2.5" />
+            <path d="M 46 19 C 100 4, 275 4, 330 19" stroke="#34FF9E" stroke-width="1" />
+            <path d="M 46 19 C 86 7, 194 7, 235 19" stroke="#22D3A6" stroke-width="1.1" />
+            <path d="M 46 19 C 70 10, 116 10, 141 19" stroke="#00FF88" stroke-width="1.2" />
+            <circle cx="46" cy="19" r="2.6" fill="#00FF88" />
+            <circle cx="141" cy="19" r="2" fill="#FACC15" />
+            <circle cx="235" cy="19" r="2" fill="#22D3A6" />
+            <circle cx="330" cy="19" r="2" fill="#34FF9E" />
+            <circle cx="424" cy="19" r="2" fill="#030A06" stroke="#375243" stroke-width="1" />
+            <circle cx="96" cy="12" r="1.6" fill="#00FF88" />
+            <circle cx="176" cy="10" r="1.5" fill="#22D3A6" />
+            <circle cx="268" cy="8" r="1.5" fill="#34FF9E" />
+          </svg>
+
+          <div class="mh-nodes">
+            <div class="mh-node local">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>WKSTN</span><span style="color:var(--accent)">3A</span></div>
+                <div class="mh-nmeta">WIN · LOCAL · 0ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:46%;background:var(--accent)"></div></div><span>46</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:61%;background:var(--accent2)"></div></div><span>61</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:58%;background:var(--active)"></div></div><span>58</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,14 L14,12 L28,10 L42,11 L56,8 L70,9 L80,7 L80,18 L0,18 Z" fill="rgba(0,255,136,0.22)" />
+                <polyline points="0,14 14,12 28,10 42,11 56,8 70,9 80,7" fill="none" stroke="#00FF88" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node warn">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--warn)"></i>DarkHr</span><span style="color:var(--warn)">2A</span></div>
+                <div class="mh-nmeta">MAC · HIGH GPU</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:74%;background:var(--accent)"></div></div><span>74</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:68%;background:var(--accent2)"></div></div><span>68</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:89%;background:var(--warn)"></div></div><span style="color:var(--warn)">89</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,11 L14,9 L28,7 L42,5 L56,4 L70,4 L80,3 L80,18 L0,18 Z" fill="rgba(250,204,21,0.28)" />
+                <polyline points="0,11 14,9 28,7 42,5 56,4 70,4 80,3" fill="none" stroke="#FACC15" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Grogu</span><span style="color:var(--accent)">1A</span></div>
+                <div class="mh-nmeta">MAC · T3 · 9ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:31%;background:var(--accent)"></div></div><span>31</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:51%;background:var(--accent2)"></div></div><span>51</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:44%;background:var(--active)"></div></div><span>44</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,15 L14,14 L28,12 L42,13 L56,11 L70,12 L80,10 L80,18 L0,18 Z" fill="rgba(34,211,166,0.22)" />
+                <polyline points="0,15 14,14 28,12 42,13 56,11 70,12 80,10" fill="none" stroke="#22D3A6" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="background:var(--active)"></i>Lore</span><span style="color:var(--text-muted)">0A</span></div>
+                <div class="mh-nmeta">LNX · MAN · 6ms</div>
+              </div>
+              <div class="mh-bars">
+                <div class="mh-bar-row"><span>C</span><div class="mh-track"><div class="mh-fill" style="width:48%;background:var(--accent)"></div></div><span>48</span></div>
+                <div class="mh-bar-row"><span>R</span><div class="mh-track"><div class="mh-fill" style="width:73%;background:var(--accent2)"></div></div><span>73</span></div>
+                <div class="mh-bar-row"><span>G</span><div class="mh-track"><div class="mh-fill" style="width:84%;background:var(--accent)"></div></div><span>84</span></div>
+              </div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <path d="M0,9 L14,8 L28,7 L42,7 L56,6 L70,5 L80,4 L80,18 L0,18 Z" fill="rgba(52,255,158,0.22)" />
+                <polyline points="0,9 14,8 28,7 42,7 56,6 70,5 80,4" fill="none" stroke="#34FF9E" stroke-width="1.2" />
+              </svg>
+            </div>
+
+            <div class="mh-node off">
+              <div>
+                <div class="mh-nhead"><span><i class="led" style="border:1px solid var(--offline)"></i>Darth</span><span style="color:var(--offline)">--</span></div>
+                <div class="mh-nmeta">T3 · NO TELEM</div>
+              </div>
+              <div style="font-size:5.6px;color:var(--text-muted);text-align:center;padding:6px 0;border:0.5px dashed var(--offline);border-radius:1px;">LAST 18:19</div>
+              <svg class="mh-spark" viewBox="0 0 80 18" preserveAspectRatio="none">
+                <line x1="0" y1="14" x2="80" y2="14" stroke="#375243" stroke-width="1" stroke-dasharray="3 3" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="mh-spot">
+            <div class="mh-spot-head">
+              <span class="mh-digest">[LLM DIGEST]</span>
+              <span>Building Vigilia dual-native Cyberdeck screen saver &amp; Rust SSE daemon</span>
+            </div>
+            <div class="mh-threads">
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Direct2D Cyberdeck HUD &amp; Rust SSE daemon</div>
+                <div class="mh-th-meta">antigravity · gemini-4-neon · 2 sub</div>
+              </div>
+              <div class="mh-thread">
+                <div class="mh-th-top"><span class="mh-th-repo">Vigilia (main)</span><span class="mh-th-run">● RUN</span></div>
+                <div class="mh-th-title">Verify Metal .saver shader bundle</div>
+                <div class="mh-th-meta">claudeAgent · claude-opus · 1 sub</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mh-ticker">
+            <strong class="w">DARK HORSE:</strong> Metal shaders · <strong>GROGU:</strong> Qwen3.8 · <strong>LORE:</strong> LiteLLM 27B
+          </div>
+
+          <div class="mh-stream">
+            <div class="mh-log"><span class="ts">18:42:08</span><span class="vb" style="color:var(--accent)">EXEC</span><span class="msg"><b>cargo test</b> --workspace --release</span></div>
+            <div class="mh-log"><span class="ts">18:41:59</span><span class="vb" style="color:var(--active)">EDIT</span><span class="msg"><b>HudCanvas.cs</b> (+148 -22) sparklines</span></div>
+            <div class="mh-log"><span class="ts">18:41:48</span><span class="vb" style="color:var(--accent2)">TOOL</span><span class="msg"><b>POST /v1/chat</b> qwen3.8-27b digest</span></div>
+            <div class="mh-log"><span class="ts">18:41:41</span><span class="vb" style="color:var(--error)">ERR</span><span class="msg"><b>darth.lan:7742</b> SSE timeout retry 3/5</span></div>
+          </div>
+        </div>
+
+        <!-- Token Swatches -->
+        <div class="swatch-section">
+          <div class="section-kicker"><span>COLOR TOKENS (13)</span><span class="val">HIGH-ACUITY · MATRIX</span></div>
+
+          <div class="swatch-grid-4">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#030A06"></span><div class="swatch-info"><span class="swatch-label">background</span><span class="swatch-hex">#030A06</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#07150D"></span><div class="swatch-info"><span class="swatch-label">panelBg</span><span class="swatch-hex">#07150D</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#144229"></span><div class="swatch-info"><span class="swatch-label">panelBorder</span><span class="swatch-hex">#144229</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#0B2114"></span><div class="swatch-info"><span class="swatch-label">gridLine</span><span class="swatch-hex">#0B2114</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#D9FFE8"></span><div class="swatch-info"><span class="swatch-label">textPrimary</span><span class="swatch-hex">#D9FFE8</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#6BB88A"></span><div class="swatch-info"><span class="swatch-label">textSecondary</span><span class="swatch-hex">#6BB88A</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#346649"></span><div class="swatch-info"><span class="swatch-label">textMuted</span><span class="swatch-hex">#346649</span></div></div>
+          </div>
+
+          <div class="swatch-grid-3">
+            <div class="swatch-card"><span class="swatch-chip" style="background:#00FF88"></span><div class="swatch-info"><span class="swatch-label">accentPrimary</span><span class="swatch-hex">#00FF88</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#22D3A6"></span><div class="swatch-info"><span class="swatch-label">accentSecond</span><span class="swatch-hex">#22D3A6</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#34FF9E"></span><div class="swatch-info"><span class="swatch-label">statusActive</span><span class="swatch-hex">#34FF9E</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FACC15"></span><div class="swatch-info"><span class="swatch-label">statusWarn</span><span class="swatch-hex">#FACC15</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#FF4D6D"></span><div class="swatch-info"><span class="swatch-label">statusError</span><span class="swatch-hex">#FF4D6D</span></div></div>
+            <div class="swatch-card"><span class="swatch-chip" style="background:#375243"></span><div class="swatch-info"><span class="swatch-label">statusOffline</span><span class="swatch-hex">#375243</span></div></div>
+          </div>
+        </div>
+
+        <!-- Typography & Contrast Specimen -->
+        <div class="specimen-card">
+          <div class="spec-type">
+            <div class="spec-h1">Vigilia Fleet Watch — Primary 17.2:1</div>
+            <div class="spec-h2">Secondary telemetry · 4/5 nodes online · 6 agents</div>
+            <div class="spec-muted"><span>MUTED METADATA · 18:42:09 CST</span><span>ACCENT 14.3:1</span></div>
+          </div>
+
+          <div class="spec-badges">
+            <span class="s-badge active">ACTIVE OPS</span>
+            <span class="s-badge accent">[LLM DIGEST]</span>
+            <span class="s-badge warn">HIGH GPU</span>
+            <span class="s-badge err">ERR</span>
+            <span class="s-badge off">OFFLINE</span>
+          </div>
+
+          <div class="nw-strip">
+            <div class="nw-box"><span class="tag">DAY 100%</span><span class="sample">CPU 46% · 12ms</span></div>
+            <div class="nw-box dimmed"><span class="tag">NIGHT ×0.60</span><span class="sample">CPU 46% · 12ms</span></div>
+          </div>
+
+          <div class="spec-foot">
+            <span><strong>Profile:</strong> Peak scotopic green legibility</span>
+            <span>Ideal: Dark Studio</span>
+          </div>
+        </div>
+      </article>
+
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vigilia UI/UX Design Review</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground, #e5e7eb);
+  }
+  .wrap {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tab {
+    appearance: none;
+    border: 1px solid var(--border, rgba(255,255,255,0.14));
+    background: var(--secondary, rgba(255,255,255,0.05));
+    color: var(--foreground, #e5e7eb);
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: var(--radius, 6px);
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .tab:hover {
+    border-color: var(--primary, #00e5ff);
+  }
+  .tab.active {
+    background: var(--primary, #00e5ff);
+    color: var(--primary-foreground, #05080d);
+    border-color: var(--primary, #00e5ff);
+  }
+  .stage {
+    width: 100%;
+    border-radius: var(--radius, 8px);
+    overflow: hidden;
+    border: 1px solid var(--border, rgba(255,255,255,0.14));
+    background: #05080d;
+  }
+  .stage img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: var(--radius, 8px);
+    border: 1px solid var(--border, rgba(255,255,255,0.14));
+    background: var(--card, rgba(255,255,255,0.03));
+  }
+  .meta-title {
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--foreground, #e5e7eb);
+  }
+  .meta-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted-foreground, #9ca3af);
+  }
+  .thumbs {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+  }
+  .thumb {
+    border: 1px solid var(--border, rgba(255,255,255,0.14));
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: pointer;
+    background: #05080d;
+    padding: 0;
+    text-align: left;
+    opacity: 0.72;
+    transition: opacity 120ms ease, border-color 120ms ease;
+  }
+  .thumb:hover { opacity: 0.95; }
+  .thumb.active {
+    opacity: 1;
+    border-color: var(--primary, #00e5ff);
+    box-shadow: 0 0 0 1px var(--primary, #00e5ff);
+  }
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .thumb-label {
+    display: block;
+    padding: 4px 6px;
+    font-family: var(--font-mono, monospace);
+    font-size: 10px;
+    color: #cbd5e1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-idx="0" role="tab">01 · Concept A: Command Deck</button>
+    <button class="tab" data-idx="1" role="tab">02 · Concept B: Constellation Split</button>
+    <button class="tab" data-idx="2" role="tab">03 · 3 Palettes</button>
+    <button class="tab" data-idx="3" role="tab">04 · Secondary Monitor</button>
+    <button class="tab" data-idx="4" role="tab">05 · States &amp; Settings</button>
+  </div>
+
+  <div class="stage">
+    <img id="main-img" src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/concept-a-command-deck-cyan.png" alt="Vigilia Design Preview" />
+  </div>
+
+  <div class="meta">
+    <div id="meta-title" class="meta-title">Concept A — Horizontal Command Deck (Primary Monitor, Cyberdeck Cyan)</div>
+    <div id="meta-desc" class="meta-desc">5-band NOC layout: overhead Bezier mesh topology bus feeding 5 equal fleet telemetry cards (with amber HIGH GPU alert on Dark Horse &amp; graceful offline fallback on Darth), bold [LLM DIGEST] Mission Spotlight + side-by-side active thread cards, remote fleet ticker, and live Ops Code Stream.</div>
+  </div>
+
+  <div class="thumbs">
+    <button class="thumb active" data-idx="0">
+      <img src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/concept-a-command-deck-cyan.png" alt="Concept A" />
+      <span class="thumb-label">A · Command Deck</span>
+    </button>
+    <button class="thumb" data-idx="1">
+      <img src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/concept-b-constellation-split.png" alt="Concept B" />
+      <span class="thumb-label">B · Constellation</span>
+    </button>
+    <button class="thumb" data-idx="2">
+      <img src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/concept-a-palettes-triptych.png" alt="Palettes" />
+      <span class="thumb-label">3 Palettes</span>
+    </button>
+    <button class="thumb" data-idx="3">
+      <img src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/companion-secondary-monitor.png" alt="Secondary Monitor" />
+      <span class="thumb-label">Secondary HUD</span>
+    </button>
+    <button class="thumb" data-idx="4">
+      <img src="R:/Git.Local/KofTwentyTwo/Vigilia/docs/design/previews/companion-states-and-settings.png" alt="States and Settings" />
+      <span class="thumb-label">States &amp; Settings</span>
+    </button>
+  </div>
+</div>
+
+<script>
+  const views = [
+    {
+      src: document.querySelector('.thumb[data-idx="0"] img').getAttribute('src'),
+      title: 'Concept A — Horizontal Command Deck (Primary Monitor, Cyberdeck Cyan)',
+      desc: '5-band NOC layout: overhead Bezier mesh topology bus feeding 5 equal fleet telemetry cards (with amber HIGH GPU alert on Dark Horse & graceful offline fallback on Darth), bold [LLM DIGEST] Mission Spotlight + side-by-side active thread cards, remote fleet ticker, and live Ops Code Stream.'
+    },
+    {
+      src: document.querySelector('.thumb[data-idx="1"] img').getAttribute('src'),
+      title: 'Concept B — Asymmetric Constellation & Terminal Wall (Alternative Primary Layout)',
+      desc: '38% / 62% vertical split: glowing radial orbital mesh with hexagonal hub & load-scaled pulse rings over a compact 5-node telemetry stack on the left; oversized [LLM DIGEST] Mission Hero and deep 15-row Live Ops Waterfall terminal on the right.'
+    },
+    {
+      src: document.querySelector('.thumb[data-idx="2"] img').getAttribute('src'),
+      title: 'Shared Palette Triptych — Cyberdeck Cyan vs. Amber CRT vs. Terminal Emerald',
+      desc: 'All 3 switchable palettes from protocol/palettes.json shown with live miniature HUDs, 13-token swatches, WCAG contrast readouts, and Day 100% vs. Night Watch 0.60x luminance previews.'
+    },
+    {
+      src: document.querySelector('.thumb[data-idx="3"] img').getAttribute('src'),
+      title: 'Secondary Monitor Role — Expanded Fleet Deep-Dive + Full-Height Ops Stream',
+      desc: 'Role-aware secondary display: 48% left column shows tall per-node 60s dual-line sparkline cards with RAM GB, Tailscale IP, latency, and remote mission lines; 52% right column gives a full-height 20-row live Ops Code Stream.'
+    },
+    {
+      src: document.querySelector('.thumb[data-idx="4"] img').getAttribute('src'),
+      title: 'Companion UX States & Native Settings Dialog (macOS Sheet & Windows /c Parity)',
+      desc: '2x2 specification board: (01) Night Watch 0.60x dimmed standby with 0.25 Hz heartbeat & Last Completed recap, (02) Public/Redacted Mode masking all sensitive names, (03) Daemon Link Lost reconnect standby, and (04) 6-control Native Settings Dialog.'
+    }
+  ];
+
+  const mainImg = document.getElementById('main-img');
+  const metaTitle = document.getElementById('meta-title');
+  const metaDesc = document.getElementById('meta-desc');
+  const tabs = Array.from(document.querySelectorAll('.tab'));
+  const thumbs = Array.from(document.querySelectorAll('.thumb'));
+
+  function selectView(idx) {
+    const v = views[idx];
+    if (!v) return;
+    mainImg.src = v.src;
+    metaTitle.textContent = v.title;
+    metaDesc.textContent = v.desc;
+    tabs.forEach((el, i) => el.classList.toggle('active', i === idx));
+    thumbs.forEach((el, i) => el.classList.toggle('active', i === idx));
+  }
+
+  tabs.forEach((btn) => btn.addEventListener('click', () => selectView(Number(btn.dataset.idx))));
+  thumbs.forEach((btn) => btn.addEventListener('click', () => selectView(Number(btn.dataset.idx))));
+</script>
+</body>
+</html>

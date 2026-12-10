@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (Rust Daemon + .NET 10 D3D11 + Package)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Rust format, clippy, and tests
+        working-directory: daemon
+        shell: pwsh
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --all-features -- -D warnings -W clippy::pedantic
+          cargo test --locked
+
+      - name: Windows format, build, test, and shader validation
+        working-directory: windows
+        shell: pwsh
+        run: |
+          dotnet restore Vigilia.slnx --locked-mode
+          dotnet format Vigilia.slnx --verify-no-changes --no-restore --verbosity minimal
+          dotnet build Vigilia.slnx -c Release -p:Platform=x64 -p:UseSharedCompilation=false -nr:false -warnaserror --no-restore
+          dotnet test Vigilia.slnx -c Release -p:Platform=x64 --no-build
+          $p = Start-Process -FilePath .\src\Vigilia.Windows\bin\Release\net10.0-windows10.0.19041.0\Vigilia.exe -ArgumentList '--validate-shaders' -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - name: Package Windows self-contained release zip
+        shell: pwsh
+        run: pwsh -File scripts/package-windows.ps1 -SkipTests
+
+  macos:
+    name: macOS (Rust Daemon + Swift 6 Metal 3 + Package)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Rust format, clippy, and tests
+        working-directory: daemon
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --all-features -- -D warnings -W clippy::pedantic
+          cargo test --locked
+
+      - name: Swift 6 tests and Metal 3 Release builds
+        working-directory: macos
+        run: |
+          swift test
+          xcodegen generate
+          xcodebuild -project Vigilia.xcodeproj -scheme VigiliaSaver -configuration Release build
+          xcodebuild -project Vigilia.xcodeproj -scheme VigiliaPreview -configuration Release build
+
+      - name: Package macOS .dmg, .pkg, and .tar.gz
+        run: SKIP_TESTS=1 ./scripts/package-macos.sh

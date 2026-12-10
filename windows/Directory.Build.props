@@ -1,0 +1,40 @@
+<Project>
+   <PropertyGroup>
+      <Nullable>enable</Nullable>
+      <ImplicitUsings>enable</ImplicitUsings>
+      <LangVersion>latest</LangVersion>
+      <IsPackable>false</IsPackable>
+      <Platforms>x64;ARM64</Platforms>
+
+      <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+      <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
+      <AnalysisLevel>latest-recommended</AnalysisLevel>
+      <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+      <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+      <Deterministic>true</Deterministic>
+      <NuGetAudit>true</NuGetAudit>
+      <NuGetAuditMode>all</NuGetAuditMode>
+      <NuGetAuditLevel>low</NuGetAuditLevel>
+      <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+      <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+      <VersionPrefix>0.1.0</VersionPrefix>
+      <VersionSuffix>dev</VersionSuffix>
+      <Authors>James Maes</Authors>
+      <Product>Vigilia</Product>
+      <Copyright>Copyright (c) 2026 James Maes</Copyright>
+   </PropertyGroup>
+
+   <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(CI)' == 'true'">
+      <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+      <RestoreLockedMode>true</RestoreLockedMode>
+   </PropertyGroup>
+
+   <PropertyGroup Condition="'$(IsPackable)' != 'true'">
+      <NoWarn>$(NoWarn);CS1591</NoWarn>
+   </PropertyGroup>
+
+   <ItemGroup>
+      <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
+   </ItemGroup>
+</Project>

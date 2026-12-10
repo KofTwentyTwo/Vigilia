@@ -1,0 +1,53 @@
+name: Release Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-windows:
+    name: Build Windows x64 Installer Zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build & Package Windows Release
+        shell: pwsh
+        run: pwsh -File scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vigilia-win-x64
+          path: |
+            dist/vigilia-*-win-x64.zip
+            dist/SHA256SUMS.txt
+
+  package-macos:
+    name: Build macOS .dmg, .pkg, and .tar.gz
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build & Package macOS Release
+        run: ./scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vigilia-macos
+          path: |
+            dist/vigilia-*-macos-*.dmg
+            dist/vigilia-*-macos-*.pkg
+            dist/vigilia-*-macos-*.tar.gz
+            dist/SHA256SUMS.txt

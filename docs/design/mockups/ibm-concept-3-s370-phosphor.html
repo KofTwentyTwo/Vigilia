@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1600, initial-scale=1.0">
+<title>VIGILIA — Concept 3: IBM System/370 Phosphor Console (OLED-Native)</title>
+<style>
+  :root {
+    --oled-black: #040405;
+    --gunmetal-top: #0E1014;
+    --gunmetal-bot: #0A0B0E;
+    --seam-light: #1D2129;
+    --seam-dark: #020203;
+    --amber-core: #FFF3D1;
+    --amber-main: #FFC25C;
+    --amber-mid: #E09A34;
+    --amber-dim: #7E5924;
+    --amber-faint: #463419;
+    --emerald-main: #33F07A;
+    --emerald-dim: #1D7A41;
+    --crimson-main: #FF3B30;
+    --crimson-soft: #FF6B60;
+    --ivory-main: #F2E9D8;
+    --ivory-dim: #9C9688;
+    --mono: 'IBM Plex Mono', 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+    --sans: 'IBM Plex Sans', 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1600px;
+    height: 900px;
+    overflow: hidden;
+    background: var(--oled-black);
+    color: var(--ivory-main);
+    font-family: var(--mono);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  .stage {
+    position: relative;
+    width: 1600px;
+    height: 900px;
+    overflow: hidden;
+    background: var(--oled-black);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 1. TOP BAY: SYSTEM/370 LAMP REGISTER ARRAY (195px) */
+  .lamp-bay {
+    position: relative;
+    width: 1600px;
+    height: 195px;
+    flex: 0 0 195px;
+    background: linear-gradient(180deg, #0D0F13 0%, #090A0D 100%);
+    border-bottom: 1px solid #1A1E26;
+    box-shadow: 0 1px 0 #000000;
+  }
+
+  #lampCanvas {
+    display: block;
+    width: 1600px;
+    height: 195px;
+  }
+
+  /* 2. MIDDLE BAY: IBM 2250 VECTOR OSCILLOSCOPE + CHANNEL SCHEMATIC (315px) */
+  .scope-bay {
+    position: relative;
+    width: 1600px;
+    height: 315px;
+    flex: 0 0 315px;
+    background: var(--oled-black);
+    border-bottom: 1px solid #161411;
+  }
+
+  #scopeCanvas {
+    display: block;
+    width: 1600px;
+    height: 315px;
+  }
+
+  /* 3. BOTTOM BAY: RAW IBM 3270 MASTER OPERATOR TERMINAL (390px) */
+  .term-bay {
+    position: relative;
+    width: 1600px;
+    height: 390px;
+    flex: 0 0 390px;
+    background: radial-gradient(ellipse at 50% 35%, #070604 0%, #040405 72%);
+    padding: 8px 22px 0 22px;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+  }
+
+  /* Subtle CRT phosphor scanline micro-veil over terminal */
+  .term-bay::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0.18) 3px
+    );
+  }
+
+  .t-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--amber-main);
+    text-shadow: 0 0 8px rgba(255, 194, 92, 0.35);
+    padding: 2px 0 4px 0;
+    border-bottom: 3px double rgba(255, 194, 92, 0.42);
+    line-height: 1.15;
+    white-space: pre;
+  }
+
+  .t-header .hdr-dim {
+    color: var(--amber-dim);
+    font-weight: 500;
+  }
+
+  .t-header .hdr-val {
+    color: var(--amber-core);
+  }
+
+  .t-header .hdr-ok {
+    color: var(--emerald-main);
+    text-shadow: 0 0 8px rgba(51, 240, 122, 0.35);
+  }
+
+  .t-spotlight {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 5px 0 5px 0;
+    border-bottom: 1px solid rgba(255, 194, 92, 0.16);
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+  }
+
+  .t-spotlight-left {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .msg-id {
+    color: var(--amber-main);
+    font-weight: 700;
+    text-shadow: 0 0 6px rgba(255, 194, 92, 0.3);
+  }
+
+  .msg-digest-lbl {
+    color: var(--amber-mid);
+    font-weight: 600;
+  }
+
+  .msg-digest-text {
+    color: var(--amber-core);
+    font-weight: 600;
+    text-shadow: 0 0 10px rgba(255, 232, 180, 0.22);
+  }
+
+  .t-spotlight-right {
+    font-size: 11.5px;
+    color: var(--amber-dim);
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  /* Compact Active Job Table */
+  .job-block {
+    padding: 4px 0 4px 0;
+    border-bottom: 1px solid rgba(255, 194, 92, 0.16);
+  }
+
+  .job-row {
+    display: grid;
+    grid-template-columns: 88px 146px 136px 104px 62px 92px 66px 1fr;
+    align-items: center;
+    font-size: 12px;
+    line-height: 18px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .job-row.job-head {
+    font-size: 10.5px;
+    line-height: 15px;
+    color: var(--amber-dim);
+    letter-spacing: 0.1em;
+    padding-bottom: 1px;
+  }
+
+  .job-id { color: var(--amber-main); font-weight: 700; }
+  .job-ws { color: var(--ivory-main); font-weight: 600; }
+  .job-agt { color: var(--amber-core); }
+  .job-sub { color: var(--emerald-main); }
+  .job-st-run {
+    color: var(--emerald-main);
+    font-weight: 700;
+    text-shadow: 0 0 7px rgba(51, 240, 122, 0.38);
+  }
+  .job-elap { color: var(--ivory-dim); }
+  .job-cpu { color: var(--amber-main); font-weight: 600; }
+  .job-op { color: #B9B2A3; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 1-Line Remote Peer Work Bar */
+  .peer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 4px 0;
+    border-bottom: 1px solid rgba(255, 194, 92, 0.22);
+    font-size: 11.8px;
+    line-height: 16px;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  .peer-prefix {
+    color: var(--amber-dim);
+    font-weight: 700;
+    margin-right: 10px;
+  }
+
+  .peer-items {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--ivory-main);
+  }
+
+  .peer-sep { color: var(--amber-faint); }
+  .p-key { color: var(--amber-main); font-weight: 700; }
+  .p-hi { color: var(--crimson-soft); font-weight: 700; text-shadow: 0 0 7px rgba(255, 59, 48, 0.45); }
+  .p-ok { color: var(--emerald-main); font-weight: 600; }
+  .p-gold { color: #FFD166; font-weight: 600; }
+  .p-off { color: #9E433E; }
+
+  .peer-meta {
+    font-size: 11px;
+    color: var(--amber-dim);
+    letter-spacing: 0.08em;
+  }
+
+  /* 10-Row Live SYSLOG Ops Feed */
+  .syslog-wrap {
+    flex: 1 1 auto;
+    padding: 4px 0 2px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+
+  .log-line {
+    display: grid;
+    grid-template-columns: 100px 68px 72px 58px 110px 1fr;
+    align-items: baseline;
+    font-size: 12px;
+    line-height: 19px;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  .log-ts { color: #7C6A4A; }
+  .log-host { color: #B8A682; font-weight: 600; }
+  .log-code { color: var(--amber-main); font-weight: 700; }
+  .log-verb { color: var(--emerald-main); font-weight: 600; }
+  .log-scope { color: var(--amber-mid); }
+  .log-msg { color: #DDD5C4; overflow: hidden; text-overflow: ellipsis; }
+
+  .log-line.is-warn .log-code,
+  .log-line.is-warn .log-verb {
+    color: var(--crimson-soft);
+    text-shadow: 0 0 7px rgba(255, 59, 48, 0.4);
+  }
+  .log-line.is-warn .log-msg { color: #FFD4CE; }
+
+  .log-line.is-err .log-code,
+  .log-line.is-err .log-verb {
+    color: var(--crimson-main);
+    text-shadow: 0 0 8px rgba(255, 59, 48, 0.5);
+  }
+  .log-line.is-err .log-msg { color: #E5A09B; }
+
+  .log-line.is-fresh .log-msg {
+    color: var(--amber-core);
+    text-shadow: 0 0 8px rgba(255, 224, 158, 0.25);
+  }
+
+  .log-line.is-green .log-verb { color: var(--emerald-main); }
+  .log-line.is-amber .log-verb { color: var(--amber-main); }
+
+  .cursor-blk {
+    display: inline-block;
+    width: 7px;
+    height: 12px;
+    background: var(--amber-main);
+    vertical-align: -1px;
+    margin-left: 5px;
+    box-shadow: 0 0 6px rgba(255, 194, 92, 0.7);
+    animation: curBlink 1.05s steps(1, end) infinite;
+  }
+
+  @keyframes curBlink {
+    0%, 54% { opacity: 1; }
+    55%, 100% { opacity: 0.12; }
+  }
+
+  /* Authentic IBM 3270 Bottom OIA Bar */
+  .oia-bar {
+    flex: 0 0 28px;
+    height: 28px;
+    border-top: 1px solid rgba(255, 194, 92, 0.48);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    letter-spacing: 0.09em;
+    color: var(--amber-main);
+    text-shadow: 0 0 6px rgba(255, 194, 92, 0.25);
+    padding-bottom: 2px;
+    white-space: nowrap;
+  }
+
+  .oia-left {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .oia-glyph {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    color: var(--amber-core);
+  }
+
+  .oia-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border: 1px solid var(--amber-main);
+    font-size: 11px;
+    line-height: 1;
+    color: var(--amber-core);
+  }
+
+  .oia-ok {
+    color: var(--emerald-main);
+    font-weight: 700;
+    text-shadow: 0 0 7px rgba(51, 240, 122, 0.35);
+  }
+
+  .oia-dim {
+    color: var(--amber-dim);
+  }
+
+  .oia-val {
+    color: var(--ivory-main);
+  }
+
+  .oia-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 11.5px;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- TOP BAY: SYSTEM/370 BACKLIT ACRYLIC LAMP REGISTER ARRAY -->
+  <section class="lamp-bay" aria-label="IBM System/370 Backlit Lamp Register Wall">
+    <canvas id="lampCanvas" width="1600" height="195"></canvas>
+  </section>
+
+  <!-- MIDDLE BAY: IBM 2250 VECTOR OSCILLOSCOPE & CHANNEL SCHEMATIC -->
+  <section class="scope-bay" aria-label="IBM 2250 Vector Phosphor Oscilloscope and Channel Schematic">
+    <canvas id="scopeCanvas" width="1600" height="315"></canvas>
+  </section>
+
+  <!-- BOTTOM BAY: RAW IBM 3270 MASTER OPERATOR TERMINAL -->
+  <section class="term-bay" aria-label="IBM 3270 Master Operator Terminal">
+    <div class="t-header">
+      <span><span class="hdr-dim">===</span> IBM S/370 VIGILIA MASTER CONSOLE <span class="hdr-dim">===</span> SYSID=<span class="hdr-val">WKSTN</span> <span class="hdr-dim">===</span> FLEET <span class="hdr-ok">4/5</span> <span class="hdr-dim">===</span> <span class="hdr-val" id="hdrClock">18:42:09 CST</span> <span class="hdr-dim">===</span></span>
+      <span class="hdr-dim">MODEL 3279-S3G · LU=VIG001</span>
+    </div>
+
+    <div class="t-spotlight">
+      <div class="t-spotlight-left">
+        <span class="msg-id">VIG000I</span> <span class="msg-digest-lbl">DIGEST:</span> <span class="msg-digest-text">BUILDING VIGILIA DUAL-NATIVE SCREEN SAVER &amp; RUST FLEET TELEMETRY DAEMON</span>
+      </div>
+      <div class="t-spotlight-right">SPRINT-04 · METAL + DIRECT2D · RING-IPC</div>
+    </div>
+
+    <div class="job-block">
+      <div class="job-row job-head">
+        <span>JOBID</span>
+        <span>WORKSPACE</span>
+        <span>AGENT</span>
+        <span>SUBAGENTS</span>
+        <span>STATE</span>
+        <span>ELAPSED</span>
+        <span>CPU%</span>
+        <span>ACTIVE EXECUTION CONTEXT</span>
+      </div>
+      <div class="job-row">
+        <span class="job-id">JOB0412</span>
+        <span class="job-ws">VIGILIA/MAIN</span>
+        <span class="job-agt">ANTIGRAVITY</span>
+        <span class="job-sub">2-SUBAGT</span>
+        <span class="job-st-run">RUN</span>
+        <span class="job-elap">00:41:18</span>
+        <span class="job-cpu">38.4%</span>
+        <span class="job-op">SHADER-PASS: S/370 FILAMENT BLOOM &amp; 2250 PHOSPHOR DECAY KERNEL</span>
+      </div>
+      <div class="job-row">
+        <span class="job-id">JOB0413</span>
+        <span class="job-ws">VIGILIA/MAIN</span>
+        <span class="job-agt">CLAUDE-OPUS</span>
+        <span class="job-sub">1-SUBAGT</span>
+        <span class="job-st-run">RUN</span>
+        <span class="job-elap">00:19:04</span>
+        <span class="job-cpu">24.1%</span>
+        <span class="job-op">DAEMON-IPC: FLEET RING BUFFER &amp; T3-WAL CHECKPOINT STREAM</span>
+      </div>
+    </div>
+
+    <div class="peer-bar">
+      <div class="peer-items">
+        <span class="peer-prefix">PEERS &gt;&gt;</span>
+        <span><span class="p-key">DKHRS</span>=<span class="p-hi">METAL SHADERS [89%]</span></span>
+        <span class="peer-sep">|</span>
+        <span><span class="p-key">GROGU</span>=<span class="p-ok">QWEN3.8 [54%]</span></span>
+        <span class="peer-sep">|</span>
+        <span><span class="p-key">LORE</span>=<span class="p-gold">LITELLM-27B [41%]</span></span>
+        <span class="peer-sep">|</span>
+        <span><span class="p-key">DARTH</span>=<span class="p-off">NO TELEMETRY [TIMEOUT]</span></span>
+      </div>
+      <div class="peer-meta">CH01:12MS · CH02:9MS · CH03:6MS · CH04:ERR</div>
+    </div>
+
+    <div class="syslog-wrap">
+      <div class="log-line is-fresh is-green">
+        <span class="log-ts">18:42:08.41</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG014I</span>
+        <span class="log-verb">EXEC</span>
+        <span class="log-scope">[VIGILIA]</span>
+        <span class="log-msg">cargo test --workspace --release  (48 passed, 0 failed, 1.42s)<span class="cursor-blk"></span></span>
+      </div>
+      <div class="log-line is-warn">
+        <span class="log-ts">18:42:06.19</span>
+        <span class="log-host">DKHRS</span>
+        <span class="log-code">VIG028W</span>
+        <span class="log-verb">WARN</span>
+        <span class="log-scope">[METAL]</span>
+        <span class="log-msg">GPU ACCEL LOAD PEAK 89% — GAUSSIAN BLOOM PASS 0.84MS/FRAME · TEMP 76C</span>
+      </div>
+      <div class="log-line is-amber">
+        <span class="log-ts">18:42:04.88</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG011I</span>
+        <span class="log-verb">EDIT</span>
+        <span class="log-scope">[VIGILIA]</span>
+        <span class="log-msg">crates/vigilia-core/src/phosphor_ring.rs  (+84 -12)  LOCK-FREE SPSC</span>
+      </div>
+      <div class="log-line is-green">
+        <span class="log-ts">18:42:02.75</span>
+        <span class="log-host">GROGU</span>
+        <span class="log-code">VIG019I</span>
+        <span class="log-verb">SYNC</span>
+        <span class="log-scope">[QWEN3.8]</span>
+        <span class="log-msg">CH02 HEARTBEAT OK · RTT=9MS · TOK/S=114.2 · VRAM=18.4GB/32GB (54%)</span>
+      </div>
+      <div class="log-line is-amber">
+        <span class="log-ts">18:41:59.62</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG007I</span>
+        <span class="log-verb">AGENT</span>
+        <span class="log-scope">[JOB0412]</span>
+        <span class="log-msg">ANTIGRAVITY DISPATCHED SUBAGT-02  (D2D1-VECTOR-PERSISTENCE-VERIFY)</span>
+      </div>
+      <div class="log-line is-green">
+        <span class="log-ts">18:41:57.04</span>
+        <span class="log-host">LORE</span>
+        <span class="log-code">VIG019I</span>
+        <span class="log-verb">SYNC</span>
+        <span class="log-scope">[LITELLM]</span>
+        <span class="log-msg">CH03 BATCH QUEUE DRAINED · RTT=6MS · 27B ROUTER ACTIVE · LOAD=41%</span>
+      </div>
+      <div class="log-line is-err">
+        <span class="log-ts">18:41:54.30</span>
+        <span class="log-host">DARTH</span>
+        <span class="log-code">VIG042E</span>
+        <span class="log-verb">LOST</span>
+        <span class="log-scope">[CH04]</span>
+        <span class="log-msg">PEER HEARTBEAT TIMEOUT (&gt;15.0S) — CHANNEL MARKED NO TELEMETRY</span>
+      </div>
+      <div class="log-line is-green">
+        <span class="log-ts">18:41:51.91</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG014I</span>
+        <span class="log-verb">EXEC</span>
+        <span class="log-scope">[VIGILIA]</span>
+        <span class="log-msg">swift build -c release --target VigiliaMetalSaver  (0 warnings, 2.18s)</span>
+      </div>
+      <div class="log-line is-amber">
+        <span class="log-ts">18:41:48.55</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG031I</span>
+        <span class="log-verb">SCRUB</span>
+        <span class="log-scope">[OLED]</span>
+        <span class="log-msg">PIXEL DRIFT OFFSET APPLIED (+04,-02) · BURN-IN GUARD NOMINAL</span>
+      </div>
+      <div class="log-line is-green">
+        <span class="log-ts">18:41:45.12</span>
+        <span class="log-host">WKSTN</span>
+        <span class="log-code">VIG004I</span>
+        <span class="log-verb">WAL</span>
+        <span class="log-scope">[T3-OPS]</span>
+        <span class="log-msg">CHECKPOINT COMMITTED SEQ=0x004F9A · 0.31MS · ZERO-DROP RING</span>
+      </div>
+    </div>
+
+    <div class="oia-bar">
+      <div class="oia-left">
+        <span class="oia-glyph"><span class="oia-box">4</span> A</span>
+        <span class="oia-ok">SYS-ONLINE</span>
+        <span><span class="oia-dim">T3-WAL:</span><span class="oia-ok">OK</span></span>
+        <span><span class="oia-dim">SCRUB:</span><span class="oia-val">ON</span></span>
+        <span><span class="oia-dim">OLED-DRIFT:</span><span class="oia-val">+04,-02</span></span>
+        <span><span class="oia-dim">FPS:</span><span class="oia-val" id="oiaFps">60</span></span>
+      </div>
+      <div class="oia-right">
+        <span><span class="oia-dim">DAEMON:</span><span class="oia-val">127.0.0.1:19773</span></span>
+        <span><span class="oia-dim">INS</span></span>
+        <span class="oia-val">24/01</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function setupCanvas(canvas, w, h) {
+    canvas.width = w * DPR;
+    canvas.height = h * DPR;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    return ctx;
+  }
+
+  /* =========================================================================
+     1. SYSTEM/370 BACKLIT ACRYLIC LAMP REGISTER WALL (1600 x 195)
+     ========================================================================= */
+  const lampCanvas = document.getElementById('lampCanvas');
+  const lctx = setupCanvas(lampCanvas, 1600, 195);
+
+  const REGISTERS = [
+    {
+      name: 'PSW / CPU LOAD',
+      sub: '00..31 · 68%',
+      mode: 'tungsten',
+      // 32 bits: 1 = lit, 0 = dark, 2 = dim/flicker, 3 = crimson, 4 = emerald
+      bits: [1,1,1,1, 1,1,1,1, 1,1,1,0, 1,1,1,1, 1,1,0,1, 1,1,0,0, 0,1,0,1, 0,0,1,0],
+      dynamicMask: [0,0,0,0, 0,0,0,0, 0,0,1,1, 0,0,0,1, 0,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]
+    },
+    {
+      name: 'STORAGE / RAM',
+      sub: '00..31 · 74%',
+      mode: 'tungsten',
+      bits: [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1, 1,0,1,1, 0,1,0,0, 0,0,0,1],
+      dynamicMask: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 1,1,1,1, 1,1,1,0, 0,0,1,1]
+    },
+    {
+      name: 'GPU / ACCEL',
+      sub: '00..31 · 89%',
+      mode: 'gpu',
+      bits: [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1, 3,3,3,3, 3,0,3,0],
+      dynamicMask: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,1, 1,1,1,1, 1,1,1,1]
+    },
+    {
+      name: 'CHANNEL / FLEET',
+      sub: '00..31 · 4/5',
+      mode: 'channel',
+      bits: [4,4,4,4, 4,1,0,1, 1,1,3,3, 1,0,1,0, 4,4,4,0, 4,1,0,0, 1,1,1,0, 3,0,3,3],
+      dynamicMask: [0,0,0,1, 0,1,1,1, 0,1,0,1, 1,1,1,1, 0,0,1,1, 0,1,1,0, 0,1,1,1, 0,0,1,0]
+    },
+    {
+      name: 'T3-AGENT MASK',
+      sub: '00..31 · 3-ACT',
+      mode: 'emerald',
+      bits: [4,4,4,0, 4,4,0,4, 0,0,4,4, 4,0,0,4, 0,4,0,0, 1,1,0,1, 0,0,1,0, 0,0,0,4],
+      dynamicMask: [0,0,1,1, 0,1,1,1, 1,1,0,1, 1,1,1,1, 1,1,1,0, 1,1,1,1, 1,1,1,1, 0,1,1,0]
+    }
+  ];
+
+  // Auxiliary micro-lamp strips (Instruction Cycle top + DMA/Parity bottom) => 224 total polycarbonate lenses
+  const topAuxBits = [1,0,1,1, 0,1,0,0, 1,1,0,1, 0,0,1,1, 1,0,1,0, 1,1,1,0, 0,1,0,1, 1,0,0,1];
+  const botAuxBits = [4,0,1,0, 4,1,0,0, 1,0,1,1, 0,1,0,1, 4,1,0,1, 0,1,1,0, 3,0,1,0, 0,0,3,1];
+
+  const LAMP_COLORS = {
+    1: { // Warm incandescent tungsten/amber
+      body: '#FFC25C',
+      edge: '#FFD88F',
+      core: '#FFF9E8',
+      bloom: 'rgba(255, 184, 72, 0.42)',
+      bloomWide: 'rgba(255, 152, 32, 0.16)'
+    },
+    3: { // Crimson overload / attention
+      body: '#FF3B30',
+      edge: '#FF7D75',
+      core: '#FFE8E6',
+      bloom: 'rgba(255, 59, 48, 0.48)',
+      bloomWide: 'rgba(255, 42, 30, 0.20)'
+    },
+    4: { // Emerald active-agent / healthy channel
+      body: '#33F07A',
+      edge: '#82F9AE',
+      core: '#E8FFF0',
+      bloom: 'rgba(51, 240, 122, 0.42)',
+      bloomWide: 'rgba(32, 210, 96, 0.16)'
+    }
+  };
+
+  // Pre-calculate 32 column X coordinates with authentic IBM 4-bit nibble & 8-bit byte spacing
+  const MATRIX_X0 = 176;
+  const LAMP_W = 29;
+  const GAP_BIT = 5;
+  const GAP_NIBBLE = 10;
+  const GAP_BYTE = 16;
+
+  const colX = [];
+  let cx = MATRIX_X0;
+  for (let i = 0; i < 32; i++) {
+    colX.push(cx);
+    cx += LAMP_W;
+    if (i < 31) {
+      if ((i + 1) % 8 === 0) cx += GAP_BYTE;
+      else if ((i + 1) % 4 === 0) cx += GAP_NIBBLE;
+      else cx += GAP_BIT;
+    }
+  }
+  const MATRIX_X1 = colX[31] + LAMP_W;
+
+  function drawPolycarbonateLamp(ctx, x, y, w, h, state, intensity) {
+    // Molded dark anodized socket recess
+    ctx.fillStyle = '#040507';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+
+    if (!state || intensity <= 0.02) {
+      // Unlit smoked dark polycarbonate lens
+      const g = ctx.createLinearGradient(x, y, x, y + h);
+      g.addColorStop(0, '#161920');
+      g.addColorStop(0.45, '#101218');
+      g.addColorStop(1, '#0A0B0F');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+
+      // Subtle beveled top acrylic refraction
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.065)';
+      ctx.fillRect(x + 1, y, w - 2, 1);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillRect(x, y + h - 1, w, 1);
+      // Faint internal diffuser center
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+      ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+      return;
+    }
+
+    const pal = LAMP_COLORS[state] || LAMP_COLORS[1];
+
+    // Lens body gradient (backlit polycarbonate)
+    const bodyGrad = ctx.createLinearGradient(x, y, x, y + h);
+    bodyGrad.addColorStop(0, pal.edge);
+    bodyGrad.addColorStop(0.5, pal.body);
+    bodyGrad.addColorStop(1, pal.body);
+    ctx.save();
+    ctx.globalAlpha = 0.72 + 0.28 * intensity;
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Inner hot filament core (horizontal incandescent capsule)
+    const fcx = x + w * 0.5;
+    const fcy = y + h * 0.5;
+    const coreGrad = ctx.createRadialGradient(fcx, fcy, 0.5, fcx, fcy, w * 0.48);
+    coreGrad.addColorStop(0, pal.core);
+    coreGrad.addColorStop(0.42, pal.edge);
+    coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = coreGrad;
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+
+    // Crisp acrylic edge refraction bevels
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.restore();
+  }
+
+  function drawLampBloom(ctx, x, y, w, h, state, intensity) {
+    if (!state || intensity <= 0.02) return;
+    const pal = LAMP_COLORS[state] || LAMP_COLORS[1];
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const r = Math.max(w, h) * 1.18;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.62 * intensity;
+    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
+    g.addColorStop(0, pal.bloom);
+    g.addColorStop(0.45, pal.bloomWide);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.restore();
+  }
+
+  function drawStatusTile(ctx, x, y, w, h, label, sublabel, colorKey, pulse) {
+    const pal = LAMP_COLORS[colorKey];
+
+    // Deep anodized bezel frame
+    ctx.fillStyle = '#030406';
+    ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    ctx.strokeStyle = '#252933';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
+
+    // Soft additive bloom behind tile
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.42 * pulse;
+    const bg = ctx.createRadialGradient(x + w / 2, y + h / 2, 4, x + w / 2, y + h / 2, w * 0.78);
+    bg.addColorStop(0, pal.bloom);
+    bg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(x - 26, y - 26, w + 52, h + 52);
+    ctx.restore();
+
+    // Frosted backlit acrylic faceplate
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, pal.edge);
+    g.addColorStop(0.48, pal.body);
+    g.addColorStop(1, pal.body);
+    ctx.save();
+    ctx.globalAlpha = 0.84 + 0.16 * pulse;
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+
+    // Hot center diffuser highlight
+    const cg = ctx.createRadialGradient(x + w * 0.5, y + h * 0.46, 2, x + w * 0.5, y + h * 0.46, w * 0.55);
+    cg.addColorStop(0, pal.core);
+    cg.addColorStop(0.55, 'rgba(255,255,255,0.12)');
+    cg.addColorStop(1, 'rgba(0,0,0,0.18)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(x, y, w, h);
+
+    // Beveled inner frame
+    ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.restore();
+
+    // Engraved dark silkscreened legend inside backlit tile
+    ctx.fillStyle = '#07080A';
+    ctx.font = '700 13px "IBM Plex Sans", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h * 0.44);
+
+    ctx.fillStyle = 'rgba(7, 8, 10, 0.72)';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText(sublabel, x + w / 2, y + h * 0.77);
+  }
+
+  function renderLampWall(timeMs) {
+    const t = timeMs * 0.001;
+    const ctx = lctx;
+
+    // 1. Anodized gunmetal register plate background
+    const bg = ctx.createLinearGradient(0, 0, 0, 195);
+    bg.addColorStop(0, '#0E1014');
+    bg.addColorStop(0.5, '#0B0C10');
+    bg.addColorStop(1, '#08090C');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1600, 195);
+
+    // Subtle horizontal brushed anodized lines
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.014)';
+    for (let y = 2; y < 195; y += 3) {
+      ctx.fillRect(0, y, 1600, 1);
+    }
+
+    // Top machined highlight edge
+    ctx.fillStyle = '#1F242E';
+    ctx.fillRect(0, 0, 1600, 1);
+
+    // Left rack plate engraving & IBM System/370 nameplate
+    ctx.fillStyle = '#151820';
+    ctx.fillRect(14, 10, 146, 20);
+    ctx.strokeStyle = '#2A303D';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(14.5, 10.5, 145, 19);
+
+    ctx.fillStyle = '#E6ECF5';
+    ctx.font = '700 10.5px "IBM Plex Sans", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('IBM S/370', 22, 20.5);
+    ctx.fillStyle = '#FFC25C';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('VIG-370', 153, 20.5);
+
+    // Top silkscreened bit ruler (00..31) & byte group headers
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    // Byte bracket headers
+    const byteNames = ['BYTE 0 · 00-07', 'BYTE 1 · 08-15', 'BYTE 2 · 16-23', 'BYTE 3 · 24-31'];
+    ctx.strokeStyle = 'rgba(220, 230, 245, 0.22)';
+    ctx.lineWidth = 1;
+    for (let b = 0; b < 4; b++) {
+      const bx0 = colX[b * 8];
+      const bx1 = colX[b * 8 + 7] + LAMP_W;
+      ctx.beginPath();
+      ctx.moveTo(bx0 + 0.5, 14);
+      ctx.lineTo(bx0 + 0.5, 10.5);
+      ctx.lineTo(bx1 - 0.5, 10.5);
+      ctx.lineTo(bx1 - 0.5, 14);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(218, 226, 240, 0.56)';
+      ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillText(byteNames[b], (bx0 + bx1) / 2, 8.5);
+    }
+
+    // Razor-sharp white silkscreened bit numbers 00..31
+    ctx.fillStyle = 'rgba(236, 240, 248, 0.86)';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    for (let i = 0; i < 32; i++) {
+      const lbl = i < 10 ? '0' + i : '' + i;
+      ctx.fillText(lbl, colX[i] + LAMP_W / 2, 25);
+    }
+
+    // Vertical byte-group silkscreen hairlines down the matrix
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.lineWidth = 1;
+    for (let b = 1; b < 4; b++) {
+      const sepX = Math.floor((colX[b * 8 - 1] + LAMP_W + colX[b * 8]) / 2) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(sepX, 29);
+      ctx.lineTo(sepX, 187);
+      ctx.stroke();
+    }
+
+    // Auxiliary top micro-lamp strip (Instruction Cycle / Address Bus — 32 half-height lenses)
+    const topAuxY = 30;
+    const auxH = 7;
+    ctx.fillStyle = 'rgba(200, 210, 226, 0.45)';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('INSTR CYCLE ADDR', 16, topAuxY + 3.5);
+
+    const bloomQueue = [];
+    const tick = Math.floor(t * 4.5);
+
+    for (let i = 0; i < 32; i++) {
+      let st = topAuxBits[i];
+      if (timeMs > 0 && ((i * 7 + tick) % 13 === 0)) st = st ? 0 : 1;
+      const inten = st ? 0.85 + 0.15 * Math.sin(t * 7 + i) : 0;
+      drawPolycarbonateLamp(ctx, colX[i], topAuxY, LAMP_W, auxH, st, inten);
+      if (st) bloomQueue.push([colX[i], topAuxY, LAMP_W, auxH, st, inten * 0.65]);
+    }
+
+    // 5 Primary System/370 Register Rows (160 main rectangular polycarbonate lenses)
+    const rowStartY = 44;
+    const rowPitch = 27;
+    const lampH = 16;
+
+    for (let r = 0; r < REGISTERS.length; r++) {
+      const reg = REGISTERS[r];
+      const ry = rowStartY + r * rowPitch;
+
+      // Crisp horizontal register divider hairline
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
+      ctx.fillRect(14, ry - 4, MATRIX_X1 - 14, 1);
+
+      // Left silkscreened register nomenclature
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#E8EDF5';
+      ctx.font = '700 10.5px "IBM Plex Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillText(reg.name, 16, ry + 9);
+
+      ctx.fillStyle = r === 2 ? '#FF6B60' : (r === 4 ? '#33F07A' : '#9AA4B4');
+      ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillText(reg.sub, 16, ry + 18.5);
+
+      for (let i = 0; i < 32; i++) {
+        let st = reg.bits[i];
+        // Realistic live bit activity after t=0 while keeping t=0 deterministic & iconic
+        if (timeMs > 0 && reg.dynamicMask[i]) {
+          const hash = Math.sin((i + 1) * 19.7 + (r + 1) * 41.3 + Math.floor(t * (2.6 + r * 0.4)) * 3.1);
+          if (hash > 0.68) {
+            if (reg.mode === 'emerald') st = 4;
+            else if (reg.mode === 'gpu' && i >= 24) st = 3;
+            else if (reg.mode === 'channel' && i >= 28) st = 3;
+            else st = 1;
+          } else if (hash < -0.58) {
+            st = 0;
+          }
+        }
+        const shimmer = st ? (0.90 + 0.10 * Math.sin(t * 5.2 + i * 0.7 + r * 1.9)) : 0;
+        drawPolycarbonateLamp(ctx, colX[i], ry + 1, LAMP_W, lampH, st, shimmer);
+        if (st) bloomQueue.push([colX[i], ry + 1, LAMP_W, lampH, st, shimmer]);
+      }
+    }
+
+    // Auxiliary bottom micro-lamp strip (DMA / Parity / Bus — 32 lenses => 224 lenses total)
+    const botAuxY = 180;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
+    ctx.fillRect(14, botAuxY - 4, MATRIX_X1 - 14, 1);
+
+    ctx.fillStyle = 'rgba(200, 210, 226, 0.45)';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DMA / PARITY BUS', 16, botAuxY + 3.5);
+
+    for (let i = 0; i < 32; i++) {
+      let st = botAuxBits[i];
+      if (timeMs > 0 && ((i * 5 + tick) % 11 === 0)) st = st ? 0 : (i % 6 === 0 ? 4 : 1);
+      const inten = st ? 0.85 + 0.15 * Math.sin(t * 6.3 + i) : 0;
+      drawPolycarbonateLamp(ctx, colX[i], botAuxY, LAMP_W, auxH, st, inten);
+      if (st) bloomQueue.push([colX[i], botAuxY, LAMP_W, auxH, st, inten * 0.65]);
+    }
+
+    // Additive GPU optical bloom pass across all lit lenses
+    for (let k = 0; k < bloomQueue.length; k++) {
+      const b = bloomQueue[k];
+      drawLampBloom(ctx, b[0], b[1], b[2], b[3], b[4], b[5]);
+    }
+
+    // Right-hand engraved illuminated status annunciator bay
+    const bayX = MATRIX_X1 + 20;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(bayX - 10, 10, 1, 177);
+
+    ctx.fillStyle = 'rgba(220, 228, 242, 0.65)';
+    ctx.font = '700 9px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('SYSTEM ANNUNCIATORS', bayX, 18);
+
+    const tileW = 92;
+    const tileH = 56;
+    const tileGapX = 12;
+    const tileGapY = 12;
+    const tileY0 = 28;
+
+    const gpuPulse = 0.84 + 0.16 * Math.sin(t * 4.2);
+    drawStatusTile(ctx, bayX, tileY0, tileW, tileH, 'RUN', 'SYS-ACT', 4, 0.96);
+    drawStatusTile(ctx, bayX + tileW + tileGapX, tileY0, tileW, tileH, 'T3-OPS', 'WAL-OK', 1, 0.95);
+    drawStatusTile(ctx, bayX, tileY0 + tileH + tileGapY, tileW, tileH, 'GPU-HI', 'DKHRS 89%', 3, gpuPulse);
+    drawStatusTile(ctx, bayX + tileW + tileGapX, tileY0 + tileH + tileGapY, tileW, tileH, 'SCRUB', 'OLED-GRD', 1, 0.90);
+
+    // Bottom hardware engraving under status tiles
+    ctx.fillStyle = '#14171E';
+    ctx.fillRect(bayX, 164, tileW * 2 + tileGapX, 23);
+    ctx.strokeStyle = '#252B36';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bayX + 0.5, 164.5, tileW * 2 + tileGapX - 1, 22);
+
+    ctx.fillStyle = '#9BA6B8';
+    ctx.font = '600 9px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CLK 60HZ · CHK-OK · PWR 24V', bayX + (tileW * 2 + tileGapX) / 2, 176);
+  }
+
+  /* =========================================================================
+     2. IBM 2250 VECTOR OSCILLOSCOPE & CHANNEL SCHEMATIC (1600 x 315)
+     ========================================================================= */
+  const scopeCanvas = document.getElementById('scopeCanvas');
+  const sctx = setupCanvas(scopeCanvas, 1600, 315);
+
+  // Pre-seeded realistic multi-channel vector waveforms (180 points across 60s window)
+  const N_PTS = 180;
+  function generateWave(fn) {
+    const arr = new Float32Array(N_PTS);
+    for (let i = 0; i < N_PTS; i++) {
+      arr[i] = fn(i / (N_PTS - 1), i);
+    }
+    return arr;
+  }
+
+  const TRACES = [
+    {
+      id: 'WORKSTATION',
+      short: 'WKSTN',
+      pct: '68%',
+      core: '#FFF4D4',
+      mid: '#FFC25C',
+      glow: 'rgba(255, 194, 92, 0.45)',
+      dashed: false,
+      data: generateWave((u) => {
+        const base = 62 + 8 * Math.sin(u * 13.5) + 4.5 * Math.cos(u * 29.0);
+        const burst = Math.exp(-Math.pow((u - 0.72) / 0.045, 2)) * 12 +
+                      Math.exp(-Math.pow((u - 0.34) / 0.035, 2)) * 9;
+        return Math.min(82, Math.max(46, base + burst + (u > 0.92 ? 3 : 0)));
+      })
+    },
+    {
+      id: 'DARK HORSE',
+      short: 'DKHRS',
+      pct: '89% HI',
+      core: '#FFD2CC',
+      mid: '#FF4B3E',
+      glow: 'rgba(255, 59, 48, 0.52)',
+      dashed: false,
+      highlightPeak: true,
+      data: generateWave((u) => {
+        const base = 79 + 6.5 * Math.sin(u * 9.2 + 0.6) + 3.2 * Math.sin(u * 23.0);
+        const surge = Math.exp(-Math.pow((u - 0.86) / 0.075, 2)) * 11 +
+                      Math.exp(-Math.pow((u - 0.52) / 0.05, 2)) * 8;
+        return Math.min(95, Math.max(68, base + surge));
+      })
+    },
+    {
+      id: 'GROGU',
+      short: 'GROGU',
+      pct: '54%',
+      core: '#D8FFE7',
+      mid: '#33F07A',
+      glow: 'rgba(51, 240, 122, 0.42)',
+      dashed: false,
+      data: generateWave((u) => {
+        const base = 51 + 6 * Math.sin(u * 11.4 + 2.1) + 2.4 * Math.cos(u * 35.0);
+        return Math.min(66, Math.max(38, base + (u > 0.65 ? 3 : 0)));
+      })
+    },
+    {
+      id: 'LORE',
+      short: 'LORE',
+      pct: '41%',
+      core: '#FFF0C2',
+      mid: '#E6A82E',
+      glow: 'rgba(230, 168, 46, 0.36)',
+      dashed: false,
+      data: generateWave((u) => {
+        // Periodic inference batch plateaus
+        const step = Math.sin(u * 16.0) > 0.25 ? 45 : 35;
+        return step + 2.2 * Math.sin(u * 41.0) + 1.5 * Math.cos(u * 19.0);
+      })
+    },
+    {
+      id: 'DARTH',
+      short: 'DARTH',
+      pct: 'NO TELEMETRY',
+      core: '#B54840',
+      mid: '#7A2D28',
+      glow: 'rgba(255, 59, 48, 0.18)',
+      dashed: true,
+      data: generateWave(() => 2.5)
+    }
+  ];
+
+  // Ensure exact rightmost values at t=0 match readouts
+  TRACES[0].data[N_PTS - 1] = 68;
+  TRACES[1].data[N_PTS - 1] = 89;
+  TRACES[2].data[N_PTS - 1] = 54;
+  TRACES[3].data[N_PTS - 1] = 41;
+  TRACES[4].data[N_PTS - 1] = 2.5;
+
+  function drawPhosphorTrace(ctx, sx, sy, sw, sh, trace, phaseShift) {
+    const getX = (i) => sx + (i / (N_PTS - 1)) * sw;
+    const getY = (v) => sy + sh - (v / 100) * sh;
+
+    ctx.save();
+    if (trace.dashed) {
+      ctx.setLineDash([5, 6]);
+      ctx.strokeStyle = trace.core;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (let i = 0; i < N_PTS; i++) {
+        const px = getX(i);
+        const py = getY(trace.data[i]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Direct vector callout on flatline
+      ctx.fillStyle = '#B94D46';
+      ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('CH04 · DARTH — NO TELEMETRY [TIMEOUT]', sx + 14, getY(2.5) - 6);
+      ctx.restore();
+      return;
+    }
+
+    // Authentic multi-frame phosphor persistence decay echoes (3 trailing ghosts)
+    const echoes = [
+      { dy: 2.2, alpha: 0.12, lw: 4.5, col: trace.mid },
+      { dy: 1.1, alpha: 0.22, lw: 3.0, col: trace.mid },
+      { dy: 0.0, alpha: 0.34, lw: 5.5, col: trace.glow }
+    ];
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let e = 0; e < echoes.length; e++) {
+      const ec = echoes[e];
+      ctx.strokeStyle = ec.col;
+      ctx.globalAlpha = ec.alpha;
+      ctx.lineWidth = ec.lw;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < N_PTS; i++) {
+        const v = trace.data[i] + (phaseShift ? Math.sin(i * 0.25 + phaseShift) * 0.65 : 0);
+        const px = getX(i);
+        const py = getY(Math.max(1, Math.min(98, v))) + ec.dy;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Primary luminous vector trace
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = trace.mid;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    for (let i = 0; i < N_PTS; i++) {
+      const v = trace.data[i] + (phaseShift ? Math.sin(i * 0.25 + phaseShift) * 0.65 : 0);
+      const px = getX(i);
+      const py = getY(Math.max(1, Math.min(98, v)));
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Hot electron-beam center filament line
+    ctx.globalAlpha = 0.82;
+    ctx.strokeStyle = trace.core;
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+
+    // Glowing phosphor beam-head spot at right edge (t=0)
+    const lastV = trace.data[N_PTS - 1];
+    const hx = getX(N_PTS - 1);
+    const hy = getY(lastV);
+    const hg = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, 10);
+    hg.addColorStop(0, trace.core);
+    hg.addColorStop(0.38, trace.mid);
+    hg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Peak warning vector reticle on DARK HORSE
+    if (trace.highlightPeak) {
+      const peakIdx = 155;
+      const px = getX(peakIdx);
+      const py = getY(trace.data[peakIdx]);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = 'rgba(255, 90, 78, 0.78)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px - 6, py);
+      ctx.lineTo(px + 6, py);
+      ctx.moveTo(px, py - 6);
+      ctx.lineTo(px, py + 6);
+      ctx.stroke();
+
+      ctx.fillStyle = '#FF7268';
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('PEAK 93% [DKHRS]', px - 9, py - 5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawVectorNode(ctx, x, y, w, h, title, sub1, sub2, color, isOffline, isHub) {
+    ctx.save();
+    if (isOffline) {
+      ctx.setLineDash([4, 4]);
+    }
+
+    // Phosphor outer vector glow
+    if (!isOffline) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.25;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+      ctx.restore();
+    }
+
+    // Crisp geometric mainframe vector square
+    ctx.fillStyle = isHub ? 'rgba(255, 194, 92, 0.05)' : 'rgba(5, 8, 6, 0.78)';
+    ctx.fillRect(x, y, w, h);
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isHub ? 1.5 : 1.15;
+    ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+
+    if (isHub) {
+      // Concentric double-ruled mainframe hub frame
+      ctx.strokeStyle = 'rgba(255, 194, 92, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 4.5, y + 4.5, w - 8, h - 8);
+    }
+
+    // Corner engineering registration brackets
+    ctx.setLineDash([]);
+    const bk = 6;
+    ctx.strokeStyle = isOffline ? '#9E3E38' : '#FFF1CE';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    // TL
+    ctx.moveTo(x - 3, y + bk); ctx.lineTo(x - 3, y - 3); ctx.lineTo(x + bk, y - 3);
+    // TR
+    ctx.moveTo(x + w - bk, y - 3); ctx.lineTo(x + w + 3, y - 3); ctx.lineTo(x + w + 3, y + bk);
+    // BL
+    ctx.moveTo(x - 3, y + h - bk); ctx.lineTo(x - 3, y + h + 3); ctx.lineTo(x + bk, y + h + 3);
+    // BR
+    ctx.moveTo(x + w - bk, y + h + 3); ctx.lineTo(x + w + 3, y + h + 3); ctx.lineTo(x + w + 3, y + h - bk);
+    ctx.stroke();
+
+    // Text inside vector square
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isOffline ? '#B04A43' : color;
+    ctx.font = isHub ? '700 11.5px "IBM Plex Mono", Consolas, monospace' : '700 10.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText(title, x + w / 2, y + h * 0.30);
+
+    ctx.fillStyle = isOffline ? '#843833' : '#EFE5D0';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText(sub1, x + w / 2, y + h * 0.57);
+
+    ctx.fillStyle = isOffline ? '#70302C' : 'rgba(220, 210, 188, 0.72)';
+    ctx.font = '500 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText(sub2, x + w / 2, y + h * 0.80);
+
+    ctx.restore();
+  }
+
+  function renderScopeAndSchematic(timeMs) {
+    const t = timeMs * 0.001;
+    const ctx = sctx;
+
+    // Pure OLED obsidian background
+    ctx.fillStyle = '#040405';
+    ctx.fillRect(0, 0, 1600, 315);
+
+    // Subtle curved dark phosphor CRT glass glow in the middle bay (NO heavy boxed card!)
+    const crtGlow = ctx.createRadialGradient(540, 158, 40, 540, 158, 620);
+    crtGlow.addColorStop(0, '#060C08');
+    crtGlow.addColorStop(0.65, '#030604');
+    crtGlow.addColorStop(1, '#040405');
+    ctx.fillStyle = crtGlow;
+    ctx.fillRect(18, 10, 1044, 295);
+
+    const schemGlow = ctx.createRadialGradient(1330, 158, 30, 1330, 158, 300);
+    schemGlow.addColorStop(0, '#070A07');
+    schemGlow.addColorStop(0.75, '#030504');
+    schemGlow.addColorStop(1, '#040405');
+    ctx.fillStyle = schemGlow;
+    ctx.fillRect(1082, 10, 498, 295);
+
+    /* ---------- LEFT: IBM 2250 VECTOR OSCILLOSCOPE ---------- */
+    const gx = 54;
+    const gy = 38;
+    const gw = 986;
+    const gh = 244;
+
+    // Top vector legend strip (zero SaaS pills — pure phosphor trace markers)
+    ctx.textBaseline = 'middle';
+    let lx = 24;
+    ctx.font = '700 10.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillStyle = '#B89B62';
+    ctx.textAlign = 'left';
+    ctx.fillText('IBM 2250 VECTOR SCOPE', lx, 19);
+    lx += 168;
+
+    for (let i = 0; i < TRACES.length; i++) {
+      const tr = TRACES[i];
+      ctx.strokeStyle = tr.mid;
+      ctx.lineWidth = tr.dashed ? 1.5 : 2.2;
+      if (tr.dashed) ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(lx, 19);
+      ctx.lineTo(lx + 14, 19);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = tr.dashed ? '#A84842' : tr.core;
+      ctx.font = '600 10px "IBM Plex Mono", Consolas, monospace';
+      const txt = `${tr.id} ${tr.pct}`;
+      ctx.fillText(txt, lx + 19, 19);
+      lx += ctx.measureText(txt).width + 36;
+    }
+
+    ctx.fillStyle = 'rgba(184, 165, 128, 0.52)';
+    ctx.font = '500 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('10S/DIV · P3/P31 PHOSPHOR', gx + gw, 19);
+
+    // Calibrated CRT graticule grid
+    ctx.strokeStyle = 'rgba(92, 152, 108, 0.14)';
+    ctx.lineWidth = 1;
+    // Vertical divisions (10 major = 60s window)
+    for (let d = 0; d <= 10; d++) {
+      const x = Math.round(gx + (d / 10) * gw) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x, gy + gh);
+      ctx.stroke();
+    }
+    // Horizontal divisions (4 major: 0, 25, 50, 75, 100%)
+    for (let d = 0; d <= 4; d++) {
+      const y = Math.round(gy + (d / 4) * gh) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx + gw, y);
+      ctx.stroke();
+    }
+
+    // Center axis precision sub-ticks (classic oscilloscope reticle)
+    ctx.strokeStyle = 'rgba(128, 198, 146, 0.30)';
+    const midY = Math.round(gy + gh / 2) + 0.5;
+    for (let s = 0; s <= 50; s++) {
+      const tx = Math.round(gx + (s / 50) * gw) + 0.5;
+      const len = s % 5 === 0 ? 5 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(tx, midY - len);
+      ctx.lineTo(tx, midY + len);
+      ctx.stroke();
+    }
+    const midX = Math.round(gx + gw / 2) + 0.5;
+    for (let s = 0; s <= 20; s++) {
+      const ty = Math.round(gy + (s / 20) * gh) + 0.5;
+      const len = s % 5 === 0 ? 5 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(midX - len, ty);
+      ctx.lineTo(midX + len, ty);
+      ctx.stroke();
+    }
+
+    // Corner phosphor glass calibration ticks (subtle framing without a heavy box)
+    ctx.strokeStyle = 'rgba(255, 194, 92, 0.34)';
+    ctx.lineWidth = 1;
+    const tk = 10;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy + tk); ctx.lineTo(gx, gy); ctx.lineTo(gx + tk, gy);
+    ctx.moveTo(gx + gw - tk, gy); ctx.lineTo(gx + gw, gy); ctx.lineTo(gx + gw, gy + tk);
+    ctx.moveTo(gx, gy + gh - tk); ctx.lineTo(gx, gy + gh); ctx.lineTo(gx + tk, gy + gh);
+    ctx.moveTo(gx + gw - tk, gy + gh); ctx.lineTo(gx + gw, gy + gh); ctx.lineTo(gx + gw, gy + gh - tk);
+    ctx.stroke();
+
+    // 85% Overload Reference Line
+    const warnY = Math.round(gy + gh * 0.15) + 0.5;
+    ctx.save();
+    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = 'rgba(255, 75, 62, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(gx, warnY);
+    ctx.lineTo(gx + gw, warnY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255, 92, 82, 0.65)';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('HI-WARN 85%', gx + 6, warnY - 5);
+    ctx.restore();
+
+    // Y-axis percentage labels
+    ctx.fillStyle = 'rgba(154, 178, 158, 0.65)';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    const yLabels = ['100%', '75%', '50%', '25%', '00%'];
+    for (let d = 0; d <= 4; d++) {
+      ctx.fillText(yLabels[d], gx - 8, gy + (d / 4) * gh);
+    }
+
+    // X-axis timebase labels
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const xLabels = ['-60S', '-50S', '-40S', '-30S', '-20S', '-10S', 'NOW'];
+    const xIdx = [0, 1.67, 3.33, 5, 6.67, 8.33, 10];
+    for (let d = 0; d < xLabels.length; d++) {
+      const tx = gx + (xIdx[d] / 10) * gw;
+      ctx.fillStyle = d === xLabels.length - 1 ? '#FFC25C' : 'rgba(154, 178, 158, 0.56)';
+      ctx.fillText(xLabels[d], tx, gy + gh + 8);
+    }
+
+    // Draw all 5 multi-channel phosphor traces
+    const waveShift = timeMs > 0 ? t * 2.2 : 0;
+    for (let i = TRACES.length - 1; i >= 0; i--) {
+      drawPhosphorTrace(ctx, gx, gy, gw, gh, TRACES[i], waveShift);
+    }
+
+    // Right-edge live channel value ticks
+    ctx.font = '700 9px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const tagOffsets = [
+      { v: 89, txt: '89%', col: '#FF6B60' },
+      { v: 68, txt: '68%', col: '#FFF0C8' },
+      { v: 54, txt: '54%', col: '#52FF94' },
+      { v: 41, txt: '41%', col: '#FFD166' }
+    ];
+    for (const tg of tagOffsets) {
+      const ty = gy + gh - (tg.v / 100) * gh;
+      ctx.fillStyle = tg.col;
+      ctx.fillText(tg.txt, gx + gw + 5, ty);
+    }
+
+    /* ---------- VERTICAL CALIBRATED SEAM BETWEEN SCOPE & SCHEMATIC ---------- */
+    const divX = 1074.5;
+    ctx.strokeStyle = 'rgba(255, 194, 92, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(divX, 14);
+    ctx.lineTo(divX, 300);
+    ctx.stroke();
+    // Small tick marks on divider
+    for (let y = 38; y <= 282; y += 61) {
+      ctx.beginPath();
+      ctx.moveTo(divX - 4, y + 0.5);
+      ctx.lineTo(divX + 4, y + 0.5);
+      ctx.stroke();
+    }
+
+    /* ---------- RIGHT: IBM 2250 VECTOR CHANNEL SCHEMATIC ---------- */
+    const sx0 = 1094;
+    const sx1 = 1578;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFC25C';
+    ctx.font = '700 10.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText('2250 CHANNEL SCHEMATIC', sx0, 19);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#33F07A';
+    ctx.font = '600 9.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.fillText('BUS: 4/5 ONLINE', sx1, 19);
+
+    // Subtle schematic reference grid dots
+    ctx.fillStyle = 'rgba(130, 180, 140, 0.12)';
+    for (let rx = sx0 + 8; rx < sx1; rx += 22) {
+      for (let ry = 40; ry < 285; ry += 22) {
+        ctx.fillRect(rx, ry, 1, 1);
+      }
+    }
+
+    // Hub node (Left-center of schematic)
+    const hub = { x: 1112, y: 122, w: 122, h: 74 };
+    const hubOutX = hub.x + hub.w;
+    const hubMidY = hub.y + hub.h / 2;
+
+    // 4 Peer nodes arranged cleanly on right side of schematic
+    const peers = [
+      { ch: 'CH01', name: 'DARK HORSE', sub1: 'GPU 89% HI', sub2: 'RTT 12MS', x: 1412, y: 40,  w: 158, h: 48, col: '#FF5A4E', off: false, rtt: '12MS' },
+      { ch: 'CH02', name: 'GROGU',      sub1: 'QWEN3.8 54%', sub2: 'RTT 9MS',  x: 1412, y: 102, w: 158, h: 48, col: '#33F07A', off: false, rtt: '9MS' },
+      { ch: 'CH03', name: 'LORE',       sub1: 'LITELLM 41%', sub2: 'RTT 6MS',  x: 1412, y: 164, w: 158, h: 48, col: '#FFC25C', off: false, rtt: '6MS' },
+      { ch: 'CH04', name: 'DARTH',      sub1: 'NO TELEMETRY', sub2: 'TIMEOUT', x: 1412, y: 226, w: 158, h: 48, col: '#9E3E38', off: true,  rtt: 'TIMEOUT' }
+    ];
+
+    // Vector trunk bus spine & orthogonal mainframe channel lines
+    const busSpineX = 1288;
+    const busStagger = [1274, 1288, 1288, 1274];
+
+    for (let i = 0; i < peers.length; i++) {
+      const p = peers[i];
+      const py = Math.round(p.y + p.h / 2) + 0.5;
+      const startY = Math.round(hubMidY + (i - 1.5) * 14) + 0.5;
+      const bendX = busStagger[i] + 0.5;
+
+      ctx.save();
+      if (p.off) {
+        ctx.setLineDash([4, 5]);
+        ctx.strokeStyle = 'rgba(180, 68, 60, 0.58)';
+        ctx.lineWidth = 1.1;
+      } else {
+        // Phosphor vector line glow
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = p.col;
+        ctx.globalAlpha = 0.24;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(hubOutX + 3, startY);
+        ctx.lineTo(bendX, startY);
+        ctx.lineTo(bendX, py);
+        ctx.lineTo(p.x - 4, py);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = p.col;
+        ctx.lineWidth = 1.25;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(hubOutX + 3, startY);
+      ctx.lineTo(bendX, startY);
+      ctx.lineTo(bendX, py);
+      ctx.lineTo(p.x - 4, py);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Terminal vector arrowhead / junction dot
+      ctx.fillStyle = p.col;
+      ctx.fillRect(hubOutX + 1, startY - 2, 4, 4);
+      if (!p.off) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - 4, py);
+        ctx.lineTo(p.x - 10, py - 3);
+        ctx.lineTo(p.x - 10, py + 3);
+        ctx.closePath();
+        ctx.fill();
+
+        // Live travelling telemetry pulse bead along active vector channel
+        const prog = (t * (0.55 + i * 0.14) + i * 0.27) % 1;
+        const bx = bendX + prog * (p.x - 12 - bendX);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pg = ctx.createRadialGradient(bx, py, 0.5, bx, py, 6);
+        pg.addColorStop(0, '#FFFFFF');
+        pg.addColorStop(0.45, p.col);
+        pg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.arc(bx, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Classic engineering X-break symbol on disconnected CH04 line
+        const mx = (bendX + p.x) / 2 + 24;
+        ctx.strokeStyle = '#FF3B30';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(mx - 5, py - 5); ctx.lineTo(mx + 5, py + 5);
+        ctx.moveTo(mx + 5, py - 5); ctx.lineTo(mx - 5, py + 5);
+        ctx.stroke();
+      }
+
+      // Channel ID & RTT vector callout right along horizontal trace
+      ctx.font = '700 9.5px "IBM Plex Mono", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = p.off ? '#A64640' : '#EFE3C8';
+      ctx.fillText(p.ch, bendX + 10, py - 3);
+
+      ctx.font = '600 9px "IBM Plex Mono", Consolas, monospace';
+      ctx.fillStyle = p.off ? '#FF4B3E' : p.col;
+      ctx.textAlign = 'right';
+      ctx.fillText(p.rtt, p.x - 14, py - 3);
+
+      ctx.restore();
+
+      // Draw peer square vector node
+      drawVectorNode(ctx, p.x, p.y, p.w, p.h, p.name, p.sub1, p.sub2, p.col, p.off, false);
+    }
+
+    // Draw central mainframe hub square node
+    drawVectorNode(ctx, hub.x, hub.y, hub.w, hub.h, 'WKSTN / HUB', '127.0.0.1', 'DAEMON 0MS', '#FFC25C', false, true);
+
+    // Hub channel port label below hub
+    ctx.fillStyle = 'rgba(204, 184, 140, 0.56)';
+    ctx.font = '600 8.5px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('LOCAL IPC :19773', hub.x + hub.w / 2, hub.y + hub.h + 10);
+    ctx.fillStyle = 'rgba(51, 240, 122, 0.68)';
+    ctx.fillText('T3-WAL STREAM OK', hub.x + hub.w / 2, hub.y + hub.h + 23);
+
+    // Bottom schematic vector footer
+    ctx.fillStyle = 'rgba(154, 178, 158, 0.52)';
+    ctx.font = '500 9px "IBM Plex Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('VEC-DISP 2250-M3', sx0, 297);
+    ctx.textAlign = 'right';
+    ctx.fillText('DRIFT +04,-02 · BEAM NOMINAL', sx1, 297);
+
+    // Ultra-subtle CRT horizontal scanline veil across middle bay
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
+    for (let y = 0; y < 315; y += 3) {
+      ctx.fillRect(0, y, 1600, 1);
+    }
+  }
+
+  /* =========================================================================
+     3. IMMEDIATE t=0 RENDER + LIVE 60FPS ANIMATION LOOP
+     ========================================================================= */
+  renderLampWall(0);
+  renderScopeAndSchematic(0);
+
+  // Subtle live clock progression after initial t=0 state
+  const clockEl = document.getElementById('hdrClock');
+  let baseSec = 18 * 3600 + 42 * 60 + 9;
+  let lastWholeSec = 0;
+
+  function frame(now) {
+    renderLampWall(now);
+    renderScopeAndSchematic(now);
+
+    const elapsedSec = Math.floor(now / 1000);
+    if (elapsedSec !== lastWholeSec) {
+      lastWholeSec = elapsedSec;
+      const cur = baseSec + elapsedSec;
+      const hh = String(Math.floor(cur / 3600) % 24).padStart(2, '0');
+      const mm = String(Math.floor((cur % 3600) / 60)).padStart(2, '0');
+      const ss = String(cur % 60).padStart(2, '0');
+      if (clockEl) clockEl.textContent = `${hh}:${mm}:${ss} CST`;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vigilia — THE GIBSON // IBM Z Mainframe 3D Flythrough</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    background: #02050c;
+    overflow: hidden;
+  }
+  canvas#gibson {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #02050c;
+  }
+</style>
+</head>
+<body>
+<canvas id="gibson" width="1280" height="720" aria-label="Vigilia Gibson Mainframe 3D Live Screen Saver"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const W = 1280;
+  const H = 720;
+  const canvas = document.getElementById('gibson');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Multi-mipmap offscreen bloom buffers (Kawase-style GPU bloom simulation)
+  const bloomA = document.createElement('canvas');
+  bloomA.width = 320;
+  bloomA.height = 180;
+  const bCtxA = bloomA.getContext('2d', { alpha: false });
+
+  const bloomB = document.createElement('canvas');
+  bloomB.width = 160;
+  bloomB.height = 90;
+  const bCtxB = bloomB.getContext('2d', { alpha: false });
+
+  // Dedicated emissive-only pass for crisp high-dynamic-range bloom extraction
+  const emissiveCanvas = document.createElement('canvas');
+  emissiveCanvas.width = 640;
+  emissiveCanvas.height = 360;
+  const eCtx = emissiveCanvas.getContext('2d', { alpha: false });
+
+  // ---------------------------------------------------------------------------
+  // PALETTES & STATE
+  // ---------------------------------------------------------------------------
+  const PALETTES = {
+    'ibm-cobalt': {
+      bgTop: [2, 5, 12],
+      bgHorizon: [6, 20, 44],
+      bgFloor: [2, 7, 16],
+      primary: [15, 98, 254],       // IBM Cobalt #0F62FE
+      bright: [66, 190, 255],       // Electric Cyan #42BEFF
+      secondary: [0, 229, 160],     // Emerald bus accent #00E5A0
+      gridMajor: [18, 118, 255],
+      gridMinor: [10, 56, 130],
+      gridEmerald: [0, 210, 150],
+      amber: [255, 176, 32],        // Tungsten Amber #FFB020
+      crimson: [255, 59, 48],       // Thermal Crimson #FF3B30
+      ghost: [92, 122, 168],
+      text: [215, 238, 255],
+      textDim: [110, 158, 212],
+      ribbon: [120, 218, 255],
+      fogColor: [3, 9, 20],
+    },
+    's360-green': {
+      bgTop: [1, 7, 4],
+      bgHorizon: [5, 28, 16],
+      bgFloor: [1, 9, 5],
+      primary: [0, 224, 96],        // IBM 3270 Phosphor Green
+      bright: [118, 255, 174],
+      secondary: [0, 255, 178],
+      gridMajor: [0, 214, 98],
+      gridMinor: [0, 74, 36],
+      gridEmerald: [72, 255, 148],
+      amber: [255, 176, 32],
+      crimson: [255, 59, 48],
+      ghost: [84, 138, 106],
+      text: [204, 255, 222],
+      textDim: [88, 174, 124],
+      ribbon: [130, 255, 182],
+      fogColor: [2, 11, 6],
+    },
+    'amber-3279': {
+      bgTop: [8, 4, 1],
+      bgHorizon: [34, 17, 4],
+      bgFloor: [10, 5, 1],
+      primary: [255, 162, 24],      // IBM 3279 Amber Phosphor
+      bright: [255, 216, 112],
+      secondary: [255, 122, 24],
+      gridMajor: [242, 146, 22],
+      gridMinor: [96, 48, 8],
+      gridEmerald: [255, 196, 78],
+      amber: [255, 176, 32],
+      crimson: [255, 59, 48],
+      ghost: [152, 112, 74],
+      text: [255, 236, 196],
+      textDim: [194, 142, 78],
+      ribbon: [255, 214, 120],
+      fogColor: [11, 5, 1],
+    },
+  };
+
+  const state = {
+    palette: 'ibm-cobalt',
+    mode: 'active',      // 'active' | 'night'
+    spike: false,        // true amplifies thermal overdrive & packet velocity
+    redacted: false,     // redacts hostnames & code telemetry
+    paused: false,
+  };
+
+  // Parse URL params for direct preview/gallery control
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (q.has('palette') && PALETTES[q.get('palette')]) state.palette = q.get('palette');
+    if (q.get('mode') === 'night' || q.get('mode') === 'active') state.mode = q.get('mode');
+    if (q.has('spike')) state.spike = q.get('spike') === 'true' || q.get('spike') === '1';
+    if (q.has('redacted')) state.redacted = q.get('redacted') === 'true' || q.get('redacted') === '1';
+  } catch (_) {}
+
+  // ---------------------------------------------------------------------------
+  // FLEET TOPOLOGY (5 3D MAINFRAME MONOLITHS)
+  // ---------------------------------------------------------------------------
+  const FLEET_BASE = [
+    {
+      id: 'workstation',
+      name: 'WORKSTATION',
+      redactedName: 'NODE-01 // PRIMARY',
+      x: 0.0, z: 0.0,
+      w: 2.15, d: 2.15,
+      cpu: 46, gpu: 51, ram: 68,
+      agents: 3,
+      latencyMs: 0,
+      online: true,
+      isPrimary: true,
+      seed: 1.1,
+    },
+    {
+      id: 'dark-horse',
+      name: 'DARK HORSE',
+      redactedName: 'NODE-02 // COMPUTE',
+      x: -5.8, z: 2.4,
+      w: 1.68, d: 1.68,
+      cpu: 74, gpu: 89, ram: 82,
+      agents: 2,
+      latencyMs: 4.2,
+      online: true,
+      isPrimary: false,
+      seed: 2.7,
+    },
+    {
+      id: 'grogu',
+      name: 'GROGU',
+      redactedName: 'NODE-03 // EDGE',
+      x: 6.1, z: 1.6,
+      w: 1.48, d: 1.48,
+      cpu: 31, gpu: 24, ram: 48,
+      agents: 1,
+      latencyMs: 8.6,
+      online: true,
+      isPrimary: false,
+      seed: 4.3,
+    },
+    {
+      id: 'lore',
+      name: 'LORE',
+      redactedName: 'NODE-04 // WORKER',
+      x: 1.7, z: -5.4,
+      w: 1.54, d: 1.54,
+      cpu: 58, gpu: 44, ram: 63,
+      agents: 1,
+      latencyMs: 13.4,
+      online: true,
+      isPrimary: false,
+      seed: 5.9,
+    },
+    {
+      id: 'darth',
+      name: 'DARTH',
+      redactedName: 'NODE-05 // STANDBY',
+      x: -4.9, z: -4.4,
+      w: 1.48, d: 1.48,
+      cpu: 0, gpu: 0, ram: 0,
+      agents: 0,
+      latencyMs: 999,
+      online: false,
+      isPrimary: false,
+      seed: 7.4,
+    },
+  ];
+
+  // Distant horizon ghost-mainframe skyline (adds immense 1995 Hackers Gibson depth)
+  const HORIZON_MONOLITHS = [];
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + Math.sin(i * 3.7) * 0.09;
+    const r = 24 + (i % 5) * 4.2 + Math.sin(i * 7.1) * 2.5;
+    const h = 3.2 + ((i * 19) % 11) * 0.92;
+    const w = 1.1 + ((i * 7) % 5) * 0.36;
+    HORIZON_MONOLITHS.push({
+      x: Math.cos(a) * r,
+      z: Math.sin(a) * r,
+      w,
+      d: w * (0.8 + ((i * 3) % 3) * 0.2),
+      h,
+      phase: i * 1.37,
+    });
+  }
+
+  // Atmospheric volumetric data motes in 3D space
+  const MOTES = [];
+  for (let i = 0; i < 140; i++) {
+    const a = (i * 2.399963) % (Math.PI * 2);
+    const r = 2.5 + Math.sqrt((i + 1) / 140) * 20;
+    MOTES.push({
+      x: Math.cos(a) * r,
+      y: ((i * 3.71) % 11.5) + 0.3,
+      z: Math.sin(a) * r,
+      speed: 0.22 + (i % 7) * 0.07,
+      size: 0.9 + (i % 4) * 0.45,
+      phase: i * 0.83,
+      hot: i % 9 === 0,
+    });
+  }
+
+  // Ephemeral rising T3 telemetry wisps (floating cleanly in 3D depth voids, zero boxes)
+  const WISP_CORPUS = [
+    { verb: 'EXEC', body: 'cargo test --workspace', redacted: '[REDACTED_CMD]' },
+    { verb: 'EDIT', body: 'CyberdeckRenderer.cs', redacted: '[REDACTED_FILE]' },
+    { verb: 'AGENT', body: 'metal-shader-verifier', redacted: 'worker-0x03' },
+    { verb: 'TOOL', body: 't3_environment_links', redacted: 'ipc_link_bus' },
+    { verb: 'CHKPT', body: '9f4c2a1', redacted: '0x000000' },
+    { verb: 'SHADER', body: 'gibson_bloom.metal', redacted: '[REDACTED_SHDR]' },
+    { verb: 'SYNC', body: 'dark-horse :: 4.2ms', redacted: 'node-02 :: 4.2ms' },
+    { verb: 'BUILD', body: 'vigilia-daemon --release', redacted: '[REDACTED_BIN]' },
+    { verb: 'PIPE', body: 'telemetry::ring_buf[64k]', redacted: 'bus::stream[64k]' },
+    { verb: 'EXEC', body: 'dx12_swapchain::present', redacted: '[REDACTED_GPU]' },
+    { verb: 'AGENT', body: 'rust-ipc-collector', redacted: 'worker-0x01' },
+    { verb: 'CHKPT', body: '3b8e11d :: CLEAN', redacted: '0x000000 :: OK' },
+  ];
+
+  // Pre-seed wisps across vertical bands & left/right foreground/midground depth so t=0 is immediately lush
+  const WISPS = [];
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const lane = (i % 4);
+    WISPS.push({
+      idx: i % WISP_CORPUS.length,
+      side,
+      // Normalized screen-void anchor with subtle 3D parallax depth (0 = far, 1 = foreground)
+      depth: 0.35 + (lane * 0.2),
+      xFrac: side < 0 ? (0.032 + (lane * 0.022)) : (0.725 + (lane * 0.02)),
+      yPhase: (i / 16), // evenly pre-distributed vertically at t=0
+      speed: 0.042 + (lane * 0.011),
+      driftPhase: i * 1.41,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // COLOR & MATH UTILITIES
+  // ---------------------------------------------------------------------------
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpRGB(c1, c2, t) {
+    return [
+      lerp(c1[0], c2[0], t),
+      lerp(c1[1], c2[1], t),
+      lerp(c1[2], c2[2], t),
+    ];
+  }
+  function rgba(c, a) {
+    return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a, 0, 1).toFixed(3)})`;
+  }
+  function mixFog(c, fog, fogFactor) {
+    const f = clamp(fogFactor, 0, 1);
+    return lerpRGB(c, fog, f);
+  }
+
+  // Thermal color ramp: Palette Primary (IBM Cobalt / Green / Amber) -> Tungsten Amber -> Crimson
+  function thermalColor(gpuPct, pal) {
+    if (gpuPct <= 55) {
+      return lerpRGB(pal.primary, pal.bright, clamp(gpuPct / 55, 0, 1) * 0.45);
+    }
+    if (gpuPct <= 78) {
+      const k = (gpuPct - 55) / 23;
+      return lerpRGB(pal.primary, pal.amber, k);
+    }
+    const k = clamp((gpuPct - 78) / 16, 0, 1);
+    return lerpRGB(pal.amber, pal.crimson, k);
+  }
+
+  // 3D Vector Helpers
+  function v3Sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function v3Dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function v3Cross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+  }
+  function v3Norm(a) {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3D CAMERA & PERSPECTIVE PROJECTION
+  // ---------------------------------------------------------------------------
+  function buildCamera(t, nightMode) {
+    const orbitRate = nightMode ? 0.042 : 0.078;
+    // Golden hero angle at t=0: theta0 = 0.36 gives balanced 5-tower separation
+    const theta = 0.36 + t * orbitRate;
+    const radius = 17.6 + Math.sin(t * 0.21) * 1.15;
+    const camY = 7.75 + Math.sin(t * 0.29 + 0.4) * 0.85;
+
+    const pos = [
+      Math.sin(theta) * radius,
+      camY,
+      Math.cos(theta) * radius,
+    ];
+    const target = [
+      Math.sin(t * 0.16) * 0.35,
+      2.95 + Math.sin(t * 0.23) * 0.2,
+      Math.cos(t * 0.14) * 0.35,
+    ];
+
+    const fwd = v3Norm(v3Sub(target, pos));
+    const worldUp = [Math.sin(t * 0.19) * 0.028, 1, 0]; // subtle cinematic banking roll
+    const right = v3Norm(v3Cross(fwd, worldUp));
+    const up = v3Cross(right, fwd);
+
+    const fovY = 46 * Math.PI / 180;
+    const f = (H * 0.5) / Math.tan(fovY * 0.5);
+
+    return { pos, target, fwd, right, up, f, theta };
+  }
+
+  function project(cam, x, y, z) {
+    const dx = x - cam.pos[0];
+    const dy = y - cam.pos[1];
+    const dz = z - cam.pos[2];
+
+    const cz = dx * cam.fwd[0] + dy * cam.fwd[1] + dz * cam.fwd[2];
+    if (cz < 0.25) return null;
+    const cx = dx * cam.right[0] + dy * cam.right[1] + dz * cam.right[2];
+    const cy = dx * cam.up[0] + dy * cam.up[1] + dz * cam.up[2];
+
+    const scale = cam.f / cz;
+    return {
+      x: W * 0.5 + cx * scale,
+      y: H * 0.5 - cy * scale,
+      z: cz,
+      scale,
+    };
+  }
+
+  // Clip 3D segment against near plane (cz >= 0.4) so grid lines never explode behind camera
+  function projectSegment(cam, x1, y1, z1, x2, y2, z2) {
+    const dx1 = x1 - cam.pos[0], dy1 = y1 - cam.pos[1], dz1 = z1 - cam.pos[2];
+    const dx2 = x2 - cam.pos[0], dy2 = y2 - cam.pos[1], dz2 = z2 - cam.pos[2];
+
+    let cz1 = dx1 * cam.fwd[0] + dy1 * cam.fwd[1] + dz1 * cam.fwd[2];
+    let cz2 = dx2 * cam.fwd[0] + dy2 * cam.fwd[1] + dz2 * cam.fwd[2];
+    const near = 0.45;
+    if (cz1 < near && cz2 < near) return null;
+
+    let cx1 = dx1 * cam.right[0] + dy1 * cam.right[1] + dz1 * cam.right[2];
+    let cy1 = dx1 * cam.up[0] + dy1 * cam.up[1] + dz1 * cam.up[2];
+    let cx2 = dx2 * cam.right[0] + dy2 * cam.right[1] + dz2 * cam.right[2];
+    let cy2 = dx2 * cam.up[0] + dy2 * cam.up[1] + dz2 * cam.up[2];
+
+    if (cz1 < near) {
+      const k = (near - cz1) / (cz2 - cz1);
+      cx1 = lerp(cx1, cx2, k);
+      cy1 = lerp(cy1, cy2, k);
+      cz1 = near;
+    } else if (cz2 < near) {
+      const k = (near - cz2) / (cz1 - cz2);
+      cx2 = lerp(cx2, cx1, k);
+      cy2 = lerp(cy2, cy1, k);
+      cz2 = near;
+    }
+
+    const s1 = cam.f / cz1;
+    const s2 = cam.f / cz2;
+    return {
+      x1: W * 0.5 + cx1 * s1,
+      y1: H * 0.5 - cy1 * s1,
+      z1: cz1,
+      x2: W * 0.5 + cx2 * s2,
+      y2: H * 0.5 - cy2 * s2,
+      z2: cz2,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // LIVE TELEMETRY COMPUTATION
+  // ---------------------------------------------------------------------------
+  function computeFleetSnapshot(t) {
+    const spike = state.spike;
+    const night = state.mode === 'night';
+
+    return FLEET_BASE.map((m) => {
+      if (!m.online) {
+        return {
+          ...m,
+          liveCpu: 0,
+          liveGpu: 0,
+          liveRam: 0,
+          liveAgents: 0,
+          height: 4.45,
+        };
+      }
+      // Gentle living telemetry harmonics; at t=0 matches exact hero values
+      const w1 = Math.sin(t * 0.72 + m.seed) * (night ? 1.5 : 2.6);
+      const w2 = Math.cos(t * 0.53 + m.seed * 1.9) * (night ? 1.2 : 2.4);
+      const zeroBlend = Math.min(1, t * 0.6); // exact base values at t=0
+
+      let cpu = m.cpu + w1 * zeroBlend;
+      let gpu = m.gpu + w2 * zeroBlend;
+      let ram = m.ram + Math.sin(t * 0.25 + m.seed) * 1.5 * zeroBlend;
+      let agents = m.agents;
+
+      if (spike) {
+        if (m.id === 'dark-horse') {
+          cpu = 94 + Math.sin(t * 2.1) * 2.5;
+          gpu = 97 + Math.cos(t * 2.7) * 1.8;
+          ram = 91;
+          agents = 3;
+        } else if (m.id === 'workstation') {
+          cpu = 82 + Math.sin(t * 1.6) * 3.0;
+          gpu = 86 + Math.cos(t * 1.9) * 2.5;
+          ram = 84;
+          agents = 4;
+        } else if (m.id === 'lore') {
+          cpu = 76 + Math.sin(t * 1.4) * 2.2;
+          gpu = 69 + Math.cos(t * 1.5) * 2.0;
+          agents = 2;
+        }
+      }
+
+      cpu = clamp(Math.round(cpu), 5, 99);
+      gpu = clamp(Math.round(gpu), 5, 99);
+      ram = clamp(Math.round(ram), 15, 98);
+
+      // CPU drives vertical tower height & slice density
+      const baseH = m.isPrimary ? 4.35 : 2.55;
+      const height = baseH + (cpu / 100) * (m.isPrimary ? 4.4 : 4.5);
+
+      return {
+        ...m,
+        liveCpu: cpu,
+        liveGpu: gpu,
+        liveRam: ram,
+        liveAgents: agents,
+        height,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // RENDERING PASSES
+  // ---------------------------------------------------------------------------
+
+  function drawSkyAndAtmosphere(cam, pal, t, lum) {
+    // Deep volumetric gradient sky + horizon mainframe glow
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0.0, rgba(pal.bgTop, 1));
+    grad.addColorStop(0.38, rgba(lerpRGB(pal.bgTop, pal.bgHorizon, 0.72), 1));
+    grad.addColorStop(0.56, rgba(pal.bgHorizon, 1));
+    grad.addColorStop(1.0, rgba(pal.bgFloor, 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Horizon atmospheric bloom behind central WORKSTATION monolith
+    const originP = project(cam, 0, 1.4, 0);
+    const hx = originP ? originP.x : W * 0.5;
+    const hy = originP ? originP.y : H * 0.52;
+
+    const haloColor = state.spike ? lerpRGB(pal.primary, pal.crimson, 0.38) : pal.primary;
+    const rad = ctx.createRadialGradient(hx, hy, 20, hx, hy, 560);
+    rad.addColorStop(0, rgba(haloColor, 0.22 * lum));
+    rad.addColorStop(0.45, rgba(pal.secondary, 0.08 * lum));
+    rad.addColorStop(1, rgba(pal.bgTop, 0));
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle volumetric vertical light curtains rising from the mainframe grid
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 6; i++) {
+      const angle = i * 1.05 + 0.3;
+      const vx = Math.cos(angle) * 14;
+      const vz = Math.sin(angle) * 14;
+      const pBot = project(cam, vx, 0, vz);
+      const pTop = project(cam, vx, 14, vz);
+      if (!pBot || !pTop) continue;
+      const beamW = Math.max(24, 240 / pBot.z * 8);
+      const g = ctx.createLinearGradient(pBot.x, pBot.y, pTop.x, pTop.y);
+      g.addColorStop(0, rgba(pal.primary, 0.055 * lum));
+      g.addColorStop(0.5, rgba(pal.secondary, 0.025 * lum));
+      g.addColorStop(1, rgba(pal.primary, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(pBot.x - beamW, pBot.y);
+      ctx.lineTo(pBot.x + beamW, pBot.y);
+      ctx.lineTo(pTop.x + beamW * 1.35, pTop.y);
+      ctx.lineTo(pTop.x - beamW * 1.35, pTop.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawInfiniteGridFloor(cam, pal, t, lum) {
+    const gridExtent = 46;
+    const step = 2.0;
+    // Continuous subtle bus-scanline flow across the infinite floor
+    const pulseR = ((t * (state.spike ? 9.5 : 5.2)) % 34);
+    const pulseR2 = ((t * (state.spike ? 9.5 : 5.2) + 17) % 34);
+
+    ctx.lineCap = 'butt';
+
+    // Grid lines parallel to Z and X
+    for (let i = -gridExtent; i <= gridExtent; i += step) {
+      const isMajor = (Math.abs(i) % 8 === 0);
+      const isAxis = (i === 0);
+      const baseColor = isAxis
+        ? pal.bright
+        : isMajor
+          ? pal.gridMajor
+          : pal.gridMinor;
+
+      // Segment X-running line into chunks for smooth perspective fog attenuation
+      const chunks = 10;
+      const span = (gridExtent * 2) / chunks;
+      for (let c = 0; c < chunks; c++) {
+        const a0 = -gridExtent + c * span;
+        const a1 = a0 + span;
+
+        // Line 1: constant Z = i, varying X
+        const sX = projectSegment(cam, a0, 0, i, a1, 0, i);
+        if (sX) {
+          const avgZ = (sX.z1 + sX.z2) * 0.5;
+          const fog = clamp(1 - (avgZ - 8) / 44, 0, 1);
+          if (fog > 0.015) {
+            const alpha = (isAxis ? 0.52 : isMajor ? 0.34 : 0.16) * fog * fog * lum;
+            ctx.strokeStyle = rgba(baseColor, alpha);
+            ctx.lineWidth = isAxis ? 1.5 : isMajor ? 1.05 : 0.7;
+            ctx.beginPath();
+            ctx.moveTo(sX.x1, sX.y1);
+            ctx.lineTo(sX.x2, sX.y2);
+            ctx.stroke();
+          }
+        }
+
+        // Line 2: constant X = i, varying Z
+        const sZ = projectSegment(cam, i, 0, a0, i, 0, a1);
+        if (sZ) {
+          const avgZ = (sZ.z1 + sZ.z2) * 0.5;
+          const fog = clamp(1 - (avgZ - 8) / 44, 0, 1);
+          if (fog > 0.015) {
+            const alpha = (isAxis ? 0.52 : isMajor ? 0.34 : 0.16) * fog * fog * lum;
+            ctx.strokeStyle = rgba(baseColor, alpha);
+            ctx.lineWidth = isAxis ? 1.5 : isMajor ? 1.05 : 0.7;
+            ctx.beginPath();
+            ctx.moveTo(sZ.x1, sZ.y1);
+            ctx.lineTo(sZ.x2, sZ.y2);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    // Glowing intersection crosshairs on major mainframe bus junctions
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let gx = -24; gx <= 24; gx += 8) {
+      for (let gz = -24; gz <= 24; gz += 8) {
+        const p = project(cam, gx, 0, gz);
+        if (!p || p.z > 42) continue;
+        const fog = clamp(1 - (p.z - 6) / 36, 0, 1);
+        const dist = Math.hypot(gx, gz);
+        const wave = Math.exp(-Math.pow((dist - pulseR) * 0.45, 2))
+                   + Math.exp(-Math.pow((dist - pulseR2) * 0.45, 2));
+        const r = clamp(1.2 + wave * 2.1, 1, 3.8);
+        const col = wave > 0.35 ? pal.gridEmerald : pal.bright;
+        ctx.fillStyle = rgba(col, (0.28 + wave * 0.65) * fog * lum);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Expanding radial mainframe bus pulse rings along the floor from WORKSTATION
+    const rings = [pulseR, pulseR2];
+    for (let rIdx = 0; rIdx < rings.length; rIdx++) {
+      const rr = rings[rIdx];
+      if (rr < 1.2) continue;
+      const ringAlpha = clamp(1 - rr / 34, 0, 1) * 0.38 * lum;
+      const ringCol = state.spike && rIdx === 0 ? pal.crimson : pal.gridEmerald;
+      ctx.strokeStyle = rgba(ringCol, ringAlpha);
+      ctx.lineWidth = 1.4;
+      const segs = 64;
+      ctx.beginPath();
+      let started = false;
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const p = project(cam, Math.cos(a) * rr, 0.02, Math.sin(a) * rr);
+        if (p) {
+          if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+          else ctx.lineTo(p.x, p.y);
+        } else {
+          started = false;
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Distant Gibson mainframe city silhouettes fading into atmospheric horizon fog
+  function drawHorizonMonoliths(cam, pal, t, lum) {
+    for (let i = 0; i < HORIZON_MONOLITHS.length; i++) {
+      const m = HORIZON_MONOLITHS[i];
+      const pCenter = project(cam, m.x, m.h * 0.5, m.z);
+      if (!pCenter || pCenter.z > 62) continue;
+      const fog = clamp(1 - (pCenter.z - 16) / 42, 0, 1);
+      if (fog < 0.02) continue;
+
+      const hw = m.w * 0.5;
+      const hd = m.d * 0.5;
+      const b0 = project(cam, m.x - hw, 0, m.z - hd);
+      const b1 = project(cam, m.x + hw, 0, m.z - hd);
+      const b2 = project(cam, m.x + hw, 0, m.z + hd);
+      const b3 = project(cam, m.x - hw, 0, m.z + hd);
+      const t0 = project(cam, m.x - hw, m.h, m.z - hd);
+      const t1 = project(cam, m.x + hw, m.h, m.z - hd);
+      const t2 = project(cam, m.x + hw, m.h, m.z + hd);
+      const t3 = project(cam, m.x - hw, m.h, m.z + hd);
+      if (!b0 || !b1 || !b2 || !b3 || !t0 || !t1 || !t2 || !t3) continue;
+
+      const minX = Math.min(b0.x, b1.x, b2.x, b3.x);
+      const maxX = Math.max(b0.x, b1.x, b2.x, b3.x);
+      const minY = Math.min(t0.y, t1.y, t2.y, t3.y);
+      const maxY = Math.max(b0.y, b1.y, b2.y, b3.y);
+
+      // Subtle translucent dark-cobalt silhouette fill
+      ctx.fillStyle = rgba(lerpRGB(pal.bgHorizon, pal.primary, 0.16), 0.22 * fog * lum);
+      ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+
+      // Dim wireframe edges
+      ctx.strokeStyle = rgba(pal.gridMajor, 0.24 * fog * lum);
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(b0.x, b0.y); ctx.lineTo(t0.x, t0.y);
+      ctx.moveTo(b1.x, b1.y); ctx.lineTo(t1.x, t1.y);
+      ctx.moveTo(b2.x, b2.y); ctx.lineTo(t2.x, t2.y);
+      ctx.moveTo(b3.x, b3.y); ctx.lineTo(t3.x, t3.y);
+      ctx.moveTo(t0.x, t0.y); ctx.lineTo(t1.x, t1.y);
+      ctx.lineTo(t2.x, t2.y); ctx.lineTo(t3.x, t3.y); ctx.closePath();
+      ctx.stroke();
+
+      // Occasional distant register glint
+      const glint = 0.4 + 0.6 * Math.sin(t * 0.9 + m.phase);
+      if (glint > 0.72) {
+        const ySlice = m.h * (0.25 + ((i * 13) % 60) / 100);
+        const pL = project(cam, m.x - hw, ySlice, m.z);
+        const pR = project(cam, m.x + hw, ySlice, m.z);
+        if (pL && pR) {
+          ctx.strokeStyle = rgba(pal.bright, 0.26 * fog * lum);
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(pL.x, pL.y);
+          ctx.lineTo(pR.x, pR.y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Draw a 3D wireframe + glass box face with backface awareness
+  function getBoxFaces(cx, y0, y1, cz, hw, hd, cam) {
+    const corners = [
+      [cx - hw, y0, cz - hd], // 0: bFL
+      [cx + hw, y0, cz - hd], // 1: bFR
+      [cx + hw, y0, cz + hd], // 2: bBR
+      [cx - hw, y0, cz + hd], // 3: bBL
+      [cx - hw, y1, cz - hd], // 4: tFL
+      [cx + hw, y1, cz - hd], // 5: tFR
+      [cx + hw, y1, cz + hd], // 6: tBR
+      [cx - hw, y1, cz + hd], // 7: tBL
+    ];
+    const proj = corners.map((c) => project(cam, c[0], c[1], c[2]));
+    if (proj.some((p) => !p)) return null;
+
+    // 4 vertical side quads + top quad with outward normals
+    const faces = [
+      { idx: [0, 1, 5, 4], n: [0, 0, -1], center: [cx, (y0 + y1) * 0.5, cz - hd] },
+      { idx: [1, 2, 6, 5], n: [1, 0, 0],  center: [cx + hw, (y0 + y1) * 0.5, cz] },
+      { idx: [2, 3, 7, 6], n: [0, 0, 1],  center: [cx, (y0 + y1) * 0.5, cz + hd] },
+      { idx: [3, 0, 4, 7], n: [-1, 0, 0], center: [cx - hw, (y0 + y1) * 0.5, cz] },
+      { idx: [4, 5, 6, 7], n: [0, 1, 0],  center: [cx, y1, cz], isTop: true },
+    ];
+    for (const f of faces) {
+      const toCam = v3Sub(cam.pos, f.center);
+      f.front = v3Dot(toCam, f.n) > 0;
+      f.depth = Math.hypot(toCam[0], toCam[1], toCam[2]);
+    }
+    return { proj, faces };
+  }
+
+  function fillQuad(targetCtx, pts, fillStyle, strokeStyle, lineWidth) {
+    targetCtx.beginPath();
+    targetCtx.moveTo(pts[0].x, pts[0].y);
+    targetCtx.lineTo(pts[1].x, pts[1].y);
+    targetCtx.lineTo(pts[2].x, pts[2].y);
+    targetCtx.lineTo(pts[3].x, pts[3].y);
+    targetCtx.closePath();
+    if (fillStyle) {
+      targetCtx.fillStyle = fillStyle;
+      targetCtx.fill();
+    }
+    if (strokeStyle) {
+      targetCtx.strokeStyle = strokeStyle;
+      targetCtx.lineWidth = lineWidth || 1;
+      targetCtx.stroke();
+    }
+  }
+
+  // Orbiting 3D gyroscope rings around WORKSTATION (split into back/front halves for true 3D occlusion)
+  function drawGyroRings(cam, tower, pal, t, lum, half) {
+    const count = Math.max(3, tower.liveAgents);
+    const centerY = tower.height * 0.56;
+    const baseRadius = tower.w * 1.18;
+    const isHot = tower.liveGpu >= 75;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let r = 0; r < count; r++) {
+      const radius = baseRadius + r * 0.56;
+      const tiltX = (r % 2 === 0 ? 1 : -1) * (0.42 + r * 0.14);
+      const tiltZ = Math.cos(r * 1.9 + 0.5) * 0.36;
+      const spin = t * (0.48 + r * 0.18) * (r % 2 === 0 ? 1 : -1) + r * 1.7;
+
+      const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
+      const cosZ = Math.cos(tiltZ), sinZ = Math.sin(tiltZ);
+
+      const ringCol = r === 0
+        ? (isHot ? pal.amber : pal.bright)
+        : r === 1
+          ? pal.secondary
+          : (state.spike ? pal.crimson : pal.primary);
+
+      const segs = 72;
+      const towerCamZ = project(cam, tower.x, centerY, tower.z)?.z || 15;
+
+      for (let s = 0; s < segs; s++) {
+        const a0 = (s / segs) * Math.PI * 2 + spin;
+        const a1 = ((s + 1) / segs) * Math.PI * 2 + spin;
+        // Segmented technical breaks along the ring
+        if ((s % 18) === 0 || (s % 18) === 1) continue;
+
+        const pt = (ang) => {
+          const lx = Math.cos(ang) * radius;
+          const lz = Math.sin(ang) * radius;
+          // Rotate X then Z
+          const y1 = -lz * sinX;
+          const z1 = lz * cosX;
+          const x2 = lx * cosZ - y1 * sinZ;
+          const y2 = lx * sinZ + y1 * cosZ;
+          return [tower.x + x2, centerY + y2, tower.z + z1];
+        };
+
+        const p0w = pt(a0);
+        const p1w = pt(a1);
+        const p0 = project(cam, p0w[0], p0w[1], p0w[2]);
+        const p1 = project(cam, p1w[0], p1w[1], p1w[2]);
+        if (!p0 || !p1) continue;
+
+        const avgZ = (p0.z + p1.z) * 0.5;
+        const isBack = avgZ > towerCamZ;
+        if ((half === 'back' && !isBack) || (half === 'front' && isBack)) continue;
+
+        const alpha = (isBack ? 0.32 : 0.78) * lum;
+        ctx.strokeStyle = rgba(ringCol, alpha);
+        ctx.lineWidth = (isBack ? 1.1 : 1.75) * (s % 6 === 0 ? 1.45 : 1.0);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        // Write bright front-arc segments to emissive buffer for lush bloom
+        if (!isBack && (s % 3 === 0)) {
+          eCtx.strokeStyle = rgba(ringCol, 0.52 * lum);
+          eCtx.lineWidth = 1.4;
+          eCtx.beginPath();
+          eCtx.moveTo(p0.x * 0.5, p0.y * 0.5);
+          eCtx.lineTo(p1.x * 0.5, p1.y * 0.5);
+          eCtx.stroke();
+        }
+      }
+
+      // Orbiting luminous Agent Beacon node + short luminous trail on each ring
+      const nodeAng = spin * 1.85 + r * 2.1;
+      for (let tr = 0; tr < 10; tr++) {
+        const ang = nodeAng - tr * 0.055;
+        const lx = Math.cos(ang) * radius;
+        const lz = Math.sin(ang) * radius;
+        const y1 = -lz * sinX;
+        const z1 = lz * cosX;
+        const x2 = lx * cosZ - y1 * sinZ;
+        const y2 = lx * sinZ + y1 * cosZ;
+        const pn = project(cam, tower.x + x2, centerY + y2, tower.z + z1);
+        if (!pn) continue;
+        const isBack = pn.z > towerCamZ;
+        if ((half === 'back' && !isBack) || (half === 'front' && isBack)) continue;
+
+        const fade = (1 - tr / 10);
+        const rad = (tr === 0 ? 3.8 : 2.4 * fade) * (isBack ? 0.7 : 1.0);
+        ctx.fillStyle = rgba(tr === 0 ? [255, 255, 255] : ringCol, fade * (isBack ? 0.45 : 0.95) * lum);
+        ctx.beginPath();
+        ctx.arc(pn.x, pn.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (tr === 0) {
+          eCtx.fillStyle = rgba(ringCol, 0.9 * lum);
+          eCtx.beginPath();
+          eCtx.arc(pn.x * 0.5, pn.y * 0.5, 4.2, 0, Math.PI * 2);
+          eCtx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Draw a single 3D Mainframe Monolith Tower
+  function drawTower(cam, tower, pal, t, lum) {
+    const hw = tower.w * 0.5;
+    const hd = tower.d * 0.5;
+    const h = tower.height;
+
+    const pBase = project(cam, tower.x, 0, tower.z);
+    if (!pBase) return null;
+    const fogFactor = clamp((pBase.z - 14) / 42, 0, 0.58);
+
+    // 1. Glowing Mainframe Floor Bus Plinth / Socket
+    const plinthPad = hw * 1.48;
+    const plCorners = [
+      project(cam, tower.x - plinthPad, 0.02, tower.z - plinthPad),
+      project(cam, tower.x + plinthPad, 0.02, tower.z - plinthPad),
+      project(cam, tower.x + plinthPad, 0.02, tower.z + plinthPad),
+      project(cam, tower.x - plinthPad, 0.02, tower.z + plinthPad),
+    ];
+    if (plCorners.every(Boolean)) {
+      const sockCol = tower.online ? thermalColor(tower.liveGpu, pal) : pal.ghost;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      fillQuad(
+        ctx,
+        plCorners,
+        rgba(sockCol, (tower.online ? 0.14 : 0.04) * lum),
+        rgba(sockCol, (tower.online ? 0.55 : 0.22) * lum),
+        tower.isPrimary ? 1.6 : 1.1
+      );
+      ctx.restore();
+    }
+
+    // Back half of orbiting gyroscope rings for WORKSTATION
+    if (tower.isPrimary) {
+      drawGyroRings(cam, tower, pal, t, lum, 'back');
+    }
+
+    const box = getBoxFaces(tower.x, 0, h, tower.z, hw, hd, cam);
+    if (!box) return null;
+
+    // --- OFFLINE GHOSTLY WIREFRAME SKELETON TOWER (DARTH) ---
+    if (!tower.online) {
+      const ghostCol = mixFog(pal.ghost, pal.fogColor, fogFactor);
+      const flicker = 0.72 + 0.28 * Math.sin(t * 2.1 + tower.seed) * Math.sin(t * 7.3);
+
+      // Subtle dark interior tint
+      for (const f of box.faces) {
+        if (!f.front) continue;
+        fillQuad(ctx, f.idx.map((i) => box.proj[i]), rgba(pal.bgTop, 0.34), null, 0);
+      }
+
+      // Faint ghostly internal skeleton rungs
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      const rungs = 8;
+      for (let r = 1; r < rungs; r++) {
+        const yr = (r / rungs) * h;
+        const c0 = project(cam, tower.x - hw, yr, tower.z - hd);
+        const c1 = project(cam, tower.x + hw, yr, tower.z - hd);
+        const c2 = project(cam, tower.x + hw, yr, tower.z + hd);
+        const c3 = project(cam, tower.x - hw, yr, tower.z + hd);
+        if (c0 && c1 && c2 && c3) {
+          ctx.strokeStyle = rgba(ghostCol, 0.17 * flicker * lum);
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(c0.x, c0.y); ctx.lineTo(c1.x, c1.y);
+          ctx.lineTo(c2.x, c2.y); ctx.lineTo(c3.x, c3.y);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+
+      // Outer wireframe skeleton
+      const p = box.proj;
+      ctx.strokeStyle = rgba(ghostCol, 0.44 * flicker * lum);
+      ctx.lineWidth = 1.15;
+      const edges = [
+        [0, 1], [1, 2], [2, 3], [3, 0],
+        [4, 5], [5, 6], [6, 7], [7, 4],
+        [0, 4], [1, 5], [2, 6], [3, 7],
+      ];
+      ctx.beginPath();
+      for (const [a, b] of edges) {
+        ctx.moveTo(p[a].x, p[a].y);
+        ctx.lineTo(p[b].x, p[b].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Apex antenna spire + slow-blinking Amber warning beacon
+      const spireTop = project(cam, tower.x, h + 1.05, tower.z);
+      const spireBase = project(cam, tower.x, h, tower.z);
+      if (spireBase && spireTop) {
+        ctx.strokeStyle = rgba(ghostCol, 0.55 * lum);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(spireBase.x, spireBase.y);
+        ctx.lineTo(spireTop.x, spireTop.y);
+        ctx.stroke();
+
+        // Slow-blinking amber warning beacon (bright at t=0 so frame 0 catches it!)
+        const blink = 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.cos(t * 2.2), 2);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(spireTop.x, spireTop.y, 1, spireTop.x, spireTop.y, 26);
+        g.addColorStop(0, rgba(pal.amber, 0.95 * blink * lum));
+        g.addColorStop(0.35, rgba(pal.amber, 0.38 * blink * lum));
+        g.addColorStop(1, rgba(pal.amber, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(spireTop.x, spireTop.y, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = rgba([255, 240, 200], blink * lum);
+        ctx.beginPath();
+        ctx.arc(spireTop.x, spireTop.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expanding amber warning ping ring at apex
+        const ringPhase = (t * 0.55) % 1;
+        ctx.strokeStyle = rgba(pal.amber, (1 - ringPhase) * 0.55 * lum);
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(spireTop.x, spireTop.y, 5 + ringPhase * 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Emissive bloom beacon
+        eCtx.fillStyle = rgba(pal.amber, 0.95 * blink * lum);
+        eCtx.beginPath();
+        eCtx.arc(spireTop.x * 0.5, spireTop.y * 0.5, 6.5, 0, Math.PI * 2);
+        eCtx.fill();
+      }
+
+      return {
+        tower,
+        anchor: spireTop || project(cam, tower.x, h, tower.z),
+        accent: pal.amber,
+      };
+    }
+
+    // --- ACTIVE 3D ILLUMINATED MAINFRAME MONOLITH ---
+    const coreCol = thermalColor(tower.liveGpu, pal);
+    const edgeCol = tower.liveGpu >= 80
+      ? lerpRGB(pal.bright, coreCol, 0.65)
+      : tower.isPrimary
+        ? pal.bright
+        : lerpRGB(pal.primary, pal.bright, 0.55);
+    const edgeFog = mixFog(edgeCol, pal.fogColor, fogFactor * 0.7);
+    const coreFog = mixFog(coreCol, pal.fogColor, fogFactor * 0.5);
+
+    // 2. Back glass faces of outer monolith
+    for (const f of box.faces) {
+      if (f.front) continue;
+      fillQuad(
+        ctx,
+        f.idx.map((i) => box.proj[i]),
+        rgba(lerpRGB(pal.bgTop, coreCol, 0.14), 0.38 * lum),
+        rgba(edgeFog, 0.18 * lum),
+        0.8
+      );
+    }
+
+    // 3. RAM Inner Volume Fill (translucent glowing 3D sub-monolith)
+    const ramH = h * (tower.liveRam / 100) * 0.92;
+    const ramBox = getBoxFaces(tower.x, 0.08, ramH, tower.z, hw * 0.76, hd * 0.76, cam);
+    if (ramBox) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ramCol = lerpRGB(pal.primary, coreCol, tower.liveGpu > 70 ? 0.55 : 0.25);
+      for (const f of ramBox.faces) {
+        if (!f.front) continue;
+        const a = f.isTop ? 0.34 : 0.13;
+        fillQuad(
+          ctx,
+          f.idx.map((i) => ramBox.proj[i]),
+          rgba(ramCol, a * lum),
+          f.isTop ? rgba(pal.bright, 0.52 * lum) : null,
+          1.0
+        );
+      }
+      ctx.restore();
+    }
+
+    // 4. GPU Internal Rising Luminous Energy Core (vertical plasma conduit + rising pulses)
+    const gpuRatio = tower.liveGpu / 100;
+    const coreTopY = h * (0.35 + gpuRatio * 0.62);
+    const pCoreBot = project(cam, tower.x, 0.15, tower.z);
+    const pCoreTop = project(cam, tower.x, coreTopY, tower.z);
+    if (pCoreBot && pCoreTop) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      const corePxW = Math.max(4, (hw * 0.42) * pCoreBot.scale);
+      const cg = ctx.createLinearGradient(pCoreBot.x, pCoreBot.y, pCoreTop.x, pCoreTop.y);
+      cg.addColorStop(0.0, rgba(pal.primary, 0.25 * lum));
+      cg.addColorStop(0.45, rgba(coreCol, (0.48 + gpuRatio * 0.35) * lum));
+      cg.addColorStop(0.85, rgba(lerpRGB(coreCol, [255, 255, 255], 0.42), (0.62 + gpuRatio * 0.35) * lum));
+      cg.addColorStop(1.0, rgba(coreCol, 0.05 * lum));
+
+      ctx.strokeStyle = cg;
+      ctx.lineWidth = corePxW;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pCoreBot.x, pCoreBot.y);
+      ctx.lineTo(pCoreTop.x, pCoreTop.y);
+      ctx.stroke();
+
+      // Razor-hot white-tinted inner filament
+      ctx.strokeStyle = rgba(lerpRGB(coreCol, [255, 245, 235], 0.68), (0.55 + gpuRatio * 0.4) * lum);
+      ctx.lineWidth = Math.max(1.8, corePxW * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(pCoreBot.x, pCoreBot.y);
+      ctx.lineTo(pCoreTop.x, pCoreTop.y);
+      ctx.stroke();
+
+      // Emissive GPU core pass for volumetric bloom
+      eCtx.strokeStyle = rgba(coreCol, (0.42 + gpuRatio * 0.55) * lum);
+      eCtx.lineWidth = Math.max(3, corePxW * 0.72);
+      eCtx.lineCap = 'round';
+      eCtx.beginPath();
+      eCtx.moveTo(pCoreBot.x * 0.5, pCoreBot.y * 0.5);
+      eCtx.lineTo(pCoreTop.x * 0.5, pCoreTop.y * 0.5);
+      eCtx.stroke();
+
+      // Rising GPU energy quanta inside the shaft
+      const quantaCount = 4 + Math.floor(gpuRatio * 6);
+      const riseSpeed = 0.45 + gpuRatio * 1.15;
+      for (let q = 0; q < quantaCount; q++) {
+        const frac = ((t * riseSpeed + q / quantaCount + tower.seed * 0.13) % 1);
+        const qy = 0.2 + frac * (coreTopY - 0.25);
+        const pq = project(cam, tower.x, qy, tower.z);
+        if (!pq) continue;
+        const env = Math.sin(frac * Math.PI);
+        ctx.fillStyle = rgba([255, 250, 240], 0.85 * env * lum);
+        ctx.beginPath();
+        ctx.arc(pq.x, pq.y, 1.8 + gpuRatio * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5. CPU Stacked Horizontal Illuminated Memory Slices / Registers
+    const sliceCount = Math.floor(11 + (tower.liveCpu / 100) * 18);
+    const activeSlices = Math.ceil(sliceCount * (0.35 + (tower.liveCpu / 100) * 0.65));
+    const scanY = ((t * (0.9 + tower.liveCpu * 0.015) + tower.seed) % 1) * h;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let s = 1; s < sliceCount; s++) {
+      const sy = (s / sliceCount) * h;
+      const isActive = s <= activeSlices;
+      const scanBoost = Math.exp(-Math.pow((sy - scanY) * 1.5, 2));
+
+      // Per-slice pseudo-random register activity
+      const bitPulse = 0.5 + 0.5 * Math.sin(t * (2.6 + (s % 5) * 0.6) + s * 1.9 + tower.seed);
+      const sw = hw * 0.94;
+      const sd = hd * 0.94;
+
+      const c0 = project(cam, tower.x - sw, sy, tower.z - sd);
+      const c1 = project(cam, tower.x + sw, sy, tower.z - sd);
+      const c2 = project(cam, tower.x + sw, sy, tower.z + sd);
+      const c3 = project(cam, tower.x - sw, sy, tower.z + sd);
+      if (!c0 || !c1 || !c2 || !c3) continue;
+
+      // Height-based thermal gradient up the stack (hotter near GPU/top on Dark Horse)
+      const heightRatio = s / sliceCount;
+      const sliceCol = tower.liveGpu >= 75
+        ? lerpRGB(pal.amber, pal.crimson, clamp(heightRatio * 1.15 - 0.1, 0, 1))
+        : (s % 5 === 0 && tower.isPrimary)
+          ? pal.secondary
+          : lerpRGB(pal.primary, pal.bright, heightRatio * 0.75);
+
+      const alpha = (isActive ? (0.24 + bitPulse * 0.24) : 0.08) + scanBoost * 0.55;
+      const plateFill = scanBoost > 0.35
+        ? rgba(sliceCol, 0.22 * scanBoost * lum)
+        : (isActive && (s % 3 === 0))
+          ? rgba(sliceCol, 0.075 * lum)
+          : null;
+
+      fillQuad(
+        ctx,
+        [c0, c1, c2, c3],
+        plateFill,
+        rgba(sliceCol, clamp(alpha, 0, 0.95) * lum),
+        scanBoost > 0.35 ? 1.85 : 0.95
+      );
+
+      // Emit bright scan-head slices into bloom buffer
+      if (scanBoost > 0.45 || (tower.liveGpu >= 85 && s % 4 === 0)) {
+        eCtx.strokeStyle = rgba(sliceCol, (0.38 + scanBoost * 0.55) * lum);
+        eCtx.lineWidth = 1.4;
+        eCtx.beginPath();
+        eCtx.moveTo(c0.x * 0.5, c0.y * 0.5);
+        eCtx.lineTo(c1.x * 0.5, c1.y * 0.5);
+        eCtx.lineTo(c2.x * 0.5, c2.y * 0.5);
+        eCtx.lineTo(c3.x * 0.5, c3.y * 0.5);
+        eCtx.closePath();
+        eCtx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 6. Front translucent glass monolith shell + razor-crisp wireframe edge cage
+    for (const f of box.faces) {
+      if (!f.front) continue;
+      const glassTint = f.isTop
+        ? rgba(edgeCol, 0.20 * lum)
+        : rgba(lerpRGB(pal.bgHorizon, coreFog, 0.26), 0.18 * lum);
+      fillQuad(
+        ctx,
+        f.idx.map((i) => box.proj[i]),
+        glassTint,
+        rgba(edgeFog, (f.isTop ? 0.85 : 0.62) * lum),
+        tower.isPrimary ? 1.55 : 1.25
+      );
+    }
+
+    // Crisp luminous vertical corner rails (Gibson skyscraper highlights)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const p = box.proj;
+    const cornerPairs = [[0, 4], [1, 5], [2, 6], [3, 7]];
+    for (const [bIdx, tIdx] of cornerPairs) {
+      const grad = ctx.createLinearGradient(p[bIdx].x, p[bIdx].y, p[tIdx].x, p[tIdx].y);
+      grad.addColorStop(0, rgba(pal.primary, 0.35 * lum));
+      grad.addColorStop(0.7, rgba(edgeCol, 0.82 * lum));
+      grad.addColorStop(1, rgba([245, 252, 255], 0.92 * lum));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = tower.isPrimary ? 1.85 : 1.35;
+      ctx.beginPath();
+      ctx.moveTo(p[bIdx].x, p[bIdx].y);
+      ctx.lineTo(p[tIdx].x, p[tIdx].y);
+      ctx.stroke();
+    }
+
+    // Thermal overdrive vertical heat-shock rings on high-GPU towers (DARK HORSE / Spike)
+    if (tower.liveGpu >= 84) {
+      const shockCount = state.spike ? 3 : 2;
+      for (let sh = 0; sh < shockCount; sh++) {
+        const ph = (t * (state.spike ? 1.15 : 0.62) + sh / shockCount) % 1;
+        const ry = ph * h;
+        const pad = 1.05 + Math.sin(ph * Math.PI) * 0.26;
+        const s0 = project(cam, tower.x - hw * pad, ry, tower.z - hd * pad);
+        const s1 = project(cam, tower.x + hw * pad, ry, tower.z - hd * pad);
+        const s2 = project(cam, tower.x + hw * pad, ry, tower.z + hd * pad);
+        const s3 = project(cam, tower.x - hw * pad, ry, tower.z + hd * pad);
+        if (s0 && s1 && s2 && s3) {
+          const sa = Math.sin(ph * Math.PI) * 0.72 * lum;
+          const sc = lerpRGB(pal.amber, pal.crimson, clamp((tower.liveGpu - 82) / 14, 0, 1));
+          fillQuad(ctx, [s0, s1, s2, s3], null, rgba(sc, sa), 1.5);
+          eCtx.strokeStyle = rgba(sc, sa * 0.9);
+          eCtx.lineWidth = 1.6;
+          eCtx.beginPath();
+          eCtx.moveTo(s0.x * 0.5, s0.y * 0.5);
+          eCtx.lineTo(s1.x * 0.5, s1.y * 0.5);
+          eCtx.lineTo(s2.x * 0.5, s2.y * 0.5);
+          eCtx.lineTo(s3.x * 0.5, s3.y * 0.5);
+          eCtx.closePath();
+          eCtx.stroke();
+        }
+      }
+    }
+
+    // 7. Tower Apex Spire & Luminous Beacon
+    const spireH = tower.isPrimary ? 1.45 : 1.05;
+    const spireBase = project(cam, tower.x, h, tower.z);
+    const spireTop = project(cam, tower.x, h + spireH, tower.z);
+    if (spireBase && spireTop) {
+      ctx.strokeStyle = rgba(edgeCol, 0.85 * lum);
+      ctx.lineWidth = tower.isPrimary ? 1.7 : 1.25;
+      ctx.beginPath();
+      ctx.moveTo(spireBase.x, spireBase.y);
+      ctx.lineTo(spireTop.x, spireTop.y);
+      ctx.stroke();
+
+      const beaconPulse = 0.78 + 0.22 * Math.sin(t * (tower.liveGpu >= 85 ? 6.5 : 3.0) + tower.seed);
+      const bRad = tower.isPrimary ? 18 : 13;
+      const bg = ctx.createRadialGradient(spireTop.x, spireTop.y, 0.5, spireTop.x, spireTop.y, bRad);
+      bg.addColorStop(0, rgba([255, 255, 255], 0.95 * beaconPulse * lum));
+      bg.addColorStop(0.35, rgba(coreCol, 0.65 * beaconPulse * lum));
+      bg.addColorStop(1, rgba(coreCol, 0));
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(spireTop.x, spireTop.y, bRad, 0, Math.PI * 2);
+      ctx.fill();
+
+      eCtx.fillStyle = rgba(coreCol, 0.9 * beaconPulse * lum);
+      eCtx.beginPath();
+      eCtx.arc(spireTop.x * 0.5, spireTop.y * 0.5, tower.isPrimary ? 6.2 : 4.5, 0, Math.PI * 2);
+      eCtx.fill();
+    }
+    ctx.restore();
+
+    // Front half of orbiting gyroscope rings for WORKSTATION
+    if (tower.isPrimary) {
+      drawGyroRings(cam, tower, pal, t, lum, 'front');
+    }
+
+    return {
+      tower,
+      anchor: spireTop || project(cam, tower.x, h, tower.z),
+      accent: tower.liveGpu >= 80 ? coreCol : edgeCol,
+    };
+  }
+
+  // 3D Parabolic Fiber-Optic Data Arcs & Travelling Light Packets
+  function drawDataArcs(cam, fleet, pal, t, lum) {
+    const primary = fleet.find((m) => m.isPrimary);
+    if (!primary) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const peer of fleet) {
+      if (peer.isPrimary) continue;
+
+      const yStart = primary.height * 0.78;
+      const yEnd = peer.online ? peer.height * 0.80 : peer.height * 0.75;
+      const dist = Math.hypot(peer.x - primary.x, peer.z - primary.z);
+      const peakY = Math.max(yStart, yEnd) + 1.85 + dist * 0.18;
+
+      const midX = (primary.x + peer.x) * 0.5;
+      const midZ = (primary.z + peer.z) * 0.5;
+
+      const evalArc = (u) => {
+        const inv = 1 - u;
+        return [
+          inv * inv * primary.x + 2 * inv * u * midX + u * u * peer.x,
+          inv * inv * yStart + 2 * inv * u * peakY + u * u * yEnd,
+          inv * inv * primary.z + 2 * inv * u * midZ + u * u * peer.z,
+        ];
+      };
+
+      // Offline peer (DARTH): faint dashed probe arc fading out halfway
+      if (!peer.online) {
+        const segs = 28;
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = rgba(pal.amber, 0.22 * lum);
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i <= segs * 0.62; i++) {
+          const u = i / segs;
+          const pt = evalArc(u);
+          const p = project(cam, pt[0], pt[1], pt[2]);
+          if (p) {
+            if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+            else ctx.lineTo(p.x, p.y);
+          }
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Occasional stalled amber probe pulse stopping mid-air
+        const pu = (t * 0.34) % 1;
+        if (pu < 0.58) {
+          const pt = evalArc(pu);
+          const p = project(cam, pt[0], pt[1], pt[2]);
+          if (p) {
+            const fade = Math.sin((pu / 0.58) * Math.PI);
+            ctx.fillStyle = rgba(pal.amber, 0.78 * fade * lum);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        continue;
+      }
+
+      // Active Fiber-Optic Arc
+      const arcCol = peer.liveGpu >= 82
+        ? lerpRGB(pal.amber, pal.crimson, state.spike ? 0.85 : 0.48)
+        : lerpRGB(pal.bright, pal.secondary, 0.42);
+
+      const segs = 40;
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        const w = evalArc(i / segs);
+        pts.push(project(cam, w[0], w[1], w[2]));
+      }
+
+      // Soft outer glow cable
+      ctx.strokeStyle = rgba(arcCol, 0.16 * lum);
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      let started = false;
+      for (const p of pts) {
+        if (p) {
+          if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+          else ctx.lineTo(p.x, p.y);
+        }
+      }
+      ctx.stroke();
+
+      // Crisp inner optical fiber
+      ctx.strokeStyle = rgba(arcCol, 0.52 * lum);
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Speed proportional to active agents & inverse latency
+      const speedMult = (0.28 + peer.liveAgents * 0.16 + (12 / Math.max(3, peer.latencyMs)) * 0.12)
+        * (state.spike ? 1.55 : 1.0)
+        * (state.mode === 'night' ? 0.65 : 1.0);
+      const packetCount = Math.max(2, peer.liveAgents + (state.spike ? 2 : 1));
+
+      for (let pk = 0; pk < packetCount; pk++) {
+        const dir = pk % 2 === 0 ? 1 : -1;
+        const phase = (t * speedMult + pk / packetCount + peer.seed * 0.17) % 1;
+        const uHead = dir > 0 ? phase : (1 - phase);
+
+        // Luminous comet trail along 3D curve
+        const trailSteps = 10;
+        for (let tr = 0; tr < trailSteps; tr++) {
+          const u0 = clamp(uHead - dir * (tr * 0.014), 0, 1);
+          const u1 = clamp(uHead - dir * ((tr + 1) * 0.014), 0, 1);
+          const p0 = project(cam, ...evalArc(u0));
+          const p1 = project(cam, ...evalArc(u1));
+          if (!p0 || !p1) continue;
+          const fade = 1 - tr / trailSteps;
+          const col = tr < 2 ? [255, 255, 255] : arcCol;
+          ctx.strokeStyle = rgba(col, fade * 0.92 * lum);
+          ctx.lineWidth = (1.6 + fade * 2.8);
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+
+        // Bright head spark + bloom contribution
+        const pHead = project(cam, ...evalArc(uHead));
+        if (pHead) {
+          ctx.fillStyle = rgba([255, 255, 255], 0.96 * lum);
+          ctx.beginPath();
+          ctx.arc(pHead.x, pHead.y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+
+          eCtx.fillStyle = rgba(arcCol, 0.95 * lum);
+          eCtx.beginPath();
+          eCtx.arc(pHead.x * 0.5, pHead.y * 0.5, 4.8, 0, Math.PI * 2);
+          eCtx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // Floating 3D Atmospheric Data Motes
+  function drawDataMotes(cam, pal, t, lum) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < MOTES.length; i++) {
+      const m = MOTES[i];
+      const y = ((m.y + t * m.speed) % 12.5) + 0.15;
+      const x = m.x + Math.sin(t * 0.4 + m.phase) * 0.25;
+      const z = m.z + Math.cos(t * 0.35 + m.phase) * 0.25;
+      const p = project(cam, x, y, z);
+      if (!p || p.z > 40) continue;
+      const fog = clamp(1 - (p.z - 6) / 34, 0, 1);
+      const twinkle = 0.55 + 0.45 * Math.sin(t * 2.4 + m.phase);
+      const col = m.hot
+        ? (state.spike ? pal.crimson : pal.amber)
+        : (i % 3 === 0 ? pal.secondary : pal.bright);
+      const rad = clamp(m.size * (12 / p.z), 0.7, 2.8);
+      ctx.fillStyle = rgba(col, 0.46 * fog * twinkle * lum);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Crisp 3D-Projected Vector Callout Leaders (ZERO boxes, pure holographic typography + vector leaders)
+  function drawVectorCallouts(anchors, pal, t, lum) {
+    const valid = anchors.filter((a) => a && a.anchor);
+    // Compute initial callout target positions anchored to each 3D tower top
+    const labels = valid.map((item) => {
+      const { tower, anchor, accent } = item;
+      const rightSide = anchor.x >= W * 0.49;
+      const dir = tower.isPrimary ? 1 : (rightSide ? 1 : -1);
+      const dx = tower.isPrimary ? 46 : (dir * 38);
+      const dy = tower.isPrimary ? -38 : -32;
+
+      return {
+        tower,
+        anchor,
+        accent,
+        dir,
+        lx: clamp(anchor.x + dx, 18, W - 260),
+        ly: clamp(anchor.y + dy, 68, H - 34),
+      };
+    });
+
+    // Gentle vertical de-collision so labels never overlap during full 360° camera orbit
+    labels.sort((a, b) => a.ly - b.ly);
+    for (let i = 1; i < labels.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = labels[j];
+        const b = labels[i];
+        if (Math.abs(a.lx - b.lx) < 250 && Math.abs(b.ly - a.ly) < 28) {
+          b.ly = a.ly + 28;
+        }
+      }
+    }
+
+    ctx.save();
+    ctx.textBaseline = 'bottom';
+
+    for (const lb of labels) {
+      const { tower, anchor, accent } = lb;
+      const name = state.redacted ? tower.redactedName : tower.name;
+      const isHot = tower.online && tower.liveGpu >= 80;
+      const isOffline = !tower.online;
+
+      // Build text segments for crisp color-coded vector telemetry
+      let segments;
+      if (isOffline) {
+        segments = [
+          { text: `${name} `, color: pal.ghost, bold: true },
+          { text: '// ', color: pal.textDim, bold: false },
+          { text: 'T3-LINKED · NO TELEMETRY', color: pal.amber, bold: false },
+        ];
+      } else {
+        const gpuWarn = tower.liveGpu >= 94 ? ' !!' : tower.liveGpu >= 85 ? ' !' : '';
+        segments = [
+          { text: `${name} `, color: pal.text, bold: true },
+          { text: `// ${tower.liveCpu}% CPU · `, color: pal.textDim, bold: false },
+          {
+            text: `${tower.liveGpu}% GPU${gpuWarn}`,
+            color: isHot ? (tower.liveGpu >= 92 ? pal.crimson : pal.amber) : pal.bright,
+            bold: isHot,
+          },
+          { text: ` · ${tower.liveAgents} AGT`, color: pal.secondary, bold: false },
+        ];
+      }
+
+      // Measure total text width
+      let totalW = 0;
+      for (const seg of segments) {
+        ctx.font = `${seg.bold ? '700' : '500'} 11.5px "Cascadia Mono","JetBrains Mono","SF Mono","Consolas",monospace`;
+        seg.w = ctx.measureText(seg.text).width;
+        totalW += seg.w;
+      }
+
+      // Keep leader cleanly on screen
+      let textX = lb.dir >= 0 ? lb.lx + 6 : lb.lx - totalW - 6;
+      if (textX < 18) textX = 18;
+      if (textX + totalW > W - 18) textX = W - 18 - totalW;
+      const railY = lb.ly;
+      const elbowX = textX < anchor.x ? textX + totalW + 4 : textX - 4;
+
+      // Thin crisp 45-degree vector leader + horizontal baseline rail (NO box!)
+      const lineCol = isHot ? accent : isOffline ? pal.amber : pal.bright;
+      ctx.strokeStyle = rgba(lineCol, (isOffline ? 0.55 : 0.72) * lum);
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(elbowX, railY);
+      ctx.lineTo(textX < anchor.x ? textX : textX + totalW, railY);
+      ctx.stroke();
+
+      // Tiny luminous diamond reticle at 3D anchor apex
+      ctx.fillStyle = rgba(lineCol, 0.95 * lum);
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y - 3.2);
+      ctx.lineTo(anchor.x + 3.2, anchor.y);
+      ctx.lineTo(anchor.x, anchor.y + 3.2);
+      ctx.lineTo(anchor.x - 3.2, anchor.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp floating glowing monospace text with subtle phosphor shadow
+      ctx.shadowColor = rgba(lineCol, 0.55 * lum);
+      ctx.shadowBlur = 7;
+      let cursorX = textX;
+      for (const seg of segments) {
+        ctx.font = `${seg.bold ? '700' : '500'} 11.5px "Cascadia Mono","JetBrains Mono","SF Mono","Consolas",monospace`;
+        ctx.fillStyle = rgba(seg.color, (isOffline ? 0.84 : 0.96) * lum);
+        ctx.fillText(seg.text, cursorX, railY - 4);
+        cursorX += seg.w;
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.restore();
+  }
+
+  // Drifting 3D T3 Code Stream & Floating Mission Headline Ribbon (ZERO boxes!)
+  function drawT3CodeStream(cam, pal, t, lum) {
+    ctx.save();
+
+    // 1. Floating Mission Headline Ribbon (pure glowing floating typography with subtle parallax)
+    const ribbonText = state.redacted
+      ? '// T3-EXEC: [REDACTED MISSION TELEMETRY STREAM · ACTIVE FLEET]'
+      : '// T3-EXEC: BUILDING VIGILIA DUAL-NATIVE SCREEN SAVER & RUST TELEMETRY DAEMON';
+    const parallaxX = Math.sin(cam.theta * 1.4) * 18;
+    const parallaxY = Math.cos(t * 0.35) * 3.5;
+    const rx = W * 0.5 + parallaxX;
+    const ry = 36 + parallaxY;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 13px "Cascadia Mono","JetBrains Mono","SF Mono","Consolas",monospace';
+
+    // Wide subtle phosphor halo
+    ctx.shadowColor = rgba(state.spike ? pal.amber : pal.bright, 0.72 * lum);
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = rgba(state.spike ? pal.amber : pal.ribbon, 0.88 * lum);
+    const blinkCursor = Math.floor(t * 2.4) % 2 === 0 ? ' _' : '  ';
+    ctx.fillText(ribbonText + blinkCursor, rx, ry);
+
+    // Subtle hairline horizon tick flanking the floating ribbon (pure vector, no box)
+    const textW = ctx.measureText(ribbonText).width;
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = rgba(pal.primary, 0.38 * lum);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rx - textW * 0.5 - 34, ry);
+    ctx.lineTo(rx - textW * 0.5 - 12, ry);
+    ctx.moveTo(rx + textW * 0.5 + 12, ry);
+    ctx.lineTo(rx + textW * 0.5 + 34, ry);
+    ctx.stroke();
+
+    // Emit faint ribbon luminance into bloom
+    eCtx.textAlign = 'center';
+    eCtx.textBaseline = 'middle';
+    eCtx.font = '600 6.5px monospace';
+    eCtx.fillStyle = rgba(pal.bright, 0.38 * lum);
+    eCtx.fillText(ribbonText, rx * 0.5, ry * 0.5);
+
+    // 2. Rising Ephemeral Code / Op Wisps in 3D Foreground/Midground Void
+    ctx.textAlign = 'left';
+    const speedScale = state.mode === 'night' ? 0.55 : (state.spike ? 1.45 : 1.0);
+
+    for (let i = 0; i < WISPS.length; i++) {
+      const w = WISPS[i];
+      const cycle = (w.yPhase + t * w.speed * speedScale);
+      const frac = cycle % 1; // 0 = bottom spawn, 1 = top fadeout
+      const entryIndex = (w.idx + Math.floor(cycle) * 3) % WISP_CORPUS.length;
+      const item = WISP_CORPUS[entryIndex];
+
+      // Smooth fade-in bright near bottom void, drift gently upward and dissolve
+      const fadeIn = clamp(frac / 0.14, 0, 1);
+      const fadeOut = clamp((1 - frac) / 0.42, 0, 1);
+      const alpha = fadeIn * fadeOut * (0.28 + w.depth * 0.56) * lum;
+      if (alpha < 0.015) continue;
+
+      const px = w.xFrac * W
+        + Math.sin(cam.theta * 1.2 + w.driftPhase) * (12 + w.depth * 18)
+        + Math.sin(t * 0.45 + w.driftPhase) * 6;
+      const py = H * (0.94 - frac * 0.72);
+      const fontSize = (9.5 + w.depth * 3.2).toFixed(1);
+
+      const verbCol = item.verb === 'EXEC' ? pal.bright
+        : item.verb === 'AGENT' ? pal.secondary
+        : item.verb === 'CHKPT' ? pal.amber
+        : pal.primary;
+
+      ctx.font = `700 ${fontSize}px "Cascadia Mono","JetBrains Mono","SF Mono","Consolas",monospace`;
+      ctx.shadowColor = rgba(verbCol, 0.52 * alpha);
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = rgba(verbCol, alpha);
+      ctx.fillText(item.verb, px, py);
+
+      const verbW = ctx.measureText(item.verb + ' ').width;
+      const bodyStr = state.redacted ? item.redacted : item.body;
+      ctx.font = `400 ${fontSize}px "Cascadia Mono","JetBrains Mono","SF Mono","Consolas",monospace`;
+      ctx.shadowBlur = 4;
+      ctx.fillStyle = rgba(pal.text, alpha * 0.82);
+      ctx.fillText(bodyStr, px + verbW, py);
+    }
+
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  // GPU-Style Dual-Mipmap Bloom Composite + Subtle CRT Micro-Scanlines & Vignette
+  function applyBloomAndPostFX(pal, lum) {
+    // Downsample emissive buffer -> 320x180 -> 160x90 (smooth bilinear Kawase pyramid)
+    bCtxA.imageSmoothingEnabled = true;
+    bCtxA.imageSmoothingQuality = 'high';
+    bCtxA.fillStyle = '#000';
+    bCtxA.fillRect(0, 0, bloomA.width, bloomA.height);
+    bCtxA.drawImage(emissiveCanvas, 0, 0, bloomA.width, bloomA.height);
+
+    // Also pull bright overall scene speculars subtly into bloomA
+    bCtxA.save();
+    bCtxA.globalAlpha = 0.24;
+    bCtxA.globalCompositeOperation = 'lighter';
+    bCtxA.drawImage(canvas, 0, 0, bloomA.width, bloomA.height);
+    bCtxA.restore();
+
+    bCtxB.imageSmoothingEnabled = true;
+    bCtxB.imageSmoothingQuality = 'high';
+    bCtxB.fillStyle = '#000';
+    bCtxB.fillRect(0, 0, bloomB.width, bloomB.height);
+    bCtxB.drawImage(bloomA, 0, 0, bloomB.width, bloomB.height);
+
+    // Re-expand bloomB -> bloomA for silky wide halo
+    bCtxA.save();
+    bCtxA.globalAlpha = 0.65;
+    bCtxA.globalCompositeOperation = 'lighter';
+    bCtxA.drawImage(bloomB, 0, 0, bloomA.width, bloomA.height);
+    bCtxA.restore();
+
+    // Composite additive GPU bloom onto main 1280x720 frame
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalAlpha = 0.52 * lum;
+    ctx.drawImage(bloomA, 0, 0, W, H);
+    ctx.globalAlpha = 0.34 * lum;
+    ctx.drawImage(bloomB, 0, 0, W, H);
+    ctx.restore();
+
+    // Ultra-subtle phosphor scanlines (3% opacity — atmospheric depth without muddying typography)
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.09)';
+    for (let y = 0; y < H; y += 3) {
+      ctx.fillRect(0, y, W, 1);
+    }
+
+    // Cinematic dark edge vignette framing the volumetric void
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.48, H * 0.28, W * 0.5, H * 0.5, W * 0.68);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, rgba(pal.bgTop, state.mode === 'night' ? 0.68 : 0.48));
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // MAIN FRAME RENDERER
+  // ---------------------------------------------------------------------------
+  function renderFrame(t) {
+    const pal = PALETTES[state.palette] || PALETTES['ibm-cobalt'];
+    const lum = state.mode === 'night' ? 0.62 : 1.0;
+
+    // Clear emissive bloom pass
+    eCtx.fillStyle = '#000';
+    eCtx.fillRect(0, 0, emissiveCanvas.width, emissiveCanvas.height);
+
+    const cam = buildCamera(t, state.mode === 'night');
+    const fleet = computeFleetSnapshot(t);
+
+    // 1. Deep volumetric sky & light shafts
+    drawSkyAndAtmosphere(cam, pal, t, lum);
+
+    // 2. Distant horizon mainframe city skyline
+    drawHorizonMonoliths(cam, pal, t, lum);
+
+    // 3. Infinite glowing IBM Z perspective vector grid floor
+    drawInfiniteGridFloor(cam, pal, t, lum);
+
+    // 4. Floating 3D atmospheric data motes
+    drawDataMotes(cam, pal, t, lum);
+
+    // 5. Painter's-algorithm depth-sorted 3D Mainframe Towers (back to front)
+    const sortedFleet = fleet.slice().sort((a, b) => {
+      const da = Math.hypot(a.x - cam.pos[0], a.z - cam.pos[2]);
+      const db = Math.hypot(b.x - cam.pos[0], b.z - cam.pos[2]);
+      return db - da;
+    });
+
+    const calloutAnchors = [];
+    for (const tower of sortedFleet) {
+      const anchor = drawTower(cam, tower, pal, t, lum);
+      if (anchor) calloutAnchors.push(anchor);
+    }
+
+    // 6. 3D Parabolic Fiber-Optic Data Arcs & Travelling Light Packets
+    drawDataArcs(cam, fleet, pal, t, lum);
+
+    // 7. Additive Multi-Pass GPU Bloom + Micro-Scanlines + Vignette
+    applyBloomAndPostFX(pal, lum);
+
+    // 8. Crisp 3D-Projected Vector Callout Leaders (drawn post-bloom for razor clarity)
+    drawVectorCallouts(calloutAnchors, pal, t, lum);
+
+    // 9. Drifting 3D T3 Mission Headline Ribbon & Rising Ephemeral Code Wisps
+    drawT3CodeStream(cam, pal, t, lum);
+  }
+
+  // ---------------------------------------------------------------------------
+  // PUBLIC HOOKS & ANIMATION LOOP
+  // ---------------------------------------------------------------------------
+  let simTime = 0;
+  let lastNow = performance.now();
+
+  window.setVigiliaState = function setVigiliaState(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    if (patch.palette && PALETTES[patch.palette]) state.palette = patch.palette;
+    if (patch.mode === 'active' || patch.mode === 'night') state.mode = patch.mode;
+    if (typeof patch.spike === 'boolean') state.spike = patch.spike;
+    if (typeof patch.redacted === 'boolean') state.redacted = patch.redacted;
+    if (typeof patch.paused === 'boolean') state.paused = patch.paused;
+    renderFrame(simTime);
+  };
+
+  window.getVigiliaState = function getVigiliaState() {
+    return { ...state, time: simTime };
+  };
+
+  window.renderVigiliaFrame = function renderVigiliaFrame(seconds) {
+    if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+      simTime = seconds;
+    }
+    renderFrame(simTime);
+  };
+
+  // Subtle invisible keyboard controls (no UI overlay)
+  window.addEventListener('keydown', (e) => {
+    if (e.key === '1') window.setVigiliaState({ palette: 'ibm-cobalt' });
+    else if (e.key === '2') window.setVigiliaState({ palette: 's360-green' });
+    else if (e.key === '3') window.setVigiliaState({ palette: 'amber-3279' });
+    else if (e.key === 'n' || e.key === 'N') window.setVigiliaState({ mode: state.mode === 'night' ? 'active' : 'night' });
+    else if (e.key === 's' || e.key === 'S') window.setVigiliaState({ spike: !state.spike });
+    else if (e.key === 'r' || e.key === 'R') window.setVigiliaState({ redacted: !state.redacted });
+    else if (e.key === ' ') {
+      e.preventDefault();
+      state.paused = !state.paused;
+    }
+  });
+
+  // Render Frame 0 synchronously so instant screenshots look breathtaking immediately
+  renderFrame(0);
+
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+    lastNow = now;
+    if (!state.paused) {
+      simTime += dt;
+      renderFrame(simTime);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
