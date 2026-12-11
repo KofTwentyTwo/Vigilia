@@ -9,6 +9,9 @@ on:
     branches: ['main']
     tags: ['v*']
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@v1
@@ -18,13 +21,20 @@ jobs:
       checksums: SHA256SUMS-windows.txt
       commands: |
         $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
-        if (-not (Test-Path (Join-Path $cargoBin 'cargo.exe'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $cargoBin 'cargo.exe'))) {
           $foundCargo = Get-ChildItem 'C:\Users\*\.cargo\bin\cargo.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($foundCargo) {
             $cargoBin = $foundCargo.DirectoryName
             $userRoot = Split-Path -Parent (Split-Path -Parent $cargoBin)
             $env:CARGO_HOME = Join-Path $userRoot '.cargo'
             $env:RUSTUP_HOME = Join-Path $userRoot '.rustup'
+          } else {
+            Write-Output 'Installing Rust stable toolchain (rustfmt + clippy) for runner user...'
+            $rustupInit = Join-Path ([IO.Path]::GetTempPath()) 'rustup-init.exe'
+            Invoke-WebRequest -Uri 'https://win.rustup.rs/x86_64' -OutFile $rustupInit
+            & $rustupInit -y --default-toolchain stable --component rustfmt,clippy --no-modify-path
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed (exit $LASTEXITCODE)" }
+            Remove-Item -LiteralPath $rustupInit -Force -ErrorAction SilentlyContinue
           }
         }
         $env:PATH = "$cargoBin;$env:PATH"

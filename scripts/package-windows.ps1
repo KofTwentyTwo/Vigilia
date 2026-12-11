@@ -63,6 +63,20 @@ function Resolve-InnoSetupCompiler {
    }
    $userMatch = Get-ChildItem "C:\Users\*\AppData\Local\Programs\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
    if ($userMatch) { return $userMatch.FullName }
+
+   # Portable unprivileged fallback: fetch Tools.InnoSetup from NuGet into temp cache
+   $innoVersion = "6.7.3"
+   $cacheRoot = Join-Path ([IO.Path]::GetTempPath()) "vigilia-innosetup-$innoVersion"
+   $cachedIscc = Join-Path $cacheRoot "tools\ISCC.exe"
+   if (-not (Test-Path -LiteralPath $cachedIscc)) {
+      Write-Host "Fetching portable Inno Setup $innoVersion from NuGet..." -ForegroundColor Cyan
+      New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+      $nupkgZip = Join-Path $cacheRoot "tools.innosetup.$innoVersion.zip"
+      Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/tools.innosetup/$innoVersion/tools.innosetup.$innoVersion.nupkg" -OutFile $nupkgZip
+      Expand-Archive -LiteralPath $nupkgZip -DestinationPath $cacheRoot -Force
+      Remove-Item -LiteralPath $nupkgZip -Force -ErrorAction SilentlyContinue
+   }
+   if (Test-Path -LiteralPath $cachedIscc) { return $cachedIscc }
    return $null
 }
 
