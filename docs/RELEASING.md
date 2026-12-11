@@ -1,6 +1,6 @@
 # Releasing Vigilia
 
-Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR.MINOR.PATCH`, with optional `-alpha.N` / `-beta.N` / `-rc.N` prerelease suffixes) and builds/publishes native Windows and macOS installers automatically on both **GitHub Releases** and **Gitea Releases**.
+Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR.MINOR.PATCH`, with optional `-alpha.N` / `-beta.N` / `-rc.N` prerelease suffixes). All CI builds, tests, signing, and releases run natively on **Gitea Actions** (`git.kof22.com/KofTwentyTwo/Vigilia`) via KofTwentyTwo's self-hosted Windows (`kof-windows-amd64`) and macOS (`kof-macos-arm64`) runners. GitHub is maintained automatically as a read-only push mirror from Gitea.
 
 ## Cutting a Release
 
@@ -13,20 +13,19 @@ Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR
    ```powershell
    pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag vX.Y.Z
    ```
-4. Commit on `main`, create an annotated tag, and push to both forges:
+4. Commit on `main`, create an annotated tag, and push to Gitea (`origin`):
    ```powershell
    git tag -a vX.Y.Z -m "Vigilia vX.Y.Z"
    git push origin main vX.Y.Z
-   git push github main vX.Y.Z
    ```
 
-Both **GitHub Actions** (`.github/workflows/release.yml`) and **Gitea Actions** (`.gitea/workflows/build.yaml`) automatically verify tag ancestry + SemVer alignment, run Rust/Windows/macOS tests, build native installers, sign & notarize when signing credentials are configured, compute SHA-256 checksums, and publish the release with extracted `CHANGELOG.md` notes.
+Gitea Actions (`.gitea/workflows/build.yaml`) automatically verifies SemVer tag alignment, runs Rust/Windows/macOS tests, builds native installers (`Vigilia-X.Y.Z-Windows-Setup.exe`, `Vigilia-X.Y.Z-macOS.pkg`, `Vigilia-X.Y.Z-macOS.dmg`), signs & notarizes when signing credentials are configured, computes SHA-256 checksums, and publishes the Gitea Release with extracted `CHANGELOG.md` notes.
 
 ---
 
-## Code Signing Configuration
+## Code Signing Configuration (Gitea Actions)
 
-Both `scripts/package-windows.ps1` and `scripts/package-macos.sh` support automatic code signing and verification when the variables/secrets below are configured on the repository (or `release` environment). Set `REQUIRE_WINDOWS_SIGNING=true` / `REQUIRE_MACOS_SIGNING=true` once configured so unsigned builds fail loudly.
+Both `scripts/package-windows.ps1` and `scripts/package-macos.sh` support automatic code signing and verification when the Gitea repository/organization variables and secrets below are configured. Set `REQUIRE_WINDOWS_SIGNING=true` / `REQUIRE_MACOS_SIGNING=true` once configured so unsigned builds fail loudly.
 
 ### Windows — Azure Artifact Signing (`kof22signing`)
 
@@ -35,14 +34,13 @@ Uses KofTwentyTwo's existing Azure Artifact Signing account (`https://eus.codesi
 | Kind | Name | Value |
 | --- | --- | --- |
 | Variable | `AZURE_TENANT_ID` | `4ebeb0ad-5782-487a-a1b4-5080255774cf` |
-| Variable | `AZURE_SUBSCRIPTION_ID` | `8ef2479e-3346-4cba-93ad-101c6cd237a0` |
 | Variable | `AZURE_CLIENT_ID` | Entra App client ID with `Artifact Signing Certificate Profile Signer` role on `kof22signing/releases` |
 | Variable | `ARTIFACT_SIGNING_ENDPOINT` | `https://eus.codesigning.azure.net/` |
 | Variable | `ARTIFACT_SIGNING_ACCOUNT` | `kof22signing` |
 | Variable | `ARTIFACT_SIGNING_PROFILE` | `releases` |
 | Variable | `ARTIFACT_SIGNING_SUBJECT` | `CN=James Maes, O=James Maes, L=Chester, S=il, C=US` |
 | Variable | `REQUIRE_WINDOWS_SIGNING` | `true` (enforces signing) |
-| Secret *(Gitea only)* | `AZURE_CLIENT_SECRET` | Entra App client secret (GitHub Actions uses secretless OIDC federated credential instead) |
+| Secret | `AZURE_CLIENT_SECRET` | Entra App client secret for the Gitea host runner |
 
 ### macOS — Apple Developer ID Signing & Notarization
 
@@ -51,12 +49,8 @@ Signs `vigilia-daemon`, `Vigilia.saver`, `Vigilia Preview.app`, and `Vigilia-<ve
 | Kind | Name | Value |
 | --- | --- | --- |
 | Variable | `APPLE_SIGN_IDENTITY` | `Developer ID Application: MMLT Holdings LLC (7UC2HETAN9)` |
-| Variable | `APPLE_INSTALLER_IDENTITY` | `Developer ID Installer: MMLT Holdings LLC (7UC2HETAN9)` *(create in Apple Developer Portal if not yet issued)* |
+| Variable | `APPLE_INSTALLER_IDENTITY` | `Developer ID Installer: MMLT Holdings LLC (7UC2HETAN9)` *(install in `/Library/Keychains/System.keychain` or import in runner keychain)* |
 | Variable | `APPLE_API_KEY_ID` | App Store Connect API Key ID (for `notarytool`) |
 | Variable | `APPLE_API_ISSUER_ID` | App Store Connect Issuer UUID |
 | Variable | `REQUIRE_MACOS_SIGNING` | `true` (enforces signing) |
-| Secret | `APPLE_DEV_ID_APP_P12_B64` | Base64-encoded `.p12` export of `Developer ID Application` cert + private key |
-| Secret | `APPLE_DEV_ID_APP_P12_PASSWORD` | Password protecting `APPLE_DEV_ID_APP_P12_B64` |
-| Secret | `APPLE_DEV_ID_INSTALLER_P12_B64` | Base64-encoded `.p12` export of `Developer ID Installer` cert + private key |
-| Secret | `APPLE_DEV_ID_INSTALLER_P12_PASSWORD` | Password protecting `APPLE_DEV_ID_INSTALLER_P12_B64` |
-| Secret | `APPLE_API_KEY_P8_B64` | Base64-encoded App Store Connect `.p8` key file |
+| Secret / Keychain | `APPLE_API_KEY_PATH` / `APPLE_NOTARY_PROFILE` | App Store Connect `.p8` key path or stored `notarytool` profile accessible to `_gitea_kof` |

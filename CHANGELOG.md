@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - **Live FPS Counter:** Both Windows (`Direct3D 11 + Direct2D`) and macOS (`Metal 3 + CoreText`) screen savers now display a live smoothed FPS readout in the roaming status overlay, plus `--benchmark` CLI modes for repeatable GPU/HUD frame-time profiling.
-- **Automated Dual-Forge CI/CD & SemVer Release Pipeline:** Added strict Semantic Versioning validation (`scripts/Verify-Version.ps1`), automated GitHub Actions Release publishing (`.github/workflows/release.yml`), and native Gitea Actions self-hosted Windows/macOS CI + release publishing (`.gitea/workflows/build.yaml`).
+- **Automated Gitea CI/CD & SemVer Release Pipeline:** Added strict Semantic Versioning validation (`scripts/Verify-Version.ps1`), native Gitea Actions self-hosted Windows/macOS CI + release publishing (`.gitea/workflows/build.yaml`), and built-in code-signing support for Windows Azure Artifact Signing and macOS Developer ID + Notarization (`docs/RELEASING.md`).
 
 ### Changed
 - **25×+ GPU, CPU & HUD Performance Overhaul (Windows & macOS):**

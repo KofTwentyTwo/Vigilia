@@ -215,7 +215,14 @@ foreach ($proc in (Get-Process -Name "vigilia-daemon" -ErrorAction SilentlyConti
    }
 }
 
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+$cargoPaths = @()
+if (-not [string]::IsNullOrWhiteSpace($env:CARGO_HOME)) { $cargoPaths += (Join-Path $env:CARGO_HOME "bin") }
+if (-not [string]::IsNullOrWhiteSpace($env:HOME)) { $cargoPaths += (Join-Path $env:HOME ".cargo\bin") }
+if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) { $cargoPaths += (Join-Path $env:USERPROFILE ".cargo\bin") }
+$validCargoPaths = $cargoPaths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique
+if ($validCargoPaths) {
+   $env:PATH = (($validCargoPaths -join ';') + ';' + $env:PATH)
+}
 
 Write-Host "[1/5] Building & verifying Rust vigilia-daemon (release)..." -ForegroundColor Cyan
 Push-Location (Join-Path $repoRoot "daemon")
