@@ -4,14 +4,27 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    name: SemVer Manifest Consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify SemVer consistency across Rust, Windows, and macOS
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/Verify-Version.ps1
+
   windows:
-    name: Windows (Rust Daemon + .NET 10 D3D11 + Package)
+    name: Windows (Rust Daemon + .NET 10 D3D11 + Setup Installer)
+    needs: version
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -25,32 +38,19 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Rust format, clippy, and tests
-        working-directory: daemon
+      - name: Install Inno Setup 6
         shell: pwsh
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets --all-features -- -D warnings -W clippy::pedantic
-          cargo test --locked
+        run: choco install innosetup -y --no-progress
 
-      - name: Windows format, build, test, and shader validation
-        working-directory: windows
+      - name: Build, test, validate shaders, and package Windows Setup.exe
         shell: pwsh
-        run: |
-          dotnet restore Vigilia.slnx --locked-mode
-          dotnet format Vigilia.slnx --verify-no-changes --no-restore --verbosity minimal
-          dotnet build Vigilia.slnx -c Release -p:Platform=x64 -p:UseSharedCompilation=false -nr:false -warnaserror --no-restore
-          dotnet test Vigilia.slnx -c Release -p:Platform=x64 --no-build
-          $p = Start-Process -FilePath .\src\Vigilia.Windows\bin\Release\net10.0-windows10.0.19041.0\Vigilia.exe -ArgumentList '--validate-shaders' -NoNewWindow -Wait -PassThru
-          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
-
-      - name: Package Windows self-contained release zip
-        shell: pwsh
-        run: pwsh -File scripts/package-windows.ps1 -SkipTests
+        run: pwsh -NoProfile -File scripts/package-windows.ps1
 
   macos:
-    name: macOS (Rust Daemon + Swift 6 Metal 3 + Package)
+    name: macOS (Rust Daemon + Swift 6 Metal 3 + .pkg & .dmg)
+    needs: version
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -62,20 +62,5 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Rust format, clippy, and tests
-        working-directory: daemon
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets --all-features -- -D warnings -W clippy::pedantic
-          cargo test --locked
-
-      - name: Swift 6 tests and Metal 3 Release builds
-        working-directory: macos
-        run: |
-          swift test
-          xcodegen generate
-          xcodebuild -project Vigilia.xcodeproj -scheme VigiliaSaver -configuration Release build
-          xcodebuild -project Vigilia.xcodeproj -scheme VigiliaPreview -configuration Release build
-
-      - name: Package macOS .dmg, .pkg, and .tar.gz
-        run: SKIP_TESTS=1 ./scripts/package-macos.sh
+      - name: Build, test, and package macOS .pkg and .dmg
+        run: bash scripts/package-macos.sh

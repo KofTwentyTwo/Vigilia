@@ -29,7 +29,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
       $Version = $Matches[1]
    }
    else {
-      $Version = "0.1.0"
+      $Version = "0.2.0"
    }
 }
 
@@ -105,24 +105,29 @@ try {
    if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
 }
 finally {
+   dotnet build-server shutdown | Out-Null
    Pop-Location
 }
 
 Write-Host "[2/5] Testing & publishing self-contained Windows Vigilia (win-x64 Release)..." -ForegroundColor Cyan
 Push-Location (Join-Path $repoRoot "windows")
 try {
+   dotnet restore Vigilia.slnx -p:Platform=x64 --locked-mode
+   if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed" }
+
    dotnet format Vigilia.slnx --verify-no-changes --no-restore --verbosity minimal
    if ($LASTEXITCODE -ne 0) { throw "dotnet format verification failed" }
 
    if (-not $SkipTests) {
-      dotnet test Vigilia.slnx -c Release -p:Platform=x64 -p:UseSharedCompilation=false -nr:false -warnaserror --nologo
+      dotnet test Vigilia.slnx -c Release -p:Platform=x64 -p:Version=$Version -p:UseSharedCompilation=false -nr:false -warnaserror --no-restore --nologo
       if ($LASTEXITCODE -ne 0) { throw "dotnet test failed" }
    }
 
-   dotnet publish src/Vigilia.Windows/Vigilia.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:UseSharedCompilation=false -nr:false -warnaserror -o $saverDir --nologo
+   dotnet publish src/Vigilia.Windows/Vigilia.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$Version -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nr:false -warnaserror -o $saverDir --nologo
    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 }
 finally {
+   dotnet build-server shutdown | Out-Null
    Pop-Location
 }
 

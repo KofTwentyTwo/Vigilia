@@ -1,55 +1,237 @@
-name: Release Packages
+name: Release
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing SemVer tag to rebuild and publish (e.g. v0.2.0)"
+        required: true
+        type: string
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify SemVer Tag & Main Ancestry
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.semver.outputs.version }}
+      base_version: ${{ steps.semver.outputs.base_version }}
+      prerelease: ${{ steps.semver.outputs.prerelease }}
+    steps:
+      - name: Resolve target tag
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout full history at target tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require tagged commit to be on main
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=0 || true
+          tagged="$(git rev-parse "${TAG}^{commit}")"
+          if git merge-base --is-ancestor "$tagged" origin/main; then
+            echo "OK: $TAG ($tagged) is contained in origin/main."
+          else
+            echo "::error::Tag $TAG points at $tagged, which is not contained in origin/main. Cut releases from main."
+            exit 1
+          fi
+
+      - name: Validate strict SemVer tag and manifest alignment
+        id: semver
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag "$env:TAG" -GitHubOutput "$env:GITHUB_OUTPUT"
+
   package-windows:
     name: Build Windows Setup.exe Installer
+    needs: verify
     runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+
       - name: Install Inno Setup 6
         shell: pwsh
         run: choco install innosetup -y --no-progress
-      - name: Build & Package Windows Setup Installer
+
+      - name: Build, Test & Package Windows Setup Installer
         shell: pwsh
-        run: pwsh -File scripts/package-windows.ps1
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: pwsh -NoProfile -File scripts/package-windows.ps1 -Version "$env:RELEASE_VERSION"
+
       - uses: actions/upload-artifact@v4
         with:
           name: vigilia-windows-setup
-          path: |
-            dist/Vigilia-*-Windows-Setup.exe
-            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          path: dist/Vigilia-*-Windows-Setup.exe
 
   package-macos:
-    name: Build macOS .pkg Wizard and Clean .dmg
+    name: Build macOS .pkg Wizard & Clean .dmg
+    needs: verify
     runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build & Package macOS Installers
-        run: ./scripts/package-macos.sh
+
+      - name: Build, Test & Package macOS Installers
+        env:
+          VIGILIA_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/package-macos.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: vigilia-macos-installers
+          if-no-files-found: error
           path: |
             dist/Vigilia-*-macOS.pkg
             dist/Vigilia-*-macOS.dmg
-            dist/SHA256SUMS.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [verify, package-windows, package-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          persist-credentials: false
+
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vigilia-windows-setup
+          path: release-assets
+
+      - name: Download macOS installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: vigilia-macos-installers
+          path: release-assets
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum \
+            "Vigilia-${VERSION}-Windows-Setup.exe" \
+            "Vigilia-${VERSION}-macOS.pkg" \
+            "Vigilia-${VERSION}-macOS.dmg" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Prepare release notes from CHANGELOG.md
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          BASE_VERSION: ${{ needs.verify.outputs.base_version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Vigilia v${VERSION} — Grand Mainframe Metropolis"
+            echo ""
+            echo "Dual-native 3D GPU screen saver for **Windows** (Direct3D 11 + Direct2D) and **macOS** (Metal 3 + CoreText)."
+            echo ""
+            echo "### Install"
+            echo ""
+            echo "- **Windows (\`x64\`):** Download **\`Vigilia-${VERSION}-Windows-Setup.exe\`** and double-click to run the Setup wizard. Sets Vigilia as your active screen saver automatically, runs the local telemetry service silently in the background (zero console window), and uninstalls anytime from **Windows Settings → Apps → Installed Apps**."
+            echo "- **macOS (\`Apple Silicon\`):** Download **\`Vigilia-${VERSION}-macOS.pkg\`** (or **\`Vigilia-${VERSION}-macOS.dmg\`** and double-click **Install Vigilia.pkg**), complete the macOS Installer wizard, then choose **Vigilia** in **System Settings → Screen Saver**."
+            echo ""
+            echo "No terminal commands, runtimes, or administrator passwords are required on either platform."
+            echo ""
+            if [[ -f CHANGELOG.md ]]; then
+              section="$(awk -v ver="${BASE_VERSION}" '
+                $0 ~ "^## \\[" ver "\\]" { found=1; next }
+                found && /^## \[/ { exit }
+                found { print }
+              ' CHANGELOG.md)"
+              if [[ -n "${section// }" ]]; then
+                echo "### What's Changed"
+                echo ""
+                printf '%s\n' "$section"
+              fi
+            fi
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "Vigilia $TAG" \
+              --notes-file release-notes.md \
+              --prerelease="$PRERELEASE"
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            flags=(--title "Vigilia $TAG" --notes-file release-notes.md)
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            else
+              flags+=(--latest)
+            fi
+            gh release create "$TAG" "${flags[@]}" release-assets/*
+          fi

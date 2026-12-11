@@ -1973,13 +1973,17 @@ public enum MetropolisSceneMath {
       for i in 0...segs {
          let u = Float(i) / Float(segs)
          let inv = 1.0 - u
-         let p = (inv * inv * inv) * p0
-            + (RouteConstants.bezierCubicCoeff * inv * inv * u) * p1
-            + (RouteConstants.bezierCubicCoeff * inv * u * u) * p2
-            + (u * u * u) * p3
-         let dt = (RouteConstants.bezierCubicCoeff * inv * inv) * (p1 - p0)
-            + (RouteConstants.bezierDerivMidCoeff * inv * u) * (p2 - p1)
-            + (RouteConstants.bezierCubicCoeff * u * u) * (p3 - p2)
+         let inv2 = inv * inv
+         let u2 = u * u
+         let pTerm0: SIMD3<Float> = (inv2 * inv) * p0
+         let pTerm1: SIMD3<Float> = (RouteConstants.bezierCubicCoeff * inv2 * u) * p1
+         let pTerm2: SIMD3<Float> = (RouteConstants.bezierCubicCoeff * inv * u2) * p2
+         let pTerm3: SIMD3<Float> = (u2 * u) * p3
+         let p: SIMD3<Float> = pTerm0 + pTerm1 + pTerm2 + pTerm3
+         let dTerm0: SIMD3<Float> = (RouteConstants.bezierCubicCoeff * inv2) * (p1 - p0)
+         let dTerm1: SIMD3<Float> = (RouteConstants.bezierDerivMidCoeff * inv * u) * (p2 - p1)
+         let dTerm2: SIMD3<Float> = (RouteConstants.bezierCubicCoeff * u2) * (p3 - p2)
+         let dt: SIMD3<Float> = dTerm0 + dTerm1 + dTerm2
          let tan = safeNormalize(dt, fallback: horizDir)
          let right = safeNormalize(simd_cross(tan, SIMD3<Float>(0.0, 1.0, 0.0)), fallback: SIMD3<Float>(1.0, 0.0, 0.0))
          if i > 0 {

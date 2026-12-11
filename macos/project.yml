@@ -20,6 +20,8 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
     MTL_FAST_MATH: YES
     MTL_LANGUAGE_REVISION: Metal30
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
 
 targets:
   VigiliaCore:
@@ -61,8 +63,8 @@ targets:
         CFBundleName: $(PRODUCT_NAME)
         CFBundleDisplayName: Vigilia
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIconFile: AppIcon
         CFBundlePackageType: BNDL
@@ -109,8 +111,8 @@ targets:
         CFBundleName: $(PRODUCT_NAME)
         CFBundleDisplayName: Vigilia Preview
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIconFile: AppIcon
         CFBundlePackageType: APPL

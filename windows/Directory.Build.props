@@ -18,8 +18,8 @@
       <NuGetAuditLevel>low</NuGetAuditLevel>
       <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
       <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-      <VersionPrefix>0.1.0</VersionPrefix>
-      <VersionSuffix>dev</VersionSuffix>
+      <VersionPrefix>0.2.0</VersionPrefix>
+      <VersionSuffix Condition="'$(CI)' != 'true' and '$(GITHUB_ACTIONS)' != 'true' and '$(Version)' == ''">dev</VersionSuffix>
       <Authors>James Maes</Authors>
       <Product>Vigilia</Product>
       <Copyright>Copyright (c) 2026 James Maes</Copyright>

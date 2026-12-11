@@ -1,0 +1,98 @@
+# Gitea CI & automated Release pipeline for Vigilia on KofTwentyTwo's self-hosted runners.
+# - Every push to main verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
+# - Every SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease) verifies tag alignment, builds both platforms,
+#   attaches installers + SHA-256 checksums, and updates the Gitea Release title and CHANGELOG notes.
+name: build
+
+on:
+  push:
+    branches: ['main']
+    tags: ['v*']
+
+jobs:
+  windows:
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@v1
+    secrets: inherit
+    with:
+      dotnet-version: '10.0'
+      artifacts: dist/Vigilia-*-Windows-Setup.exe
+      checksums: SHA256SUMS-windows.txt
+      commands: |
+        $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+        if ($env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_REF -like 'refs/tags/v*') {
+          pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag $env:GITHUB_REF_NAME
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          pwsh -NoProfile -File scripts/package-windows.ps1 -Version $ver
+        } else {
+          pwsh -NoProfile -File scripts/Verify-Version.ps1
+          pwsh -NoProfile -File scripts/package-windows.ps1
+        }
+
+  macos:
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@v1
+    secrets: inherit
+    with:
+      artifacts: |
+        dist/Vigilia-*-macOS.pkg
+        dist/Vigilia-*-macOS.dmg
+      checksums: SHA256SUMS-macos.txt
+      commands: |
+        export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+        if [[ "${GITHUB_REF_TYPE:-}" == "tag" || "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+          export VIGILIA_VERSION="${GITHUB_REF_NAME#v}"
+        fi
+        bash scripts/package-macos.sh
+
+  release-notes:
+    name: Update Gitea Release Notes
+    needs: [windows, macos]
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: kof-windows-amd64
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: builtin:checkout
+      - name: Patch Gitea Release title and CHANGELOG notes
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TAG.TrimStart('v')
+          $baseVer = ($ver -split '-')[0]
+          $lines = @(
+            "## Vigilia v$ver — Grand Mainframe Metropolis"
+            ""
+            "Dual-native 3D GPU screen saver for **Windows** (Direct3D 11 + Direct2D) and **macOS** (Metal 3 + CoreText)."
+            ""
+            "### Install"
+            ""
+            "- **Windows (``x64``):** Download **``Vigilia-$ver-Windows-Setup.exe``** and double-click to run the Setup wizard. Sets Vigilia as your active screen saver automatically, runs the local telemetry service silently in the background (zero console window), and uninstalls anytime from **Windows Settings → Apps → Installed Apps**."
+            "- **macOS (``Apple Silicon``):** Download **``Vigilia-$ver-macOS.pkg``** (or **``Vigilia-$ver-macOS.dmg``** and double-click **Install Vigilia.pkg**), complete the macOS Installer wizard, then choose **Vigilia** in **System Settings → Screen Saver**."
+            ""
+            "No terminal commands, runtimes, or administrator passwords are required on either platform."
+          )
+          if (Test-Path -LiteralPath 'CHANGELOG.md') {
+            $md = Get-Content -LiteralPath 'CHANGELOG.md' -Raw
+            $pattern = "(?ms)^## \[$([regex]::Escape($baseVer))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+            $m = [regex]::Match($md, $pattern)
+            if ($m.Success -and -not [string]::IsNullOrWhiteSpace($m.Groups[1].Value)) {
+              $lines += ""
+              $lines += "### What's Changed"
+              $lines += ""
+              $lines += $m.Groups[1].Value.Trim()
+            }
+          }
+          $bodyText = $lines -join "`n"
+          $api = "$env:GITHUB_SERVER_URL/api/v1/repos/$env:GITHUB_REPOSITORY"
+          $headers = @{ Authorization = "token $env:TOKEN" }
+          $rel = Invoke-RestMethod -Headers $headers "$api/releases/tags/$env:TAG"
+          $payload = @{
+            name = "Vigilia $env:TAG"
+            body = $bodyText
+            prerelease = $env:TAG.Contains('-')
+          } | ConvertTo-Json -Depth 4
+          Invoke-RestMethod -Method Patch -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($payload)) "$api/releases/$($rel.id)" | Out-Null
+          Write-Output "Updated Gitea release Vigilia $env:TAG (id=$($rel.id))"

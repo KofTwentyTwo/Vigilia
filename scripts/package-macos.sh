@@ -13,7 +13,7 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${VIGILIA_VERSION:-$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' "$REPO_ROOT/daemon/Cargo.toml")}"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 DIST_DIR="${VIGILIA_DIST_DIR:-$REPO_ROOT/dist}"
 PKG_PATH="$DIST_DIR/Vigilia-${VERSION}-macOS.pkg"
 DMG_PATH="$DIST_DIR/Vigilia-${VERSION}-macOS.dmg"
@@ -59,8 +59,8 @@ echo "[3/6] Testing & building macOS Vigilia.saver and Vigilia Preview.app (Rele
       swift test
    fi
    xcodegen generate
-   xcodebuild -project Vigilia.xcodeproj -scheme VigiliaSaver -configuration Release build
-   xcodebuild -project Vigilia.xcodeproj -scheme VigiliaPreview -configuration Release build
+   xcodebuild -project Vigilia.xcodeproj -scheme VigiliaSaver -configuration Release MARKETING_VERSION="$VERSION" build
+   xcodebuild -project Vigilia.xcodeproj -scheme VigiliaPreview -configuration Release MARKETING_VERSION="$VERSION" build
 )
 
 SAVER_BUILT="$REPO_ROOT/macos/build/Release/Vigilia.saver"
@@ -113,6 +113,9 @@ set -euo pipefail
 USER_HOME="$HOME"
 PLIST="$USER_HOME/Library/LaunchAgents/com.koftwentytwo.vigilia.daemon.plist"
 mkdir -p "$USER_HOME/Library/LaunchAgents" "$USER_HOME/Library/Logs"
+
+# Clean up legacy pre-0.1.0 bundle name without space if present
+rm -rf "$USER_HOME/Applications/VigiliaPreview.app" 2>/dev/null || true
 
 # Clear quarantine attributes on freshly installed bundles
 xattr -dr com.apple.quarantine "$USER_HOME/Library/Screen Savers/Vigilia.saver" 2>/dev/null || true
