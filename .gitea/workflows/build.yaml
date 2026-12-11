@@ -14,8 +14,7 @@ permissions:
 
 jobs:
   windows:
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@v1
-    secrets: inherit
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@main
     with:
       artifacts: dist/Vigilia-*-Windows-Setup.exe
       checksums: SHA256SUMS-windows.txt
@@ -45,8 +44,7 @@ jobs:
         }
 
   macos:
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@v1
-    secrets: inherit
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@main
     with:
       artifacts: |
         dist/Vigilia-*-macOS.pkg
