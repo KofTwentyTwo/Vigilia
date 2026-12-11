@@ -1,7 +1,8 @@
-# Gitea CI & automated Release pipeline for Vigilia on KofTwentyTwo's self-hosted runners.
-# - Every push to main verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
-# - Every SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease) verifies tag alignment, builds both platforms,
-#   attaches installers + SHA-256 checksums, and updates the Gitea Release title and CHANGELOG notes.
+# Gitea CI & automated signed Release pipeline for Vigilia on KofTwentyTwo's self-hosted runners.
+# - Push to main: verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
+# - SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease): verifies tag alignment, builds & Authenticode-signs Windows
+#   via Azure Artifact Signing (kof22signing/releases, -RequireSigning), builds macOS .pkg/.dmg, attaches all
+#   installers + SHA-256 checksums, and updates the Gitea Release title and CHANGELOG notes.
 name: build
 
 on:
@@ -13,11 +14,10 @@ permissions:
   contents: write
 
 jobs:
-  windows:
+  windows-ci:
+    if: github.ref_type != 'tag'
     uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@main
     with:
-      artifacts: dist/Vigilia-*-Windows-Setup.exe
-      checksums: SHA256SUMS-windows.txt
       commands: |
         $cargoCandidates = @()
         if ($env:CARGO_HOME) { $cargoCandidates += (Join-Path $env:CARGO_HOME 'bin') }
@@ -34,14 +34,85 @@ jobs:
           $cargoBin = $cargoCandidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'cargo.exe') } | Select-Object -First 1
         }
         if ($cargoBin) { $env:PATH = "$cargoBin;$env:PATH" }
-        if ($env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_REF -like 'refs/tags/v*') {
-          pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag $env:GITHUB_REF_NAME
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          pwsh -NoProfile -File scripts/package-windows.ps1 -Version $ver
-        } else {
-          pwsh -NoProfile -File scripts/Verify-Version.ps1
-          pwsh -NoProfile -File scripts/package-windows.ps1
-        }
+        pwsh -NoProfile -File scripts/Verify-Version.ps1
+        pwsh -NoProfile -File scripts/package-windows.ps1
+
+  windows-release:
+    name: Windows Signed Release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: kof-windows-amd64
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      CI: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+      ARTIFACT_SIGNING_SUBJECT: ${{ vars.ARTIFACT_SIGNING_SUBJECT }}
+      TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: builtin:checkout
+      - name: Verify SemVer, Build, Authenticode-Sign & Package Windows Setup.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cargoCandidates = @()
+          if ($env:CARGO_HOME) { $cargoCandidates += (Join-Path $env:CARGO_HOME 'bin') }
+          if ($env:HOME) { $cargoCandidates += (Join-Path $env:HOME '.cargo\bin') }
+          if ($env:USERPROFILE) { $cargoCandidates += (Join-Path $env:USERPROFILE '.cargo\bin') }
+          $cargoBin = $cargoCandidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'cargo.exe') } | Select-Object -First 1
+          if (-not $cargoBin) {
+            $rustupInit = Join-Path ([IO.Path]::GetTempPath()) 'rustup-init.exe'
+            Invoke-WebRequest -Uri 'https://win.rustup.rs/x86_64' -OutFile $rustupInit
+            & $rustupInit -y --default-toolchain stable --component rustfmt,clippy --no-modify-path
+            Remove-Item -LiteralPath $rustupInit -Force -ErrorAction SilentlyContinue
+            $cargoBin = $cargoCandidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'cargo.exe') } | Select-Object -First 1
+          }
+          if ($cargoBin) { $env:PATH = "$cargoBin;$env:PATH" }
+
+          pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag $env:TAG
+          $ver = $env:TAG.TrimStart('v')
+          pwsh -NoProfile -File scripts/package-windows.ps1 -Version $ver -RequireSigning
+
+          $setup = Get-Item -LiteralPath "dist/Vigilia-$ver-Windows-Setup.exe"
+          $sums = Join-Path ([IO.Path]::GetTempPath()) "SHA256SUMS-windows-$env:GITHUB_RUN_ID.txt"
+          $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($setup.Name)" | Set-Content -LiteralPath $sums -Encoding ascii
+          Get-Content -LiteralPath $sums
+
+          $api = "$env:GITHUB_SERVER_URL/api/v1/repos/$env:GITHUB_REPOSITORY"
+          $headers = @{ Authorization = "token $env:TOKEN" }
+          function Get-Release {
+            try { Invoke-RestMethod -Headers $headers "$api/releases/tags/$env:TAG" }
+            catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw }; $null }
+          }
+          $release = Get-Release
+          if (-not $release) {
+            $body = @{ tag_name = $env:TAG; name = "Vigilia $env:TAG"; prerelease = $env:TAG.Contains('-') } | ConvertTo-Json
+            try { $release = Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' -Body $body "$api/releases" }
+            catch { $release = Get-Release; if (-not $release) { throw } }
+          }
+          $uploads = @(
+            @{ Path = $setup.FullName; Name = $setup.Name },
+            @{ Path = $sums; Name = 'SHA256SUMS-windows.txt' }
+          )
+          foreach ($upload in $uploads) {
+            foreach ($old in @($release.assets | Where-Object name -eq $upload.Name)) {
+              Invoke-RestMethod -Method Delete -Headers $headers "$api/releases/$($release.id)/assets/$($old.id)" | Out-Null
+            }
+            $name = [Uri]::EscapeDataString($upload.Name)
+            Invoke-RestMethod -Method Post -Headers $headers -Form @{ attachment = Get-Item -LiteralPath $upload.Path } "$api/releases/$($release.id)/assets?name=$name" | Out-Null
+            Write-Output "attached signed $($upload.Name) to release $env:TAG"
+          }
+          Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
 
   macos:
     uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@main
@@ -67,7 +138,7 @@ jobs:
 
   release-notes:
     name: Update Gitea Release Notes
-    needs: [windows, macos]
+    needs: [windows-release, macos]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: kof-windows-amd64
     timeout-minutes: 10
@@ -91,7 +162,7 @@ jobs:
             ""
             "### Install"
             ""
-            "- **Windows (``x64``):** Download **``Vigilia-$ver-Windows-Setup.exe``** and double-click to run the Setup wizard. Sets Vigilia as your active screen saver automatically, runs the local telemetry service silently in the background (zero console window), and uninstalls anytime from **Windows Settings → Apps → Installed Apps**."
+            "- **Windows (``x64``, Authenticode-signed):** Download **``Vigilia-$ver-Windows-Setup.exe``** and double-click to run the Setup wizard. Sets Vigilia as your active screen saver automatically, runs the local telemetry service silently in the background (zero console window), and uninstalls anytime from **Windows Settings → Apps → Installed Apps**."
             "- **macOS (``Apple Silicon``):** Download **``Vigilia-$ver-macOS.pkg``** (or **``Vigilia-$ver-macOS.dmg``** and double-click **Install Vigilia.pkg**), complete the macOS Installer wizard, then choose **Vigilia** in **System Settings → Screen Saver**."
             ""
             "No terminal commands, runtimes, or administrator passwords are required on either platform."

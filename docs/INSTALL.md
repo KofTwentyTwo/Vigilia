@@ -6,8 +6,8 @@ Vigilia uses standard, double-click native installers on both **Windows** and **
 
 ## Windows
 
-1. Download **`Vigilia-0.2.0-Windows-Setup.exe`** from the Releases page.
-2. Double-click **`Vigilia-0.2.0-Windows-Setup.exe`** and click through the Setup wizard.
+1. Download **`Vigilia-0.2.1-Windows-Setup.exe`** from the Releases page.
+2. Double-click **`Vigilia-0.2.1-Windows-Setup.exe`** and click through the Setup wizard.
    - Leave **"Set Vigilia as my active Windows screen saver"** checked to activate it right away.
    - Use **Start Menu → Vigilia → Vigilia Screen Saver Settings** to customize color theme, Redacted Mode, or multi-monitor mode.
    - Use **Start Menu → Vigilia → Vigilia Windowed Preview** to preview it in a resizable window anytime.
@@ -17,7 +17,7 @@ Vigilia uses standard, double-click native installers on both **Windows** and **
 
 ## macOS
 
-1. Download **`Vigilia-0.2.0-macOS.pkg`** (or open **`Vigilia-0.2.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
+1. Download **`Vigilia-0.2.1-macOS.pkg`** (or open **`Vigilia-0.2.1-macOS.dmg`** and double-click **Install Vigilia.pkg**).
 2. Follow the macOS Installer wizard.
    - Installs into your user account (`~/Library/Screen Savers/Vigilia.saver` and `~/Applications/Vigilia Preview.app`) and starts the lightweight local telemetry service automatically.
 3. Open **System Settings → Screen Saver**, scroll to the bottom, and choose **Vigilia**.

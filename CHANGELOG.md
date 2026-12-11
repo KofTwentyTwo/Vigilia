@@ -4,6 +4,11 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-11
+
+### Added
+- **Authenticode-Signed Windows Releases (Azure Artifact Signing):** Every tagged Windows release now signs `vigilia-daemon.exe`, `Vigilia.exe`, `Vigilia.scr`, `Vigilia.dll`, `Vigilia.Core.dll`, and `Vigilia-0.2.1-Windows-Setup.exe` via KofTwentyTwo's `kof22signing/releases` PublicTrust certificate (`CN=James Maes, O=James Maes, L=Chester, S=il, C=US`) with RFC3161 SHA-256 timestamping and strict `signtool verify /pa /all` verification before publication.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
