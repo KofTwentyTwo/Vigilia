@@ -82,6 +82,36 @@ if [[ -f "$ICNS_DEST" ]]; then
    fi
 fi
 
+APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-}"
+APPLE_INSTALLER_IDENTITY="${APPLE_INSTALLER_IDENTITY:-}"
+APPLE_NOTARY_PROFILE="${APPLE_NOTARY_PROFILE:-}"
+APPLE_API_KEY_PATH="${APPLE_API_KEY_PATH:-}"
+APPLE_API_KEY_ID="${APPLE_API_KEY_ID:-}"
+APPLE_API_ISSUER_ID="${APPLE_API_ISSUER_ID:-}"
+REQUIRE_SIGNING="${REQUIRE_SIGNING:-0}"
+
+if [[ "$REQUIRE_SIGNING" == "1" || "$REQUIRE_SIGNING" == "true" ]]; then
+   if [[ -z "$APPLE_SIGN_IDENTITY" || -z "$APPLE_INSTALLER_IDENTITY" ]]; then
+      echo "Error: REQUIRE_SIGNING is enabled but APPLE_SIGN_IDENTITY or APPLE_INSTALLER_IDENTITY is unset." >&2
+      exit 1
+   fi
+fi
+
+# Optionally sign daemon and app/saver bundles with Developer ID Application (Hardened Runtime + secure timestamp)
+if [[ -n "$APPLE_SIGN_IDENTITY" ]]; then
+   echo "[3.5/6] Code-signing macOS binaries with Developer ID Application..."
+   codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$DAEMON_BUILT"
+   codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$SAVER_BUILT"
+   if [[ -d "$PREVIEW_BUILT" ]]; then
+      codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$PREVIEW_BUILT"
+   fi
+   codesign --verify --strict --verbose=2 "$DAEMON_BUILT"
+   codesign --verify --deep --strict --verbose=2 "$SAVER_BUILT"
+   if [[ -d "$PREVIEW_BUILT" ]]; then
+      codesign --verify --deep --strict --verbose=2 "$PREVIEW_BUILT"
+   fi
+fi
+
 # Keep internal prebuilt stage (used by scripts/install-macos.sh --prebuilt in dev/CI)
 cp -f "$DAEMON_BUILT" "$STAGE_DIR/bin/vigilia-daemon"
 chmod +x "$STAGE_DIR/bin/vigilia-daemon"
@@ -239,11 +269,42 @@ cat > "$WORK_TMP/distribution.xml" <<EOF
 </installer-gui-script>
 EOF
 
-productbuild \
-   --distribution "$WORK_TMP/distribution.xml" \
-   --resources "$PKG_RES" \
-   --package-path "$WORK_TMP" \
-   "$PKG_PATH" >/dev/null
+if [[ -n "$APPLE_INSTALLER_IDENTITY" ]]; then
+   echo "  Signing installer package with Developer ID Installer..."
+   productbuild \
+      --distribution "$WORK_TMP/distribution.xml" \
+      --resources "$PKG_RES" \
+      --package-path "$WORK_TMP" \
+      --sign "$APPLE_INSTALLER_IDENTITY" \
+      --timestamp \
+      "$PKG_PATH" >/dev/null
+   pkgutil --check-signature "$PKG_PATH"
+else
+   productbuild \
+      --distribution "$WORK_TMP/distribution.xml" \
+      --resources "$PKG_RES" \
+      --package-path "$WORK_TMP" \
+      "$PKG_PATH" >/dev/null
+fi
+
+notarize_and_staple() {
+   local target="$1"
+   if [[ -n "$APPLE_NOTARY_PROFILE" ]]; then
+      echo "  Notarizing $(basename "$target") via keychain profile..."
+      xcrun notarytool submit "$target" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+      xcrun stapler staple "$target"
+   elif [[ -n "$APPLE_API_KEY_PATH" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER_ID" ]]; then
+      echo "  Notarizing $(basename "$target") via App Store Connect API key..."
+      xcrun notarytool submit "$target" \
+         --key "$APPLE_API_KEY_PATH" \
+         --key-id "$APPLE_API_KEY_ID" \
+         --issuer "$APPLE_API_ISSUER_ID" \
+         --wait
+      xcrun stapler staple "$target"
+   fi
+}
+
+notarize_and_staple "$PKG_PATH"
 
 echo "[5/6] Building clean Apple-style disk image (${DMG_PATH})..."
 DMG_SRC="$WORK_TMP/dmg-contents"
@@ -270,6 +331,13 @@ hdiutil create \
    -ov \
    -format UDZO \
    "$DMG_PATH" >/dev/null
+
+if [[ -n "$APPLE_SIGN_IDENTITY" ]]; then
+   echo "  Code-signing disk image with Developer ID Application..."
+   codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$DMG_PATH"
+   codesign --verify --strict --verbose=2 "$DMG_PATH"
+fi
+notarize_and_staple "$DMG_PATH"
 
 echo "[6/6] Writing SHA-256 checksums..."
 (

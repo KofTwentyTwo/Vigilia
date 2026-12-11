@@ -21,7 +21,7 @@ private final class SharedMetalContext: @unchecked Sendable {
    }
 
    /// Grouped Metal render pipeline states for one world pass sample configuration (reflection or main MSAA).
-   struct WorldPipelines {
+   struct WorldPipelines: @unchecked Sendable {
       let sky: MTLRenderPipelineState
       let building: MTLRenderPipelineState
       let floor: MTLRenderPipelineState?
@@ -31,7 +31,7 @@ private final class SharedMetalContext: @unchecked Sendable {
    }
 
    /// Cached pipeline set keyed by final swapchain drawable pixel format.
-   struct PipelineBundle {
+   struct PipelineBundle: @unchecked Sendable {
       let msaaSampleCount: Int
       let reflPipelines: WorldPipelines
       let mainPipelines: WorldPipelines
@@ -39,6 +39,11 @@ private final class SharedMetalContext: @unchecked Sendable {
       let bloomBlurPipeline: MTLRenderPipelineState
       let compositePipeline: MTLRenderPipelineState
       let overlayPipeline: MTLRenderPipelineState
+   }
+
+   /// Thread-safe box for passing an optional `MTLDevice` across `OSAllocatedUnfairLock` on macOS 15 SDKs.
+   private struct SendableDeviceBox: @unchecked Sendable {
+      let device: MTLDevice?
    }
 
    private static let logger = Logger(subsystem: "com.koftwentytwo.vigilia", category: "SharedMetalContext")
@@ -86,11 +91,12 @@ private final class SharedMetalContext: @unchecked Sendable {
 
    /// Returns the process-wide shared Metal context for the default system GPU, creating it lazily on first access.
    static func shared(preferredDevice: MTLDevice? = nil) -> SharedMetalContext? {
-      lock.withLock { cached in
-         if let cached, preferredDevice == nil || preferredDevice?.registryID == cached.device.registryID {
+      let requested = SendableDeviceBox(device: preferredDevice)
+      return lock.withLock { cached in
+         if let cached, requested.device == nil || requested.device?.registryID == cached.device.registryID {
             return cached
          }
-         guard let device = preferredDevice ?? MTLCreateSystemDefaultDevice(),
+         guard let device = requested.device ?? MTLCreateSystemDefaultDevice(),
             let context = SharedMetalContext(device: device)
          else {
             return nil

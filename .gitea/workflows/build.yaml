@@ -1,6 +1,6 @@
 # Gitea CI & automated Release pipeline for Vigilia on KofTwentyTwo's self-hosted runners.
 # - Every push to main verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
-# - Every SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease) verifies tag alignment, builds both platforms,
+# - Every SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease) verifies tag alignment, builds & optionally signs both platforms,
 #   attaches installers + SHA-256 checksums, and updates the Gitea Release title and CHANGELOG notes.
 name: build
 
@@ -14,11 +14,20 @@ jobs:
     uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@v1
     secrets: inherit
     with:
-      dotnet-version: '10.0'
       artifacts: dist/Vigilia-*-Windows-Setup.exe
       checksums: SHA256SUMS-windows.txt
       commands: |
-        $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+        $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+        if (-not (Test-Path (Join-Path $cargoBin 'cargo.exe'))) {
+          $foundCargo = Get-ChildItem 'C:\Users\*\.cargo\bin\cargo.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($foundCargo) {
+            $cargoBin = $foundCargo.DirectoryName
+            $userRoot = Split-Path -Parent (Split-Path -Parent $cargoBin)
+            $env:CARGO_HOME = Join-Path $userRoot '.cargo'
+            $env:RUSTUP_HOME = Join-Path $userRoot '.rustup'
+          }
+        }
+        $env:PATH = "$cargoBin;$env:PATH"
         if ($env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_REF -like 'refs/tags/v*') {
           pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag $env:GITHUB_REF_NAME
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
@@ -37,7 +46,15 @@ jobs:
         dist/Vigilia-*-macOS.dmg
       checksums: SHA256SUMS-macos.txt
       commands: |
-        export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+        export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+        if ! command -v cargo >/dev/null 2>&1; then
+          echo "Error: cargo not found on runner PATH ($PATH)" >&2
+          exit 1
+        fi
+        if ! rustup toolchain list 2>/dev/null | grep -q 'stable'; then
+          rustup toolchain install stable --component rustfmt,clippy
+        fi
+        rustup default stable
         if [[ "${GITHUB_REF_TYPE:-}" == "tag" || "${GITHUB_REF:-}" == refs/tags/v* ]]; then
           export VIGILIA_VERSION="${GITHUB_REF_NAME#v}"
         fi

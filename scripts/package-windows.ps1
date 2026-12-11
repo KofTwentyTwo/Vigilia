@@ -11,13 +11,16 @@
    Skip running cargo test and dotnet test prior to packaging.
 .PARAMETER IncludePortableZip
    Also produce a portable .zip archive alongside the native Setup.exe installer.
+.PARAMETER RequireSigning
+   Fail if Azure Artifact Signing environment variables are missing instead of producing an unsigned build.
 #>
 [CmdletBinding()]
 param(
    [string]$Version = "",
    [string]$OutputDir = "",
    [switch]$SkipTests,
-   [switch]$IncludePortableZip
+   [switch]$IncludePortableZip,
+   [switch]$RequireSigning
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +48,9 @@ $binDir = Join-Path $stageDir "bin"
 $saverDir = Join-Path $binDir "saver"
 
 function Resolve-InnoSetupCompiler {
+   if (-not [string]::IsNullOrWhiteSpace($env:ISCC_PATH) -and (Test-Path -LiteralPath $env:ISCC_PATH)) {
+      return $env:ISCC_PATH
+   }
    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
    if ($cmd) { return $cmd.Source }
    $candidates = @(
@@ -53,9 +59,116 @@ function Resolve-InnoSetupCompiler {
       "C:\Program Files\Inno Setup 6\ISCC.exe"
    )
    foreach ($c in $candidates) {
-      if (Test-Path $c) { return $c }
+      if (Test-Path -LiteralPath $c) { return $c }
    }
+   $userMatch = Get-ChildItem "C:\Users\*\AppData\Local\Programs\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+   if ($userMatch) { return $userMatch.FullName }
    return $null
+}
+
+<#
+.SYNOPSIS
+   Initializes Azure Artifact Signing (signtool + Microsoft.ArtifactSigning.Client dlib)
+   when ARTIFACT_SIGNING_* environment variables are configured.
+#>
+function Initialize-ArtifactSigning {
+   param([bool]$Required)
+
+   $endpoint = $env:ARTIFACT_SIGNING_ENDPOINT
+   $account = $env:ARTIFACT_SIGNING_ACCOUNT
+   $profileName = $env:ARTIFACT_SIGNING_PROFILE
+   $subject = $env:ARTIFACT_SIGNING_SUBJECT
+   $hasAny = -not ([string]::IsNullOrWhiteSpace($endpoint) -and [string]::IsNullOrWhiteSpace($account) -and [string]::IsNullOrWhiteSpace($profileName))
+
+   if (-not $hasAny) {
+      if ($Required) {
+         throw "Signing was required (-RequireSigning / REQUIRE_SIGNING=true) but ARTIFACT_SIGNING_* environment variables are not set."
+      }
+      return $null
+   }
+
+   foreach ($varName in @('ARTIFACT_SIGNING_ENDPOINT', 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE', 'ARTIFACT_SIGNING_SUBJECT')) {
+      if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($varName))) {
+         throw "Incomplete Azure Artifact Signing configuration: missing $varName."
+      }
+   }
+
+   $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+   if (-not $signtool) {
+      throw "x64 signtool.exe not found under Windows Kits."
+   }
+
+   $toolsDir = Join-Path ([IO.Path]::GetTempPath()) "vigilia-artifact-signing"
+   New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+   $dlib = Get-ChildItem $toolsDir -Recurse -Filter Azure.CodeSigning.Dlib.dll -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+   if (-not $dlib) {
+      $nugetExe = Join-Path $toolsDir "nuget.exe"
+      if (-not (Test-Path -LiteralPath $nugetExe)) {
+         Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/v6.12.1/nuget.exe" -OutFile $nugetExe
+      }
+      & $nugetExe install Microsoft.ArtifactSigning.Client -x -OutputDirectory $toolsDir | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed to install Microsoft.ArtifactSigning.Client via nuget.exe" }
+      $dlib = Get-ChildItem $toolsDir -Recurse -Filter Azure.CodeSigning.Dlib.dll |
+         Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+   }
+   if (-not $dlib) {
+      throw "Azure.CodeSigning.Dlib.dll (x64) not found after installing Microsoft.ArtifactSigning.Client."
+   }
+
+   $useCliCred = [string]::IsNullOrWhiteSpace($env:AZURE_CLIENT_SECRET)
+   $excluded = @(
+      'WorkloadIdentityCredential',
+      'ManagedIdentityCredential',
+      'SharedTokenCacheCredential',
+      'VisualStudioCredential',
+      'VisualStudioCodeCredential',
+      'AzurePowerShellCredential',
+      'AzureDeveloperCliCredential',
+      'InteractiveBrowserCredential'
+   )
+   if (-not $useCliCred) {
+      $excluded += 'AzureCliCredential'
+   }
+
+   $metadataPath = Join-Path $toolsDir "metadata.json"
+   @{
+      Endpoint = $endpoint
+      CodeSigningAccountName = $account
+      CertificateProfileName = $profileName
+      ExcludeCredentials = $excluded
+   } | ConvertTo-Json | Set-Content -LiteralPath $metadataPath -Encoding utf8
+
+   return @{
+      SignTool = $signtool.FullName
+      Dlib = $dlib.FullName
+      Metadata = $metadataPath
+      Subject = $subject
+   }
+}
+
+<#
+.SYNOPSIS
+   Signs a single executable/DLL with Azure Artifact Signing and verifies the timestamped Authenticode signature.
+#>
+function Invoke-SignAndVerifyFile {
+   param(
+      [Parameter(Mandatory)] [hashtable]$SigningContext,
+      [Parameter(Mandatory)] [string]$FilePath
+   )
+
+   & $SigningContext.SignTool sign /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $SigningContext.Dlib /dmdf $SigningContext.Metadata $FilePath
+   if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $FilePath (exit $LASTEXITCODE)" }
+
+   & $SigningContext.SignTool verify /pa /all /v $FilePath | Out-Null
+   if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $FilePath (exit $LASTEXITCODE)" }
+
+   $sig = Get-AuthenticodeSignature -LiteralPath $FilePath
+   if ($sig.Status -ne 'Valid' -or $null -eq $sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notlike "*$($SigningContext.Subject)*") {
+      throw "Authenticode verification failed for $FilePath (status=$($sig.Status), subject=$($sig.SignerCertificate.Subject))"
+   }
+   Write-Host "  Signed & verified: $(Split-Path -Leaf $FilePath)" -ForegroundColor Green
 }
 
 $isccPath = Resolve-InnoSetupCompiler
@@ -140,11 +253,35 @@ Copy-Item $publishedExe $publishedScr -Force
 $validateProc = Start-Process -FilePath $publishedExe -ArgumentList "--validate-shaders" -NoNewWindow -Wait -PassThru
 if ($validateProc.ExitCode -ne 0) { throw "Published binary failed --validate-shaders (exit $($validateProc.ExitCode))" }
 
+$requireSigningFlag = $RequireSigning.IsPresent -or ($env:REQUIRE_SIGNING -eq 'true') -or ($env:REQUIRE_SIGNING -eq '1')
+$signingCtx = Initialize-ArtifactSigning -Required $requireSigningFlag
+
+if ($signingCtx) {
+   Write-Host "[3.5/5] Authenticode-signing owned Vigilia binaries via Azure Artifact Signing..." -ForegroundColor Cyan
+   $ownedBinaries = @(
+      (Join-Path $binDir "vigilia-daemon.exe"),
+      $publishedExe,
+      $publishedScr,
+      (Join-Path $saverDir "Vigilia.dll"),
+      (Join-Path $saverDir "Vigilia.Core.dll")
+   )
+   foreach ($binFile in $ownedBinaries) {
+      if (Test-Path -LiteralPath $binFile) {
+         Invoke-SignAndVerifyFile -SigningContext $signingCtx -FilePath $binFile
+      }
+   }
+}
+
 Write-Host "[4/5] Compiling native Windows Setup Wizard ($setupExePath)..." -ForegroundColor Cyan
 $issPath = Join-Path $repoRoot "scripts\windows\vigilia-setup.iss"
 & $isccPath "/DMyAppVersion=$Version" "/DStageDir=$stageDir" "/DOutputDir=$OutputDir" $issPath
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setupExePath)) {
    throw "Inno Setup compilation failed (exit $LASTEXITCODE)"
+}
+
+if ($signingCtx) {
+   Write-Host "[4.5/5] Authenticode-signing Windows Setup Wizard ($setupExePath)..." -ForegroundColor Cyan
+   Invoke-SignAndVerifyFile -SigningContext $signingCtx -FilePath $setupExePath
 }
 
 $artifacts = @($setupExePath)
