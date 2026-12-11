@@ -8,9 +8,9 @@ public final class ConfigureSheetController: NSObject {
    /// Window geometry, typography, spacing, control indices, and palette constants for the Configure Sheet UI.
    private enum Layout {
       static let sheetWidth: CGFloat = 480.0
-      static let sheetHeight: CGFloat = 396.0
+      static let sheetHeight: CGFloat = 508.0
       static let padding: CGFloat = 22.0
-      static let mainStackSpacing: CGFloat = 14.0
+      static let mainStackSpacing: CGFloat = 12.0
       static let swatchRowSpacing: CGFloat = 10.0
       static let fpsRowSpacing: CGFloat = 12.0
       static let buttonRowSpacing: CGFloat = 10.0
@@ -47,6 +47,9 @@ public final class ConfigureSheetController: NSObject {
    private var workingSettings: VigiliaSettings
 
    private var swatchButtons: [MetropolisPaletteID: NSButton] = [:]
+   private let hudDensityPopup: NSPopUpButton
+   private let calloutsCheckbox: NSButton
+   private let fpsCounterCheckbox: NSButton
    private let redactedCheckbox: NSButton
    private let demoCheckbox: NSButton
    private let monitorPopup: NSPopUpButton
@@ -77,10 +80,13 @@ public final class ConfigureSheetController: NSObject {
       )
       self.window = panel
 
+      self.hudDensityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+      self.calloutsCheckbox = NSButton(checkboxWithTitle: "Show Building Callouts (floating 3D tower labels)", target: nil, action: nil)
+      self.fpsCounterCheckbox = NSButton(checkboxWithTitle: "Show FPS / EDR Counter (per-display top-right readout)", target: nil, action: nil)
       self.redactedCheckbox = NSButton(checkboxWithTitle: "Public / Redacted Mode (hide hostnames, projects & code)", target: nil, action: nil)
       self.demoCheckbox = NSButton(checkboxWithTitle: "Demo Mode Preview (animated synthetic fleet)", target: nil, action: nil)
       self.monitorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-      self.fpsControl = NSSegmentedControl(labels: ["60 FPS Smooth", "30 FPS Eco"], trackingMode: .selectOne, target: nil, action: nil)
+      self.fpsControl = NSSegmentedControl(labels: ["Native Refresh (VSync)", "30 FPS Eco"], trackingMode: .selectOne, target: nil, action: nil)
       self.daemonURLField = NSTextField(string: initialSettings.daemonUrl)
 
       super.init()
@@ -92,6 +98,11 @@ public final class ConfigureSheetController: NSObject {
    public func reload(with settings: VigiliaSettings) {
       workingSettings = settings
       updatePaletteSelection(settings.paletteId)
+      if let densityIdx = HudDensityPreset.allCases.firstIndex(of: settings.hudDensity) {
+         hudDensityPopup.selectItem(at: densityIdx)
+      }
+      calloutsCheckbox.state = settings.showBuildingCallouts ? .on : .off
+      fpsCounterCheckbox.state = settings.showFpsCounter ? .on : .off
       redactedCheckbox.state = settings.redactedMode ? .on : .off
       demoCheckbox.state = settings.demoMode ? .on : .off
       monitorPopup.selectItem(
@@ -159,7 +170,17 @@ public final class ConfigureSheetController: NSObject {
       stack.addArrangedSubview(swatchRow)
       swatchRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-      // 2. Multi-Monitor Role-Aware / Mirror
+      // 2. HUD Density Preset
+      let densityLabel = makeSectionLabel("HUD Density")
+      stack.addArrangedSubview(densityLabel)
+
+      hudDensityPopup.removeAllItems()
+      hudDensityPopup.addItems(withTitles: HudDensityPreset.allCases.map(\.displayName))
+      hudDensityPopup.translatesAutoresizingMaskIntoConstraints = false
+      stack.addArrangedSubview(hudDensityPopup)
+      hudDensityPopup.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+      // 3. Multi-Monitor Role-Aware / Mirror
       let monitorLabel = makeSectionLabel("Multi-Monitor Mode")
       stack.addArrangedSubview(monitorLabel)
 
@@ -192,9 +213,13 @@ public final class ConfigureSheetController: NSObject {
       fpsRow.addArrangedSubview(fpsControl)
       stack.addArrangedSubview(fpsRow)
 
-      // 5 & 6. Public/Redacted & Demo Mode Checkboxes
+      // 6. HUD, Public/Redacted & Demo Mode Checkboxes
+      calloutsCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
+      fpsCounterCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       redactedCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       demoCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
+      stack.addArrangedSubview(calloutsCheckbox)
+      stack.addArrangedSubview(fpsCounterCheckbox)
       stack.addArrangedSubview(redactedCheckbox)
       stack.addArrangedSubview(demoCheckbox)
 
@@ -277,8 +302,15 @@ public final class ConfigureSheetController: NSObject {
 
    /// Collects values from all controls, invokes `onSave` with validated `VigiliaSettings`, and closes the sheet.
    @objc private func handleSave() {
+      let densityIndex = hudDensityPopup.indexOfSelectedItem
+      let resolvedDensity = (densityIndex >= 0 && densityIndex < HudDensityPreset.allCases.count)
+         ? HudDensityPreset.allCases[densityIndex]
+         : .missionControl
       let updated = VigiliaSettings(
          paletteId: workingSettings.paletteId,
+         hudDensity: resolvedDensity,
+         showBuildingCallouts: calloutsCheckbox.state == .on,
+         showFpsCounter: fpsCounterCheckbox.state == .on,
          redactedMode: redactedCheckbox.state == .on,
          multiMonitorMode: monitorPopup.indexOfSelectedItem == Layout.roleAwarePopupIndex ? .roleAware : .mirror,
          daemonUrl: daemonURLField.stringValue,

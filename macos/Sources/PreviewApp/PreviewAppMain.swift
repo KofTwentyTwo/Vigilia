@@ -34,6 +34,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
    private enum Constants {
       static let defaultWindowWidth: CGFloat = 1_440.0
       static let defaultWindowHeight: CGFloat = 810.0
+      static let maxNativeRefreshFps = 120
       static let telemetryPollNanoseconds: UInt64 = 500_000_000
       static let windowBackgroundRed: CGFloat = 0.012
       static let windowBackgroundGreen: CGFloat = 0.024
@@ -89,7 +90,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       mtkView.autoresizingMask = [.width, .height]
       mtkView.colorPixelFormat = .rgba16Float
       mtkView.framebufferOnly = true
-      mtkView.preferredFramesPerSecond = settings.targetFps
+      mtkView.preferredFramesPerSecond = resolvePreferredFramesPerSecond()
 
       if let metalLayer = mtkView.layer as? CAMetalLayer {
          metalLayer.wantsExtendedDynamicRangeContent = true
@@ -134,7 +135,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
    }
 
-   /// Applies interactive keyboard shortcuts (`1/2/3`, `T`, `S`, `N`, `R`, `D`, `F`) to the renderer and persists settings.
+   /// Applies interactive keyboard shortcuts (`1/2/3`, `T`, `H`, `S`, `N`, `R`, `D`, `F`) to the renderer and persists settings.
    private func handleShortcut(_ key: String) {
       guard let renderer else {
          return
@@ -148,6 +149,9 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
          renderer.cameraMode = .canyon
       case "t":
          settings.paletteId = settings.paletteId.next
+         renderer.updateSettings(settings)
+      case "h":
+         settings.hudDensity = settings.hudDensity.next
          renderer.updateSettings(settings)
       case "s":
          renderer.spikeOverride.toggle()
@@ -165,13 +169,22 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
          settings.targetFps = settings.targetFps <= VigiliaSettings.ecoFps
             ? VigiliaSettings.standardFps
             : VigiliaSettings.ecoFps
-         metalView?.preferredFramesPerSecond = settings.targetFps
+         metalView?.preferredFramesPerSecond = resolvePreferredFramesPerSecond()
          renderer.updateSettings(settings)
       default:
          return
       }
       settingsStore.save(settings)
       refreshWindowTitle()
+   }
+
+   /// Resolves the target `MTKView` frame rate (30 FPS Eco or native ProMotion refresh up to 120 Hz).
+   private func resolvePreferredFramesPerSecond() -> Int {
+      if settings.targetFps <= VigiliaSettings.ecoFps {
+         return VigiliaSettings.ecoFps
+      }
+      let screenMaxFps = window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? VigiliaSettings.standardFps
+      return min(Constants.maxNativeRefreshFps, max(VigiliaSettings.standardFps, screenMaxFps))
    }
 
    /// Pushes updated transport settings asynchronously to `telemetryClient`.
@@ -207,7 +220,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       let nightTag = renderer.nightWatchOverride ? " · NIGHT" : ""
       let spikeTag = renderer.spikeOverride ? " · SPIKE" : ""
       let redactTag = settings.redactedMode ? " · REDACTED" : ""
-      window?.title = "Vigilia Preview — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (1/2/3 Cam · T Theme · S Spike · N Night · R Redact · D Demo)"
+      window?.title = "Vigilia Preview — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) · \(settings.hudDensity.shortTag) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (1/2/3 Cam · T Theme · H Hud · S Spike · N Night · R Redact · D Demo)"
    }
 }
 

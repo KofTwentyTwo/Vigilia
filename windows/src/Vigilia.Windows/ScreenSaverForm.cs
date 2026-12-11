@@ -41,6 +41,9 @@ internal sealed class ScreenSaverForm : Form
    private DisplaySpanViewport _displaySpan;
    private CyberdeckPalette _palette;
    private MetropolisCameraMode _cameraMode;
+   private HudDensityPreset _hudDensity;
+   private readonly bool _showBuildingCallouts;
+   private readonly bool _showFpsCounter;
    private bool _redacted;
    private bool _forceBottleneckSpike;
    private bool _forceNightWatch;
@@ -66,7 +69,10 @@ internal sealed class ScreenSaverForm : Form
       int targetFps,
       string fontFamilyName,
       Action requestExit,
-      MetropolisCameraMode? initialCameraMode = null)
+      MetropolisCameraMode? initialCameraMode = null,
+      HudDensityPreset initialHudDensity = HudDensityPreset.MissionControl,
+      bool showBuildingCallouts = true,
+      bool showFpsCounter = false)
    {
       _telemetryClient = telemetryClient;
       _launchMode = launchMode;
@@ -76,6 +82,9 @@ internal sealed class ScreenSaverForm : Form
       _clock = sharedClock;
       _previewParentHwnd = previewParentHwnd;
       _palette = initialPalette;
+      _hudDensity = initialHudDensity;
+      _showBuildingCallouts = showBuildingCallouts;
+      _showFpsCounter = showFpsCounter;
       _redacted = redacted;
       _ecoPacing = targetFps <= EcoFpsThreshold;
       _fontFamilyName = fontFamilyName;
@@ -328,7 +337,10 @@ internal sealed class ScreenSaverForm : Form
             state.ForceNightWatch,
             showDevHotkeys: _launchMode == LaunchMode.Windowed,
             isPreview: _launchMode == LaunchMode.Preview,
-            displaySpan: state.DisplaySpan);
+            displaySpan: state.DisplaySpan,
+            hudDensity: state.HudDensity,
+            showBuildingCallouts: state.ShowBuildingCallouts,
+            showFpsCounter: state.ShowFpsCounter);
 
          if(_ecoPacing && !_stopRenderLoop)
          {
@@ -352,6 +364,9 @@ internal sealed class ScreenSaverForm : Form
          var state = new RenderStateSnapshot(
             _palette,
             _cameraMode,
+            _hudDensity,
+            _showBuildingCallouts,
+            _showFpsCounter,
             _redacted,
             _forceBottleneckSpike,
             _forceNightWatch,
@@ -361,7 +376,7 @@ internal sealed class ScreenSaverForm : Form
    }
 
    /// <summary>
-   /// Handles interactive camera, palette, surge, night-watch, redaction, and exit hotkeys in windowed mode.
+   /// Handles interactive camera, palette, HUD density, surge, night-watch, redaction, and exit hotkeys in windowed mode.
    /// </summary>
    private void HandleWindowedHotkey(Keys key)
    {
@@ -390,6 +405,9 @@ internal sealed class ScreenSaverForm : Form
             case Keys.T:
                _palette = _palette.Next();
                break;
+            case Keys.H:
+               _hudDensity = VigiliaSettings.NextHudDensity(_hudDensity);
+               break;
             case Keys.S:
                _forceBottleneckSpike = !_forceBottleneckSpike;
                break;
@@ -409,6 +427,9 @@ internal sealed class ScreenSaverForm : Form
    private readonly record struct RenderStateSnapshot(
       CyberdeckPalette Palette,
       MetropolisCameraMode CameraMode,
+      HudDensityPreset HudDensity,
+      bool ShowBuildingCallouts,
+      bool ShowFpsCounter,
       bool Redacted,
       bool ForceBottleneckSpike,
       bool ForceNightWatch,

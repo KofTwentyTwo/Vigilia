@@ -9,7 +9,7 @@ import VigiliaCore
 
 /// Inputs required to rasterize one crisp CoreText HUD overlay frame.
 public struct HUDFrameInput: Sendable {
-   /// Current view-projection matrix used to project 3D hero spires and sky code columns.
+   /// Current view-projection matrix used to project 3D hero spires.
    public let viewProjection: simd_float4x4
    /// Current logical viewport size in points.
    public let viewportPoints: CGSize
@@ -45,6 +45,12 @@ public struct HUDFrameInput: Sendable {
    public let renderPixelWidth: Int
    /// Internal 3D render target pixel height for diagnostic resolution display.
    public let renderPixelHeight: Int
+   /// Selected HUD telemetry density preset (`missionControl`, `compact`, `cinematic`, or `pure3D`).
+   public let hudDensity: HudDensityPreset
+   /// Whether floating 3D hero building callouts are enabled.
+   public let showBuildingCallouts: Bool
+   /// Whether the per-display top-right FPS/EDR counter is enabled.
+   public let showFpsCounter: Bool
 
    /// Creates a `HUDFrameInput`.
    public init(
@@ -65,7 +71,10 @@ public struct HUDFrameInput: Sendable {
       measuredFps: Double = 0.0,
       isEdrActive: Bool = false,
       renderPixelWidth: Int = 0,
-      renderPixelHeight: Int = 0
+      renderPixelHeight: Int = 0,
+      hudDensity: HudDensityPreset = .missionControl,
+      showBuildingCallouts: Bool = true,
+      showFpsCounter: Bool = false
    ) {
       self.viewProjection = viewProjection
       self.viewportPoints = viewportPoints
@@ -85,6 +94,9 @@ public struct HUDFrameInput: Sendable {
       self.isEdrActive = isEdrActive
       self.renderPixelWidth = renderPixelWidth
       self.renderPixelHeight = renderPixelHeight
+      self.hudDensity = hudDensity
+      self.showBuildingCallouts = showBuildingCallouts
+      self.showFpsCounter = showFpsCounter
    }
 }
 
@@ -94,7 +106,7 @@ public struct CachedSpireCalloutSprite: Sendable {
    public let slotIndex: Int
    /// Measured typographic line width in logical points.
    public let lineWidth: CGFloat
-   /// Total logical sprite quad width in points (including shadow and gutter pad).
+   /// Total logical sprite quad width in points (including soft feathered drop-scrim and shadow).
    public let spriteWidth: CGFloat
    /// Total logical sprite quad height in points.
    public let spriteHeight: CGFloat
@@ -110,27 +122,7 @@ public struct CachedSpireCalloutSprite: Sendable {
    public let leaderColor: PaletteRGBA
 }
 
-/// Cached upper-sky ethereal code column block stored in the HUD sprite atlas for smooth 3D projection.
-public struct CachedSkyColumnSprite: Sendable {
-   /// Anchor index in `0..<3` used for gentle sinusoidal drift phase.
-   public let anchorIndex: Int
-   /// World-space 3D anchor coordinates for per-frame projection.
-   public let anchorWorld: SIMD3<Float>
-   /// Total logical sprite quad width in points.
-   public let spriteWidth: CGFloat
-   /// Total logical sprite quad height in points.
-   public let spriteHeight: CGFloat
-   /// Vertical offset from the sprite top edge to the first line baseline in logical points.
-   public let baselineOffsetY: CGFloat
-   /// Horizontal padding from the sprite left edge to the text origin in logical points.
-   public let padX: CGFloat
-   /// Normalized atlas UV bounds `(u0, v0, u1, v1)`.
-   public let uvRect: SIMD4<Float>
-   /// Night Watch luminance fade multiplier.
-   public let nightFade: Float
-}
-
-/// Cached corner chrome sprite metadata (FPS badge, preview hotkey hint, or standby notice).
+/// Cached corner chrome sprite metadata (FPS badge, preview hotkey hint, or reconnecting banner).
 public struct CachedChromeSprite: Sendable {
    /// Measured typographic width of the string in logical points.
    public let contentWidth: CGFloat
@@ -148,7 +140,7 @@ public struct CachedChromeSprite: Sendable {
 
 /// Complete double-buffered HUD sprite package handoff from `TextRasterizer` to `MetropolisRenderer` for 120 Hz GPU positioning.
 public struct HUDAtlasFrame: @unchecked Sendable {
-   /// Premultiplied BGRA8 texture caching the roaming 60% telemetry overlay + feathered scrim at local origin.
+   /// Premultiplied BGRA8 texture caching the roaming telemetry overlay + feathered scrim at local origin.
    public let overlayTexture: MTLTexture?
    /// Full logical point size of `overlayTexture` including feathered scrim margins.
    public let overlayLogicalSize: CGSize
@@ -156,7 +148,7 @@ public struct HUDAtlasFrame: @unchecked Sendable {
    public let overlayContentSize: CGSize
    /// Logical point offset from the overlay texture top-left corner to the overlay content origin.
    public let overlayOriginOffset: CGPoint
-   /// Premultiplied BGRA8 sprite atlas holding diamond glyph, sky code columns, spire callout strips, and corner chrome.
+   /// Premultiplied BGRA8 sprite atlas holding diamond glyph, spire callout strips, and corner chrome.
    public let spriteAtlasTexture: MTLTexture?
    /// Normalized atlas UV bounds `(u0, v0, u1, v1)` for the pre-rasterized white 45-degree diamond glyph.
    public let diamondUvRect: SIMD4<Float>
@@ -164,18 +156,22 @@ public struct HUDAtlasFrame: @unchecked Sendable {
    public let diamondQuadScaleRatio: CGFloat
    /// Cached hero spire callout strips ready for per-frame 3D projection.
    public let calloutSprites: [CachedSpireCalloutSprite]
-   /// Cached upper-sky ethereal code columns ready for per-frame 3D projection.
-   public let skyColumnSprites: [CachedSkyColumnSprite]
-   /// Cached top-right FPS badge sprite, if visible.
+   /// Cached top-right FPS badge sprite, if enabled and visible.
    public let fpsSprite: CachedChromeSprite?
    /// Cached bottom-right `VigiliaPreview` hotkey hint sprite, if enabled.
    public let hotkeySprite: CachedChromeSprite?
-   /// Cached top-left daemon standby alert sprite, if disconnected outside demo mode.
+   /// Cached top-center amber daemon reconnecting banner sprite, if disconnected outside demo mode.
    public let standbySprite: CachedChromeSprite?
    /// Resolution-independent UI scale factor used to rasterize this frame.
    public let uiScale: CGFloat
    /// Screen margin in logical points (`24pt * uiScale`).
    public let margin: CGFloat
+   /// Active HUD density preset when rasterized.
+   public let hudDensity: HudDensityPreset
+   /// Whether building callouts were enabled when rasterized.
+   public let showBuildingCallouts: Bool
+   /// Whether the per-display FPS counter was enabled when rasterized.
+   public let showFpsCounter: Bool
    /// Whether Night Watch mode was active when rasterized.
    public let isNightWatch: Bool
    /// Whether Demo Mode was active when rasterized.
@@ -200,7 +196,6 @@ public final class TextRasterizer: @unchecked Sendable {
       static let atlasTextPadY: CGFloat = 4.0
       static let diamondAtlasCellSize: CGFloat = 32.0
       static let diamondAtlasRadius: CGFloat = 11.0
-      static let skyColumnMinWidth: CGFloat = 48.0
       static let doublePadFactor: CGFloat = 2.0
       static let bytesPerPixel = 4
       static let bitsPerComponent = 8
@@ -211,7 +206,6 @@ public final class TextRasterizer: @unchecked Sendable {
       static let fontRegularName = "JetBrainsMono-Regular"
       static let fontMediumName = "JetBrainsMono-Medium"
       static let fontBoldName = "JetBrainsMono-Bold"
-      static let skyCodeFontSize: CGFloat = 10.5
       static let spireBoldFontSize: CGFloat = 12.0
       static let spireMediumFontSize: CGFloat = 11.5
       static let missionHeadlineFontSize: CGFloat = 16.5
@@ -230,8 +224,11 @@ public final class TextRasterizer: @unchecked Sendable {
       static let minUiScale: CGFloat = 0.72
       static let maxUiScale: CGFloat = 2.40
       static let maxActiveThreadsShown = 4
+      static let compactMaxActiveThreadsShown = 2
       static let maxOpsRowsShown = 20
       static let minOpsRowsShown = 6
+      static let compactMaxOpsRowsShown = 6
+      static let compactMinOpsRowsShown = 4
       static let maxFleetNodesShown = 5
       static let standbyReservedWidth: CGFloat = 420.0
       static let standbyReservedHeight: CGFloat = 56.0
@@ -241,30 +238,35 @@ public final class TextRasterizer: @unchecked Sendable {
       static let nightWatchOverlayFade: Double = 0.72
       static let minOverlayWidth: CGFloat = 320.0
       static let overlayWidthFraction: CGFloat = 0.56
+      static let compactOverlayWidthFraction: CGFloat = 0.44
       static let fleetWideThreshold: CGFloat = 640.0
       static let fleetSingleRowMaxNodes = 3
       static let fleetCompactColumnDivisor = 2
       static let missionHeight: CGFloat = 26.0
       static let fleetHeaderGap: CGFloat = 17.0
       static let fleetRowHeight: CGFloat = 38.0
-      static let sectionGap: CGFloat = 13.0
+      static let sectionGap: CGFloat = 14.0
       static let headerGap: CGFloat = 18.0
       static let threadRowHeight: CGFloat = 19.5
       static let opsRowHeight: CGFloat = 20.0
-      static let minOverlayTargetHeight: CGFloat = 240.0
+      static let minOverlayTargetHeight: CGFloat = 220.0
       static let overlayMaxHeightFraction: CGFloat = 0.62
+      static let compactOverlayMaxHeightFraction: CGFloat = 0.38
       static let scrimPadX: CGFloat = 58.0
       static let scrimPadY: CGFloat = 40.0
       static let scrimWidthPadMultiplier: CGFloat = 2.2
       static let scrimHeightPadMultiplier: CGFloat = 2.0
       static let contentTopInset: CGFloat = 14.0
-      static let missionGapFactor: CGFloat = 0.65
-      static let fleetHeaderAlphaScale: Double = 0.90
-      static let sectionGapTightFactor: CGFloat = 0.85
-      static let opsHeaderAlphaScale: Double = 0.88
+      static let missionGapFactor: CGFloat = 0.72
+      static let fleetHeaderAlphaScale: Double = 0.92
+      static let sectionGapTightFactor: CGFloat = 0.90
+      static let opsHeaderAlphaScale: Double = 0.90
       static let opsBottomOverflowAllowance: CGFloat = 8.0
       static let opsNewestRowAlpha: Double = 0.96
-      static let opsAgeAlphaDecay: Double = 0.46
+      static let opsAgeAlphaDecay: Double = 0.38
+      static let calloutScrimPadX: CGFloat = 14.0
+      static let calloutScrimPadY: CGFloat = 5.0
+      static let calloutScrimAlpha: CGFloat = 0.76
       static let footprintPadLeft: CGFloat = 28.0
       static let footprintPadTop: CGFloat = 26.0
       static let footprintPadWidth: CGFloat = 60.0
@@ -291,8 +293,8 @@ public final class TextRasterizer: @unchecked Sendable {
       static let fleetTrackAlpha: Double = 0.32
       static let fleetMinFillFraction: CGFloat = 0.01
       static let fleetFillAlpha: Double = 0.88
-      static let fleetOfflineMetricAlpha: Double = 0.45
-      static let fleetOnlineMetricAlpha: Double = 0.76
+      static let fleetOfflineMetricAlpha: Double = 0.60
+      static let fleetOnlineMetricAlpha: Double = 0.84
       static let fleetMetricYOffset: CGFloat = 22.0
 
       static let scrimNightBaseAlpha: CGFloat = 0.56
@@ -318,55 +320,31 @@ public final class TextRasterizer: @unchecked Sendable {
       static let threadCompletedMarkerAlpha: Double = 0.88
       static let threadActiveMarkerAlpha: Double = 0.94
       static let threadBadgeAlpha: Double = 0.90
-      static let threadTitleAlpha: Double = 0.93
-      static let threadProviderAlpha: Double = 0.72
+      static let threadTitleAlpha: Double = 0.95
+      static let threadProviderAlpha: Double = 0.84
 
       static let opsPulseBase: Double = 0.55
       static let opsPulseAmplitude: Double = 0.45
       static let opsPulseFrequency: Float = 5.2
       static let opsHighlightAlphaBoost: Double = 1.15
-      static let opsOkStatusAlphaScale: Double = 0.68
+      static let opsOkStatusAlphaScale: Double = 0.74
       static let opsProjectPrefixLength = 14
-      static let opsClockAlphaScale: Double = 0.58
+      static let opsClockAlphaScale: Double = 0.76
       static let opsVerbAlphaBoost: Double = 1.05
-      static let opsProjectAlphaScale: Double = 0.76
-      static let opsSummaryAlphaScale: Double = 0.94
+      static let opsProjectAlphaScale: Double = 0.86
+      static let opsSummaryAlphaScale: Double = 0.95
 
       static let missionPrefixAlpha: Double = 0.96
       static let missionHeadlineAlpha: Double = 0.96
-      static let missionSuffixAlpha: Double = 0.80
+      static let missionSuffixAlpha: Double = 0.86
 
       static let hintFallbackWidth: CGFloat = 220.0
       static let hintReservedHeight: CGFloat = 44.0
-      static let hintNightAlpha: Double = 0.38
-      static let hintDayAlpha: Double = 0.54
+      static let hintNightAlpha: Double = 0.50
+      static let hintDayAlpha: Double = 0.66
       static let hintYOffset: CGFloat = 2.0
       static let hintPadX: CGFloat = 18.0
       static let hintPadTop: CGFloat = 26.0
-
-      static let skyColumnAnchors: [SIMD3<Float>] = [
-         SIMD3<Float>(-138.0, 96.0, -16.0),
-         SIMD3<Float>(34.0, 118.0, -46.0),
-         SIMD3<Float>(148.0, 90.0, -42.0)
-      ]
-      static let skyNightFade: Double = 0.65
-      static let skyLineStep: CGFloat = 14.0
-      static let skyDriftSpeed: Float = 0.22
-      static let skyDriftPhaseStep: Float = 1.9
-      static let skyDriftAmplitude: Float = 1.8
-      static let skyMinScreenX: Float = -140.0
-      static let skyMaxScreenXPad: Float = 20.0
-      static let skyMinScreenY: Float = 32.0
-      static let skyMaxScreenYFraction: Float = 0.34
-      static let skyMinDistFade: Float = 0.24
-      static let skyDistFadeNumerator: Float = 210.0
-      static let skyDistFadeMinDepth: Float = 80.0
-      static let skyEdgeLineFade: Double = 0.50
-      static let skyCodeAlphaBoost: Double = 1.50
-      static let skyCodeMaxAlpha: Double = 0.34
-      static let skyMaxOpsEvents = 12
-      static let skySummaryMaxChars = 38
-      static let skyColumnCount = 3
 
       static let calloutHeight: CGFloat = 21.0
       static let calloutGap: CGFloat = 7.0
@@ -432,7 +410,6 @@ public final class TextRasterizer: @unchecked Sendable {
 
    /// Cached resolution-scaled `CTFont` set for a single quantized UI scale bucket.
    private struct ScaledFonts {
-      let skyCode: CTFont
       let spireBold: CTFont
       let spireMedium: CTFont
       let missionHeadline: CTFont
@@ -515,7 +492,7 @@ public final class TextRasterizer: @unchecked Sendable {
       atlasPixelSize = (0, 0)
    }
 
-   /// Rasterizes the cached roaming telemetry overlay texture and the callout/sky/chrome sprite atlas for per-frame 120 Hz GPU positioning.
+   /// Rasterizes the cached roaming telemetry overlay texture and the callout/chrome sprite atlas for per-frame 120 Hz GPU positioning.
    public func rasterizeHUDAtlas(_ input: HUDFrameInput) -> HUDAtlasFrame? {
       let widthPoints = max(1.0, input.viewportPoints.width)
       let heightPoints = max(1.0, input.viewportPoints.height)
@@ -540,12 +517,14 @@ public final class TextRasterizer: @unchecked Sendable {
          diamondUvRect: atlasResult.diamondUvRect,
          diamondQuadScaleRatio: (Constants.diamondAtlasCellSize * Constants.halfFactor) / Constants.diamondAtlasRadius,
          calloutSprites: atlasResult.callouts,
-         skyColumnSprites: atlasResult.skyColumns,
          fpsSprite: atlasResult.fpsSprite,
          hotkeySprite: atlasResult.hotkeySprite,
          standbySprite: atlasResult.standbySprite,
          uiScale: uiScale,
          margin: margin,
+         hudDensity: input.hudDensity,
+         showBuildingCallouts: input.showBuildingCallouts,
+         showFpsCounter: input.showFpsCounter,
          isNightWatch: input.isNightWatch,
          isDemoMode: input.isDemoMode,
          isPreviewApp: input.isPreviewApp,
@@ -555,7 +534,7 @@ public final class TextRasterizer: @unchecked Sendable {
 
    // MARK: - Layer A1: Local-Origin Roaming Telemetry Overlay Cache
 
-   /// Rasterizes the glassless ~60% floating telemetry overlay + feathered scrim at local texture origin `(padX, padY)`.
+   /// Rasterizes the glassless floating telemetry overlay + feathered scrim at local texture origin `(padX, padY)`.
    private func rasterizeOverlayTexture(
       input: HUDFrameInput,
       span: DisplaySpanViewport,
@@ -563,6 +542,17 @@ public final class TextRasterizer: @unchecked Sendable {
       margin: CGFloat,
       fonts: ScaledFonts
    ) -> (texture: MTLTexture?, logicalSize: CGSize, contentSize: CGSize, originOffset: CGPoint) {
+      guard input.hudDensity == .missionControl || input.hudDensity == .compact else {
+         return (nil, .zero, .zero, .zero)
+      }
+
+      let isCompact = input.hudDensity == .compact
+      let widthFraction = isCompact ? Constants.compactOverlayWidthFraction : Constants.overlayWidthFraction
+      let heightFraction = isCompact ? Constants.compactOverlayMaxHeightFraction : Constants.overlayMaxHeightFraction
+      let maxThreads = isCompact ? Constants.compactMaxActiveThreadsShown : Constants.maxActiveThreadsShown
+      let minOps = isCompact ? Constants.compactMinOpsRowsShown : Constants.minOpsRowsShown
+      let maxOps = isCompact ? Constants.compactMaxOpsRowsShown : Constants.maxOpsRowsShown
+
       let refWidth = CGFloat(span.referenceWidth)
       let refHeight = CGFloat(span.referenceHeight)
       let roamWidth = CGFloat(span.roamWidth)
@@ -570,9 +560,9 @@ public final class TextRasterizer: @unchecked Sendable {
       let nightFade: Double = input.isNightWatch ? Constants.nightWatchOverlayFade : 1.0
 
       let maxOverlayW = max(Constants.minOverlayWidth * uiScale, roamWidth - margin * Constants.scrimHeightPadMultiplier)
-      let overlayWidth = max(Constants.minOverlayWidth * uiScale, min(refWidth * Constants.overlayWidthFraction, maxOverlayW))
+      let overlayWidth = max(Constants.minOverlayWidth * uiScale, min(refWidth * widthFraction, maxOverlayW))
       let fleetNodes = resolveFleetNodes(input: input)
-      let threadRows = resolveAgentThreadRows(input: input)
+      let threadRows = Array(resolveAgentThreadRows(input: input).prefix(maxThreads))
       let activeAgentCount = resolveActiveAgentCount(input: input)
       let opsRows = resolveOpsStreamRows(input: input)
 
@@ -593,12 +583,12 @@ public final class TextRasterizer: @unchecked Sendable {
 
       let targetMaxHeight = max(
          Constants.minOverlayTargetHeight * uiScale,
-         min(refHeight * Constants.overlayMaxHeightFraction - margin, roamHeight - margin * Constants.scrimHeightPadMultiplier)
+         min(refHeight * heightFraction - margin, roamHeight - margin * Constants.scrimHeightPadMultiplier)
       )
       let fixedAboveOps = missionHeight + sectionGap + fleetBlockHeight + sectionGap + threadsBlockHeight + sectionGap + headerGap
-      let remainingForOps = max(opsRowHeight * CGFloat(Constants.minOpsRowsShown), targetMaxHeight - fixedAboveOps)
+      let remainingForOps = max(opsRowHeight * CGFloat(minOps), targetMaxHeight - fixedAboveOps)
       let fittingOpsCount = Int((remainingForOps / opsRowHeight).rounded(.down))
-      let desiredOpsCount = min(Constants.maxOpsRowsShown, max(Constants.minOpsRowsShown, fittingOpsCount))
+      let desiredOpsCount = min(maxOps, max(minOps, fittingOpsCount))
       let visibleOpsCount = min(desiredOpsCount, opsRows.count)
       let opsBlockHeight = headerGap + CGFloat(max(1, visibleOpsCount)) * opsRowHeight
 
@@ -1270,10 +1260,10 @@ public final class TextRasterizer: @unchecked Sendable {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.missionTag, in: ctx, shadow: true)
    }
 
-   // MARK: - Layer A2: Sprite Atlas (Diamond, Sky Columns, Hero Spire Callouts & Corner Chrome)
+   // MARK: - Layer A2: Sprite Atlas (Diamond, Hero Spire Callouts & Corner Chrome)
 
-   /// Rasterizes the diamond glyph, upper-sky code blocks, hero spire callouts, FPS readout, hotkey hint,
-   /// and daemon standby alert into a compact double-buffered premultiplied BGRA8 sprite atlas.
+   /// Rasterizes the diamond glyph, hero spire callouts (with soft feathered drop-scrim), FPS readout, hotkey hint,
+   /// and centered top amber daemon reconnecting banner into a compact double-buffered premultiplied BGRA8 sprite atlas.
    private func rasterizeSpriteAtlas(
       input: HUDFrameInput,
       uiScale: CGFloat,
@@ -1282,7 +1272,6 @@ public final class TextRasterizer: @unchecked Sendable {
       texture: MTLTexture?,
       diamondUvRect: SIMD4<Float>,
       callouts: [CachedSpireCalloutSprite],
-      skyColumns: [CachedSkyColumnSprite],
       fpsSprite: CachedChromeSprite?,
       hotkeySprite: CachedChromeSprite?,
       standbySprite: CachedChromeSprite?
@@ -1307,7 +1296,7 @@ public final class TextRasterizer: @unchecked Sendable {
          let targetTexture = atlasTextures[writeIndex],
          let data = ctx.data
       else {
-         return (nil, .zero, [], [], nil, nil, nil)
+         return (nil, .zero, [], nil, nil, nil)
       }
 
       let scaleX = CGFloat(pixelW) / logicalW
@@ -1355,74 +1344,80 @@ public final class TextRasterizer: @unchecked Sendable {
       let maxStripW = logicalW - Constants.atlasGutter * Constants.doublePadFactor
       let padX = Constants.atlasTextPadX
       let padY = Constants.atlasTextPadY
+      let calloutPadX = Constants.calloutScrimPadX * uiScale
+      let calloutPadY = Constants.calloutScrimPadY * uiScale
 
-      // 2. Rasterize every hero spire callout pill (bold hostname + colored metrics suffix + shadow).
+      // 2. Rasterize every hero spire callout pill with a soft feathered drop-scrim (when enabled).
       var callouts: [CachedSpireCalloutSprite] = []
-      callouts.reserveCapacity(input.heroBindings.count)
-      for node in input.heroBindings {
-         let toneRGBA = resolveToneRGBA(node.tone, palette: input.palette)
-         let leaderRGBA: PaletteRGBA
-         if node.isBottlenecked || node.tone == .crimson {
-            leaderRGBA = Constants.leaderCrimsonColor
-         } else if node.isOffline {
-            leaderRGBA = Constants.leaderOfflineColor
-         } else {
-            leaderRGBA = input.palette.hudLine
-         }
+      if input.hudDensity != .pure3D && input.showBuildingCallouts {
+         callouts.reserveCapacity(input.heroBindings.count)
+         for node in input.heroBindings {
+            let toneRGBA = resolveToneRGBA(node.tone, palette: input.palette)
+            let leaderRGBA: PaletteRGBA
+            if node.isBottlenecked || node.tone == .crimson {
+               leaderRGBA = Constants.leaderCrimsonColor
+            } else if node.isOffline {
+               leaderRGBA = Constants.leaderOfflineColor
+            } else {
+               leaderRGBA = input.palette.hudLine
+            }
 
-         let nameColor = (node.isBottlenecked && input.isSpikeActive)
-            ? cgColor(Constants.spikeBottleneckNameColor)
-            : cgColor(input.palette.hudPrimary)
-         let attributed = NSMutableAttributedString()
-         attributed.append(
-            NSAttributedString(
-               string: node.displayName,
-               attributes: [
-                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireBold,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): nameColor
-               ]
-            )
-         )
-         attributed.append(
-            NSAttributedString(
-               string: " · " + node.metricsSummary,
-               attributes: [
-                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireMedium,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(toneRGBA)
-               ]
-            )
-         )
-
-         if let packed = packAttributedLine(
-            attributed,
-            shadow: true,
-            cursorY: &cursorY,
-            maxStripW: maxStripW,
-            maxAtlasH: logicalH,
-            padX: padX,
-            padY: padY,
-            makeUvRect: makeUvRect,
-            in: ctx
-         ) {
-            callouts.append(
-               CachedSpireCalloutSprite(
-                  slotIndex: node.slotIndex,
-                  lineWidth: packed.contentWidth,
-                  spriteWidth: packed.spriteWidth,
-                  spriteHeight: packed.spriteHeight,
-                  baselineOffsetY: packed.baselineOffsetY,
-                  padX: padX,
-                  uvRect: packed.uvRect,
-                  toneColor: toneRGBA,
-                  leaderColor: leaderRGBA
+            let nameColor = (node.isBottlenecked && input.isSpikeActive)
+               ? cgColor(Constants.spikeBottleneckNameColor)
+               : cgColor(input.palette.hudPrimary)
+            let attributed = NSMutableAttributedString()
+            attributed.append(
+               NSAttributedString(
+                  string: node.displayName,
+                  attributes: [
+                     NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireBold,
+                     NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): nameColor
+                  ]
                )
             )
+            attributed.append(
+               NSAttributedString(
+                  string: " · " + node.metricsSummary,
+                  attributes: [
+                     NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireMedium,
+                     NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(toneRGBA)
+                  ]
+               )
+            )
+
+            if let packed = packAttributedLine(
+               attributed,
+               shadow: true,
+               featherScrim: true,
+               nightWatch: input.isNightWatch,
+               cursorY: &cursorY,
+               maxStripW: maxStripW,
+               maxAtlasH: logicalH,
+               padX: calloutPadX,
+               padY: calloutPadY,
+               makeUvRect: makeUvRect,
+               in: ctx
+            ) {
+               callouts.append(
+                  CachedSpireCalloutSprite(
+                     slotIndex: node.slotIndex,
+                     lineWidth: packed.contentWidth,
+                     spriteWidth: packed.spriteWidth,
+                     spriteHeight: packed.spriteHeight,
+                     baselineOffsetY: packed.baselineOffsetY,
+                     padX: calloutPadX,
+                     uvRect: packed.uvRect,
+                     toneColor: toneRGBA,
+                     leaderColor: leaderRGBA
+                  )
+               )
+            }
          }
       }
 
-      // 3. Rasterize top-right FPS readout strip.
+      // 3. Rasterize top-right FPS readout strip when enabled.
       var fpsSprite: CachedChromeSprite?
-      if input.measuredFps >= Constants.fpsMinVisible {
+      if input.hudDensity != .pure3D && input.showFpsCounter && input.measuredFps >= Constants.fpsMinVisible {
          let roundedFps = Int(input.measuredFps.rounded())
          let rangeTag = input.isEdrActive ? "EDR" : "SDR"
          let resSuffix = (input.renderPixelWidth > 0 && input.renderPixelHeight > 0)
@@ -1440,6 +1435,8 @@ public final class TextRasterizer: @unchecked Sendable {
          fpsSprite = packAttributedLine(
             attr,
             shadow: true,
+            featherScrim: false,
+            nightWatch: input.isNightWatch,
             cursorY: &cursorY,
             maxStripW: maxStripW,
             maxAtlasH: logicalH,
@@ -1453,7 +1450,7 @@ public final class TextRasterizer: @unchecked Sendable {
       // 4. Rasterize bottom-right VigiliaPreview hotkey hint strip.
       var hotkeySprite: CachedChromeSprite?
       if input.isPreviewApp {
-         let hint = "1/2/3 CAM · T THEME · S SPIKE · N NIGHT · R REDACT · D DEMO"
+         let hint = "[\(input.hudDensity.shortTag)] 1/2/3 CAM · T THEME · H HUD · S SPIKE · N NIGHT · R REDACT · D DEMO"
          let alpha = input.isNightWatch ? Constants.hintNightAlpha : Constants.hintDayAlpha
          let attr = NSAttributedString(
             string: hint,
@@ -1465,6 +1462,8 @@ public final class TextRasterizer: @unchecked Sendable {
          hotkeySprite = packAttributedLine(
             attr,
             shadow: true,
+            featherScrim: false,
+            nightWatch: input.isNightWatch,
             cursorY: &cursorY,
             maxStripW: maxStripW,
             maxAtlasH: logicalH,
@@ -1475,20 +1474,21 @@ public final class TextRasterizer: @unchecked Sendable {
          )
       }
 
-      // 5. Rasterize top-left daemon standby alert strip when disconnected outside Demo Mode.
+      // 5. Rasterize centered top amber daemon reconnecting banner when disconnected outside Demo Mode (parity with Windows).
       var standbySprite: CachedChromeSprite?
-      if input.connectionState == .disconnected && !input.isDemoMode {
-         let pulse = Constants.standbyPulseBase + Constants.standbyPulseAmplitude * Double(sin(input.elapsedTime * Constants.standbyPulseFrequency))
+      if input.hudDensity != .pure3D && input.connectionState == .disconnected && !input.isDemoMode {
          let attr = NSAttributedString(
-            string: "● DAEMON LINK LOST — RECONNECTING",
+            string: "DAEMON LINK LOST — RECONNECTING",
             attributes: [
                NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.standby,
-               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudCrimson, alphaOverride: Constants.standbyAlpha * pulse)
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudAmber, alphaOverride: Constants.standbyAlpha)
             ]
          )
          standbySprite = packAttributedLine(
             attr,
             shadow: true,
+            featherScrim: false,
+            nightWatch: input.isNightWatch,
             cursorY: &cursorY,
             maxStripW: maxStripW,
             maxAtlasH: logicalH,
@@ -1498,20 +1498,6 @@ public final class TextRasterizer: @unchecked Sendable {
             in: ctx
          )
       }
-
-      // 6. Rasterize the three upper-sky ethereal code columns into compact blocks for smooth per-frame 3D projection.
-      let skyColumns = packSkyColumnSprites(
-         input: input,
-         uiScale: uiScale,
-         fonts: fonts,
-         cursorY: &cursorY,
-         maxStripW: maxStripW,
-         maxAtlasH: logicalH,
-         padX: padX,
-         padY: padY,
-         makeUvRect: makeUvRect,
-         in: ctx
-      )
 
       ctx.restoreGState()
       targetTexture.replace(
@@ -1521,7 +1507,7 @@ public final class TextRasterizer: @unchecked Sendable {
          bytesPerRow: pixelW * Constants.bytesPerPixel
       )
       atlasActiveIndex = writeIndex
-      return (targetTexture, diamondUvRect, callouts, skyColumns, fpsSprite, hotkeySprite, standbySprite)
+      return (targetTexture, diamondUvRect, callouts, fpsSprite, hotkeySprite, standbySprite)
    }
 
    /// Resolves the palette RGBA accent corresponding to a hero citadel's semantic tone.
@@ -1540,10 +1526,12 @@ public final class TextRasterizer: @unchecked Sendable {
       }
    }
 
-   /// Measures and draws one single-line attributed string into the sprite atlas, advancing `cursorY`.
+   /// Measures and draws one single-line attributed string (with optional soft feathered drop-scrim) into the sprite atlas, advancing `cursorY`.
    private func packAttributedLine(
       _ attributed: NSAttributedString,
       shadow: Bool,
+      featherScrim: Bool,
+      nightWatch: Bool,
       cursorY: inout CGFloat,
       maxStripW: CGFloat,
       maxAtlasH: CGFloat,
@@ -1565,6 +1553,12 @@ public final class TextRasterizer: @unchecked Sendable {
       }
 
       let x = Constants.atlasGutter
+      if featherScrim {
+         ctx.saveGState()
+         ctx.setAlpha(Constants.calloutScrimAlpha)
+         drawGlasslessScrim(in: ctx, rect: CGRect(x: x, y: cursorY, width: stripW, height: stripH), nightWatch: nightWatch)
+         ctx.restoreGState()
+      }
       drawAttributedLine(attributed, at: CGPoint(x: x + padX, y: cursorY + baselineOffsetY), in: ctx, shadow: shadow)
       let uvRect = makeUvRect(x, cursorY, stripW, stripH)
       cursorY += stripH + Constants.atlasGutter
@@ -1576,91 +1570,6 @@ public final class TextRasterizer: @unchecked Sendable {
          padX: padX,
          uvRect: uvRect
       )
-   }
-
-   /// Rasterizes up to three multi-line upper-sky code column blocks into the sprite atlas for smooth 120 Hz 3D tracking.
-   private func packSkyColumnSprites(
-      input: HUDFrameInput,
-      uiScale: CGFloat,
-      fonts: ScaledFonts,
-      cursorY: inout CGFloat,
-      maxStripW: CGFloat,
-      maxAtlasH: CGFloat,
-      padX: CGFloat,
-      padY: CGFloat,
-      makeUvRect: (CGFloat, CGFloat, CGFloat, CGFloat) -> SIMD4<Float>,
-      in ctx: CGContext
-   ) -> [CachedSkyColumnSprite] {
-      let columns = buildSkyCodeLines(snapshot: input.snapshot, isRedacted: input.isRedacted)
-      let nightFade: Float = input.isNightWatch ? Float(Constants.skyNightFade) : 1.0
-      let lineStep = Constants.skyLineStep * uiScale
-      let baseAlpha = min(Constants.skyCodeMaxAlpha, input.palette.hudCode.alpha * Constants.skyCodeAlphaBoost)
-      var sprites: [CachedSkyColumnSprite] = []
-
-      for idx in 0..<min(Constants.skyColumnAnchors.count, columns.count) {
-         let lines = columns[idx]
-         guard !lines.isEmpty else {
-            continue
-         }
-
-         var maxLineW = Constants.skyColumnMinWidth
-         var firstAscent: CGFloat = 0.0
-         var lastDescent: CGFloat = 0.0
-         var ctLines: [(CTLine, CGColor)] = []
-         ctLines.reserveCapacity(lines.count)
-
-         for (lineIdx, text) in lines.enumerated() {
-            let edgeFade: Double = (lineIdx == 0 || lineIdx == lines.count - 1) ? Constants.skyEdgeLineFade : 1.0
-            let color = cgColor(input.palette.hudCode, alphaOverride: baseAlpha * edgeFade)
-            let attr = NSAttributedString(
-               string: text,
-               attributes: [
-                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.skyCode,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): color
-               ]
-            )
-            let ctLine = CTLineCreateWithAttributedString(attr)
-            var asc: CGFloat = 0.0
-            var desc: CGFloat = 0.0
-            let w = CGFloat(CTLineGetTypographicBounds(ctLine, &asc, &desc, nil))
-            maxLineW = max(maxLineW, w)
-            if lineIdx == 0 {
-               firstAscent = asc
-            }
-            if lineIdx == lines.count - 1 {
-               lastDescent = desc
-            }
-            ctLines.append((ctLine, color))
-         }
-
-         let baselineOffsetY = ceil(firstAscent) + padY
-         let blockW = min(maxStripW, ceil(maxLineW) + padX * Constants.doublePadFactor)
-         let blockH = baselineOffsetY + CGFloat(max(0, lines.count - 1)) * lineStep + ceil(lastDescent) + padY
-         guard cursorY + blockH + Constants.atlasGutter <= maxAtlasH else {
-            break
-         }
-
-         let x = Constants.atlasGutter
-         for (lineIdx, pair) in ctLines.enumerated() {
-            drawCTLineRaw(pair.0, at: CGPoint(x: x + padX, y: cursorY + baselineOffsetY + CGFloat(lineIdx) * lineStep), in: ctx)
-         }
-
-         sprites.append(
-            CachedSkyColumnSprite(
-               anchorIndex: idx,
-               anchorWorld: Constants.skyColumnAnchors[idx],
-               spriteWidth: blockW,
-               spriteHeight: blockH,
-               baselineOffsetY: baselineOffsetY,
-               padX: padX,
-               uvRect: makeUvRect(x, cursorY, blockW, blockH),
-               nightFade: nightFade
-            )
-         )
-         cursorY += blockH + Constants.atlasGutter
-      }
-
-      return sprites
    }
 
    // MARK: - Telemetry Stream Data Builders
@@ -1837,7 +1746,6 @@ public final class TextRasterizer: @unchecked Sendable {
       }
 
       let fonts = ScaledFonts(
-         skyCode: Self.resolveFont(preferredName: Constants.fontRegularName, size: Constants.skyCodeFontSize * uiScale, weight: .regular),
          spireBold: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.spireBoldFontSize * uiScale, weight: .bold),
          spireMedium: Self.resolveFont(preferredName: Constants.fontMediumName, size: Constants.spireMediumFontSize * uiScale, weight: .medium),
          missionHeadline: Self.resolveFont(preferredName: Constants.fontBoldName, size: Constants.missionHeadlineFontSize * uiScale, weight: .bold),
@@ -1981,65 +1889,6 @@ public final class TextRasterizer: @unchecked Sendable {
             Constants.shadowColorAlpha
          ]
       ) ?? CGColor.black
-   }
-
-   /// Partitions recent operations stream summaries (or standby placeholders) into three upper-sky floating text columns.
-   private func buildSkyCodeLines(snapshot: VigiliaSnapshot?, isRedacted: Bool) -> [[String]] {
-      if let ops = snapshot?.opsStream, !ops.isEmpty {
-         let formatted = ops.prefix(Constants.skyMaxOpsEvents).map { event -> String in
-            let safeEvent = isRedacted ? event.redacted(index: 0) : event
-            let clipped = String(safeEvent.summary.prefix(Constants.skySummaryMaxChars))
-            return "\(safeEvent.verb.rawValue) \(clipped)"
-         }
-         let chunkSize = max(1, (formatted.count + Constants.skyColumnCount - 1) / Constants.skyColumnCount)
-         var cols: [[String]] = []
-         var cursor = 0
-         while cursor < formatted.count && cols.count < Constants.skyColumnCount {
-            let end = min(formatted.count, cursor + chunkSize)
-            cols.append(Array(formatted[cursor..<end]))
-            cursor = end
-         }
-         while cols.count < Constants.skyColumnCount {
-            cols.append([])
-         }
-         return cols
-      }
-
-      if isRedacted {
-         return [
-            [
-               "EXEC build-suite --workspace",
-               "EDIT WorldRenderer.swift",
-               "  + interior_raycast_pbr()"
-            ],
-            [
-               "AGENT shader-verifier",
-               "  MSL 3.0 :: ggx_curtain_wall OK",
-               "TOOL environment_links"
-            ],
-            [
-               "WATCH node-omega.heartbeat",
-               "  hdr: rgba16Float | 4x MSAA"
-            ]
-         ]
-      }
-
-      return [
-         [
-            "EXEC cargo test --workspace",
-            "EDIT MetropolisShaders.metal",
-            "  + evalInteriorRoom(fwidth-AA)"
-         ],
-         [
-            "AGENT metal-shader-verifier",
-            "  MSL 3.0 :: tubular_conduit OK",
-            "TOOL t3_environment_links"
-         ],
-         [
-            "WATCH darth.heartbeat",
-            "  hdr: rgba16Float | 4x MSAA"
-         ]
-      ]
    }
 
    /// Lazily allocates or resizes the double-buffered premultiplied BGRA8 backing store for the roaming overlay cache.

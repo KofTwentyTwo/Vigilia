@@ -127,6 +127,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
    /// Frame pacing, telemetry polling, Retina scale capping, and minimum viewport geometry constants.
    private enum Constants {
       static let minEffectiveFps = 15
+      static let maxNativeRefreshFps = 120
       static let mainTelemetrySyncIntervalSeconds: TimeInterval = 0.25
       static let timerLeewayMilliseconds = 2
       static let nanosecondsPerSecond: Double = 1_000_000_000.0
@@ -298,14 +299,21 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       syncMetalLayerMetrics()
    }
 
-   /// Starts or restarts the deterministic per-display `DispatchSourceTimer` on `renderQueue` at the full target FPS.
+   /// Starts or restarts the deterministic per-display `DispatchSourceTimer` on `renderQueue` at Eco 30 FPS or native display refresh (up to 120 Hz ProMotion).
    private func startBackgroundRenderTimer() {
       stopBackgroundRenderTimer()
       guard let metalView, let renderer else {
          return
       }
 
-      let targetFps = max(Constants.minEffectiveFps, settings.targetFps)
+      let screen = window?.screen ?? resolveCurrentScreen(in: NSScreen.screens) ?? NSScreen.main
+      let nativeScreenFps = screen?.maximumFramesPerSecond ?? VigiliaSettings.standardFps
+      let targetFps: Int
+      if settings.targetFps <= VigiliaSettings.ecoFps {
+         targetFps = max(Constants.minEffectiveFps, settings.targetFps)
+      } else {
+         targetFps = min(Constants.maxNativeRefreshFps, max(VigiliaSettings.standardFps, nativeScreenFps))
+      }
       let intervalNanos = Int((Constants.nanosecondsPerSecond / Double(targetFps)).rounded())
       let layer = metalView.metalLayer
       let snapshotLock = surfaceSnapshot

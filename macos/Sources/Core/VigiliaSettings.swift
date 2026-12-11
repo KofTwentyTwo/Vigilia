@@ -18,11 +18,65 @@ public enum MultiMonitorMode: String, CaseIterable, Codable, Sendable, Equatable
    }
 }
 
-/// Persisted user configuration exposing all 6 Vigilia screen saver controls.
+/// Selectable HUD telemetry density presets balancing ambient 3D skyline openness against Mission Control depth.
+public enum HudDensityPreset: String, CaseIterable, Codable, Sendable, Equatable {
+   /// Full ~56% x 60% roaming telemetry panel (Mission, Fleet, Agents, 16-20 Ops rows) plus spire callouts.
+   case missionControl = "mission_control"
+   /// Slim ~44% x 38% roaming telemetry panel (Mission, Fleet, up to 2 Agents, 6 Ops rows) plus spire callouts.
+   case compact = "compact"
+   /// Floating 3D hero spire callouts only, leaving 100% of the skyline open.
+   case cinematic = "cinematic"
+   /// Zero text or HUD chrome — pure 3D Grand Mainframe Metropolis only.
+   case pure3D = "pure_3d"
+
+   /// Human-readable label for the Configure Sheet dropdown.
+   public var displayName: String {
+      switch self {
+      case .missionControl:
+         return "Mission Control (Full Telemetry)"
+      case .compact:
+         return "Compact (Slim Telemetry)"
+      case .cinematic:
+         return "Cinematic (Spire Callouts Only)"
+      case .pure3D:
+         return "Pure 3D (No HUD)"
+      }
+   }
+
+   /// Short uppercase tag shown in the interactive preview HUD bar and window title.
+   public var shortTag: String {
+      switch self {
+      case .missionControl:
+         return "MISSION"
+      case .compact:
+         return "COMPACT"
+      case .cinematic:
+         return "CINEMATIC"
+      case .pure3D:
+         return "PURE 3D"
+      }
+   }
+
+   /// Advances to the next preset in the interactive `H` hotkey cycle.
+   public var next: HudDensityPreset {
+      switch self {
+      case .missionControl:
+         return .compact
+      case .compact:
+         return .cinematic
+      case .cinematic:
+         return .pure3D
+      case .pure3D:
+         return .missionControl
+      }
+   }
+}
+
+/// Persisted user configuration exposing all Vigilia screen saver controls.
 public struct VigiliaSettings: Codable, Sendable, Equatable {
    /// Default local Vigilia daemon base URL.
    public static let defaultDaemonURL = "http://127.0.0.1:19773"
-   /// Standard smooth frame rate.
+   /// Standard native VSync refresh marker (unlocks up to 120 Hz ProMotion on macOS).
    public static let standardFps = 60
    /// Eco / laptop battery-saving frame rate.
    public static let ecoFps = 30
@@ -31,13 +85,19 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
 
    /// Selected hardware color theme.
    public var paletteId: MetropolisPaletteID
+   /// Selected HUD telemetry density preset.
+   public var hudDensity: HudDensityPreset
+   /// Enables floating 3D hero building telemetry callouts.
+   public var showBuildingCallouts: Bool
+   /// Enables the per-display top-right live FPS and EDR/SDR counter.
+   public var showFpsCounter: Bool
    /// Enables Public/Redacted Mode (hides hostnames, project names, and code details).
    public var redactedMode: Bool
    /// Multi-monitor camera assignment policy.
    public var multiMonitorMode: MultiMonitorMode
    /// Base URL for the local Vigilia telemetry daemon.
    public var daemonUrl: String
-   /// Target refresh rate (`60` for smooth or `30` for Eco mode).
+   /// Target refresh rate (`60` for Native Refresh / VSync or `30` for Eco mode).
    public var targetFps: Int
    /// Enables synthetic fleet Demo Mode preview without requiring a live daemon.
    public var demoMode: Bool
@@ -45,6 +105,9 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
    /// Creates a `VigiliaSettings` configuration with validated values.
    public init(
       paletteId: MetropolisPaletteID = .gibsonCobalt,
+      hudDensity: HudDensityPreset = .missionControl,
+      showBuildingCallouts: Bool = true,
+      showFpsCounter: Bool = false,
       redactedMode: Bool = false,
       multiMonitorMode: MultiMonitorMode = .roleAware,
       daemonUrl: String = VigiliaSettings.defaultDaemonURL,
@@ -52,6 +115,9 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
       demoMode: Bool = false
    ) {
       self.paletteId = paletteId
+      self.hudDensity = hudDensity
+      self.showBuildingCallouts = showBuildingCallouts
+      self.showFpsCounter = showFpsCounter
       self.redactedMode = redactedMode
       self.multiMonitorMode = multiMonitorMode
       self.daemonUrl = Self.sanitizedDaemonURL(daemonUrl)
@@ -94,6 +160,9 @@ public struct VigiliaSettingsStore: Sendable {
    /// Storage keys used when serializing `VigiliaSettings` fields into `UserDefaults`.
    private enum Keys {
       static let paletteId = "vigilia.paletteId"
+      static let hudDensity = "vigilia.hudDensity"
+      static let showBuildingCallouts = "vigilia.showBuildingCallouts"
+      static let showFpsCounter = "vigilia.showFpsCounter"
       static let redactedMode = "vigilia.redactedMode"
       static let multiMonitorMode = "vigilia.multiMonitorMode"
       static let daemonUrl = "vigilia.daemonUrl"
@@ -113,6 +182,10 @@ public struct VigiliaSettingsStore: Sendable {
       let store = defaults ?? resolvedDefaults()
       let paletteRaw = store.string(forKey: Keys.paletteId) ?? MetropolisPaletteID.gibsonCobalt.rawValue
       let palette = MetropolisPaletteID(rawValue: paletteRaw) ?? .gibsonCobalt
+      let densityRaw = store.string(forKey: Keys.hudDensity) ?? HudDensityPreset.missionControl.rawValue
+      let hudDensity = HudDensityPreset(rawValue: densityRaw) ?? .missionControl
+      let showCallouts = store.object(forKey: Keys.showBuildingCallouts) as? Bool ?? true
+      let showFps = store.object(forKey: Keys.showFpsCounter) as? Bool ?? false
       let redacted = store.bool(forKey: Keys.redactedMode)
       let monitorRaw = store.string(forKey: Keys.multiMonitorMode) ?? MultiMonitorMode.roleAware.rawValue
       let monitorMode = MultiMonitorMode(rawValue: monitorRaw) ?? .roleAware
@@ -122,6 +195,9 @@ public struct VigiliaSettingsStore: Sendable {
 
       return VigiliaSettings(
          paletteId: palette,
+         hudDensity: hudDensity,
+         showBuildingCallouts: showCallouts,
+         showFpsCounter: showFps,
          redactedMode: redacted,
          multiMonitorMode: monitorMode,
          daemonUrl: daemonUrl,
@@ -134,6 +210,9 @@ public struct VigiliaSettingsStore: Sendable {
    public func save(_ settings: VigiliaSettings, to defaults: UserDefaults? = nil) {
       let store = defaults ?? resolvedDefaults()
       store.set(settings.paletteId.rawValue, forKey: Keys.paletteId)
+      store.set(settings.hudDensity.rawValue, forKey: Keys.hudDensity)
+      store.set(settings.showBuildingCallouts, forKey: Keys.showBuildingCallouts)
+      store.set(settings.showFpsCounter, forKey: Keys.showFpsCounter)
       store.set(settings.redactedMode, forKey: Keys.redactedMode)
       store.set(settings.multiMonitorMode.rawValue, forKey: Keys.multiMonitorMode)
       store.set(VigiliaSettings.sanitizedDaemonURL(settings.daemonUrl), forKey: Keys.daemonUrl)

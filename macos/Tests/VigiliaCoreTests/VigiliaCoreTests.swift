@@ -151,8 +151,20 @@ struct VigiliaCoreTests {
       defer { defaults?.removePersistentDomain(forName: suite) }
 
       let store = VigiliaSettingsStore(suiteName: suite)
+      let defaultsLoaded = store.load(from: defaults)
+      #expect(defaultsLoaded.hudDensity == .missionControl)
+      #expect(defaultsLoaded.showBuildingCallouts == true)
+      #expect(defaultsLoaded.showFpsCounter == false)
+      #expect(HudDensityPreset.missionControl.next == .compact)
+      #expect(HudDensityPreset.compact.next == .cinematic)
+      #expect(HudDensityPreset.cinematic.next == .pure3D)
+      #expect(HudDensityPreset.pure3D.next == .missionControl)
+
       let original = VigiliaSettings(
          paletteId: .amberCRT,
+         hudDensity: .compact,
+         showBuildingCallouts: false,
+         showFpsCounter: true,
          redactedMode: true,
          multiMonitorMode: .mirror,
          daemonUrl: "http://127.0.0.1:19888",
@@ -162,6 +174,9 @@ struct VigiliaCoreTests {
       store.save(original, to: defaults)
       let restored = store.load(from: defaults)
       #expect(restored == original)
+      #expect(restored.hudDensity == .compact)
+      #expect(restored.showBuildingCallouts == false)
+      #expect(restored.showFpsCounter == true)
       #expect(restored.streamURL()?.absoluteString == "http://127.0.0.1:19888/v1/stream?redacted=1")
    }
 

@@ -8,7 +8,7 @@ Cross-platform **Windows (Direct3D 11 + Direct2D)** and **macOS (Metal 3 + CoreT
 
 | | |
 | --- | --- |
-| **Version** | `0.2.2` |
+| **Version** | `0.3.0` |
 | **Platforms** | Windows 10/11 (`x64`) · macOS 14+ (`Apple Silicon`) |
 | **Privacy** | 100% local · Zero AI tokens · No admin/root required |
 
@@ -17,14 +17,14 @@ Cross-platform **Windows (Direct3D 11 + Direct2D)** and **macOS (Metal 3 + CoreT
 Download the latest installer from the **[Releases](../../releases/latest)** page:
 
 ### Windows
-1. Download **`Vigilia-0.2.2-Windows-Setup.exe`**.
+1. Download **`Vigilia-0.3.0-Windows-Setup.exe`**.
 2. Double-click to run the standard Windows Setup wizard.
    - Installs Vigilia and the local telemetry service for your user account (no administrator prompt required).
    - Sets **Vigilia** as your active Windows screen saver automatically.
    - Uninstall anytime from **Windows Settings → Apps → Installed Apps**.
 
 ### macOS
-1. Download **`Vigilia-0.2.2-macOS.pkg`** (or **`Vigilia-0.2.2-macOS.dmg`** and double-click **Install Vigilia.pkg**).
+1. Download **`Vigilia-0.3.0-macOS.pkg`** (or **`Vigilia-0.3.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
 2. Follow the standard macOS Installer wizard (no administrator password required).
 3. Open **System Settings → Screen Saver** and select **Vigilia**.
 

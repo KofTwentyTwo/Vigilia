@@ -4,6 +4,28 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-11
+
+### Added
+- **HUD Density Presets & Granular Visibility Controls (Windows & macOS 1:1 Parity):**
+  - Added a 4-mode **HUD Density** selector to Windows Settings (`SettingsForm`) and macOS Options (`ConfigureSheetController`):
+    - **Mission Control (Full Telemetry)** (`mission_control`, default): full roaming 4-band telemetry veil + floating hero spire callouts.
+    - **Compact (Slim Telemetry)** (`compact`): streamlined ~44% × 38% overlay (Mission Digest, Fleet Telemetry, up to 2 Active Agents, up to 6 Live Ops rows) + hero spire callouts.
+    - **Cinematic (Spire Callouts Only)** (`cinematic`): hides the roaming telemetry veil while keeping 3D floating hero spire callouts.
+    - **Pure 3D (No HUD)** (`pure_3d`): pure uncluttered 3D Mainframe Metropolis with zero telemetry HUD.
+  - Added independent **Show Building Callouts** (default `true`) and **Show FPS / HDR (EDR) Counter** (default `false`, per-display top-right) toggles across both platforms.
+  - Added interactive **`H`** hotkey in Windowed / `Vigilia Preview.app` mode to cycle HUD density presets live with updated hotkey legend indicator.
+- **macOS 120 Hz ProMotion Unlock:** `VigiliaScreenSaverView` and `Vigilia Preview.app` now run at the display's native refresh rate (`screen.maximumFramesPerSecond`, up to 120 Hz ProMotion) when **Native Refresh (VSync)** is selected.
+
+### Changed
+- **1:1 Cross-Platform HUD Layout & Typography Polish:**
+  - Standardized canonical roaming overlay band order across Windows and macOS (`Mission Digest → Fleet Telemetry Strip → Active Agents → Live Ops Stream`) and removed the macOS-only upper-sky code columns.
+  - Standardized the daemon disconnected status banner on both platforms to a centered top amber `"DAEMON LINK LOST — RECONNECTING"` indicator (suppressed in `Pure 3D` and Demo Mode).
+  - Lifted contrast on secondary typography (fleet memory readout, ops stream timestamps, active agent model tails, and preview hotkey legend) while keeping the glassless feathered dark veil.
+  - Added soft feathered drop-scrims behind floating Hero Spire Callouts for crisp legibility over bright HDR skyline highlights without hard card borders.
+  - Replaced abrupt callout hiding (Windows) and vertical hoisting (macOS) with smooth ~0.25s per-slot ease-in/out opacity fades whenever a callout crosses the roaming overlay exclusion zone or collides with a sibling spire.
+  - Renamed the `"60 FPS"` frame-rate option to **`"Native Refresh (VSync)"`** alongside **`"30 FPS Eco"`** while preserving full backwards compatibility with stored settings.
+
 ## [0.2.2] - 2026-12-11
 
 ### Fixed

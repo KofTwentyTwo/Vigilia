@@ -112,7 +112,10 @@ internal static class Program
             redacted,
             forceBottleneckSpike: false,
             forceNightWatch: false,
-            showDevHotkeys: true);
+            showDevHotkeys: true,
+            hudDensity: settings.ResolvedHudDensity,
+            showBuildingCallouts: settings.ShowBuildingCallouts,
+            showFpsCounter: true);
       }
       finally
       {
@@ -272,7 +275,10 @@ internal static class Program
             redacted,
             settings.NormalizedFps,
             fontFamily,
-            requestExit));
+            requestExit,
+            initialHudDensity: settings.ResolvedHudDensity,
+            showBuildingCallouts: settings.ShowBuildingCallouts,
+            showFpsCounter: settings.ShowFpsCounter));
          return;
       }
 
@@ -291,7 +297,10 @@ internal static class Program
             settings.NormalizedFps,
             fontFamily,
             requestExit,
-            options.CameraOverride);
+            options.CameraOverride,
+            settings.ResolvedHudDensity,
+            settings.ShowBuildingCallouts,
+            settings.ShowFpsCounter);
          windowedForm.FormClosed += (_, _) => requestExit();
          forms.Add(windowedForm);
          return;
@@ -337,7 +346,10 @@ internal static class Program
             redacted,
             settings.NormalizedFps,
             fontFamily,
-            requestExit);
+            requestExit,
+            initialHudDensity: settings.ResolvedHudDensity,
+            showBuildingCallouts: settings.ShowBuildingCallouts,
+            showFpsCounter: settings.ShowFpsCounter);
          fsForm.FormClosed += (_, _) => requestExit();
          forms.Add(fsForm);
       }

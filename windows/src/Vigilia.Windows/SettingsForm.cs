@@ -8,7 +8,7 @@ namespace Vigilia.Windows;
 internal sealed class SettingsForm : Form
 {
    private const int FormWidth = 460;
-   private const int FormHeight = 344;
+   private const int FormHeight = 452;
    private const float BaseFontSize = 9.5f;
    private const float HeaderFontSize = 10.5f;
    private const int LeftMargin = 22;
@@ -16,11 +16,14 @@ internal sealed class SettingsForm : Form
    private const int HeaderWidth = 416;
    private const int HeaderHeight = 24;
    private const int ThemeRowY = 54;
-   private const int MultiMonitorRowY = 94;
-   private const int DaemonUrlRowY = 134;
-   private const int FpsRowY = 174;
-   private const int RedactedRowY = 216;
-   private const int DemoModeRowY = 248;
+   private const int HudDensityRowY = 94;
+   private const int MultiMonitorRowY = 134;
+   private const int DaemonUrlRowY = 174;
+   private const int FpsRowY = 214;
+   private const int CalloutsRowY = 256;
+   private const int FpsCounterRowY = 288;
+   private const int RedactedRowY = 320;
+   private const int DemoModeRowY = 352;
    private const int InputColumnX = 176;
    private const int InputVerticalOffset = -3;
    private const int InputWidth = 260;
@@ -31,7 +34,7 @@ internal sealed class SettingsForm : Form
    private const int CheckBoxHeight = 24;
    private const int SaveButtonX = 256;
    private const int CancelButtonX = 350;
-   private const int ActionButtonY = 294;
+   private const int ActionButtonY = 402;
    private const int ActionButtonWidth = 86;
    private const int ActionButtonHeight = 30;
    private const int DefaultOptionIndex = 0;
@@ -53,6 +56,9 @@ internal sealed class SettingsForm : Form
    private static readonly Color s_cancelButtonBorderColor = Color.FromArgb(62, 86, 112);
 
    private readonly ComboBox _themeCombo;
+   private readonly ComboBox _hudDensityCombo;
+   private readonly CheckBox _calloutsCheck;
+   private readonly CheckBox _fpsCounterCheck;
    private readonly CheckBox _redactedCheck;
    private readonly ComboBox _multiMonitorCombo;
    private readonly TextBox _daemonUrlText;
@@ -68,9 +74,12 @@ internal sealed class SettingsForm : Form
 
       AddHeaderTitle();
       _themeCombo = AddThemeControl(currentSettings, ThemeRowY);
+      _hudDensityCombo = AddHudDensityControl(currentSettings, HudDensityRowY);
       _multiMonitorCombo = AddMultiMonitorControl(currentSettings, MultiMonitorRowY);
       _daemonUrlText = AddDaemonUrlControl(currentSettings, DaemonUrlRowY);
       _fpsCombo = AddFpsControl(currentSettings, FpsRowY);
+      _calloutsCheck = AddCheckControl("Show Building Callouts (floating 3D tower labels)", CalloutsRowY, currentSettings.ShowBuildingCallouts);
+      _fpsCounterCheck = AddCheckControl("Show FPS / HDR Counter (per-display top-right readout)", FpsCounterRowY, currentSettings.ShowFpsCounter);
       _redactedCheck = AddCheckControl("Public / Redacted Mode (mask hostnames, branches & ops)", RedactedRowY, currentSettings.RedactedMode);
       _demoModeCheck = AddCheckControl("Demo Mode Preview (built-in synthetic fleet telemetry)", DemoModeRowY, currentSettings.DemoMode);
       AddActionButtons();
@@ -84,6 +93,9 @@ internal sealed class SettingsForm : Form
       string paletteId = _themeCombo.SelectedItem is PaletteItem item
          ? item.Id
          : CyberdeckPalette.GibsonCobalt.Id;
+      HudDensityPreset hudPreset = _hudDensityCombo.SelectedItem is HudDensityItem densityItem
+         ? densityItem.Preset
+         : HudDensityPreset.MissionControl;
 
       string daemonUrl = string.IsNullOrWhiteSpace(_daemonUrlText.Text)
          ? DefaultDaemonUrl
@@ -92,6 +104,9 @@ internal sealed class SettingsForm : Form
       return new VigiliaSettings
       {
          PaletteId = paletteId,
+         HudDensity = VigiliaSettings.ToConfigValue(hudPreset),
+         ShowBuildingCallouts = _calloutsCheck.Checked,
+         ShowFpsCounter = _fpsCounterCheck.Checked,
          RedactedMode = _redactedCheck.Checked,
          MultiMonitorMode = _multiMonitorCombo.SelectedIndex == SecondaryOptionIndex ? "mirror" : "role_aware",
          DaemonUrl = daemonUrl,
@@ -164,6 +179,37 @@ internal sealed class SettingsForm : Form
    }
 
    /// <summary>
+   /// Adds the HUD telemetry density preset selector combo box and selects the currently configured preset.
+   /// </summary>
+   private ComboBox AddHudDensityControl(VigiliaSettings currentSettings, int y)
+   {
+      AddFieldLabel("HUD Density", LeftMargin, y);
+      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
+      combo.Items.Add(new HudDensityItem(HudDensityPreset.MissionControl, "Mission Control (Full Telemetry)"));
+      combo.Items.Add(new HudDensityItem(HudDensityPreset.Compact, "Compact (Slim Telemetry)"));
+      combo.Items.Add(new HudDensityItem(HudDensityPreset.Cinematic, "Cinematic (Spire Callouts Only)"));
+      combo.Items.Add(new HudDensityItem(HudDensityPreset.Pure3D, "Pure 3D (No HUD)"));
+
+      HudDensityPreset activePreset = currentSettings.ResolvedHudDensity;
+      for(int i = 0; i < combo.Items.Count; i++)
+      {
+         if(combo.Items[i] is HudDensityItem item && item.Preset == activePreset)
+         {
+            combo.SelectedIndex = i;
+            break;
+         }
+      }
+
+      if(combo.SelectedIndex < DefaultOptionIndex)
+      {
+         combo.SelectedIndex = DefaultOptionIndex;
+      }
+
+      Controls.Add(combo);
+      return combo;
+   }
+
+   /// <summary>
    /// Adds the multi-monitor layout selector combo box.
    /// </summary>
    private ComboBox AddMultiMonitorControl(VigiliaSettings currentSettings, int y)
@@ -203,7 +249,7 @@ internal sealed class SettingsForm : Form
    {
       AddFieldLabel("Frame Rate", LeftMargin, y);
       ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
-      combo.Items.Add("60 FPS");
+      combo.Items.Add("Native Refresh (VSync)");
       combo.Items.Add("30 FPS Eco");
       combo.SelectedIndex = currentSettings.NormalizedFps <= EcoFpsThreshold ? SecondaryOptionIndex : DefaultOptionIndex;
       Controls.Add(combo);
@@ -291,6 +337,17 @@ internal sealed class SettingsForm : Form
          BackColor = s_inputBackColor,
          ForeColor = s_formForeColor,
       };
+   }
+
+   /// <summary>
+   /// Represents a selectable HUD density preset entry in the HUD Density drop-down list.
+   /// </summary>
+   private sealed record HudDensityItem(HudDensityPreset Preset, string DisplayName)
+   {
+      /// <summary>
+      /// Returns the human-readable HUD density name for display inside the combo box.
+      /// </summary>
+      public override string ToString() => DisplayName;
    }
 
    /// <summary>
