@@ -264,17 +264,32 @@ public static class MetropolisSceneBuilder
    private const float DefaultCongestionSpikeThreshold = 0.25f;
 
    private const uint MistPlumeSeed = 44112u;
-   private const int TotalMistPlumeCount = 8;
-   private const int PerimeterMistPlumeCount = 4;
-   private const float MistPlumeMinRadius = 48f;
-   private const float MistPlumeRadiusSpan = 96f;
-   private const float MistPlumeMinHeight = 6f;
-   private const float MistPlumeHeightSpan = 5f;
-   private const float MistPlumeCenterOffsetZ = 24f;
-   private const float MistPlumeMinScale = 26f;
-   private const float MistPlumeScaleSpan = 18f;
+   private const int TotalMistPlumeCount = 28;
+   private const int PerimeterMistPlumeCount = 18;
+   private const float MistPlumeMinRadius = 18f;
+   private const float MistPlumeRadiusSpan = 112f;
+   private const float MistPlumeMinHeight = 5.2f;
+   private const float MistPlumeHeightSpan = 7.6f;
+   private const float MistPlumeCenterOffsetZ = 22f;
+   private const float MistPlumeMinScale = 52f;
+   private const float MistPlumeScaleSpan = 36f;
    private const float MistPlumeSeedBase = 20f;
    private const float MistPlumeSeedStep = 2.13f;
+
+   private const float WaterLevelBaseY = 2.2f;
+   private const float IdleFleetSeaLoad = 0.08f;
+   private const float SpikeMinFleetSeaLoad = 0.94f;
+   private const float SpikeTriggerThreshold = 0.5f;
+   private const float FleetAvgLoadWeight = 0.72f;
+   private const float FleetPeakLoadWeight = 0.28f;
+   private const float SatelliteFootprintHalf = 4.35f;
+   private const float LatticeFootprintHalf = 6.0f;
+   private const float WorkstationFootprintHalf = 8.05f;
+   private const float MonolithFootprintHalf = 7.85f;
+   private const float SpireFootprintHalf = 7.25f;
+   private const float GatewayFootprintHalfW = 8.20f;
+   private const float GatewayFootprintHalfD = 6.10f;
+   private const float OuterRimFootprintHalf = 7.10f;
 
    private const float CubicBezierWeight = 3f;
    private const float CubicBezierTangentMidWeight = 6f;
@@ -316,10 +331,16 @@ public static class MetropolisSceneBuilder
 
    private static readonly MistPlumeSpec[] s_heroMistPlumes =
    [
-      new(new Vector3(-66f, 9f, -18f), 38f, "crimson", 0.0f),
-      new(new Vector3(0f, 8f, -6f), 34f, "bright", 4.11f),
-      new(new Vector3(64f, 8f, -16f), 34f, "secondary", 8.22f),
-      new(new Vector3(16f, 10f, -72f), 38f, "fog", 10.96f),
+      new(new Vector3(-66f, 8.2f, -18f), 68f, "crimson", 0.0f),
+      new(new Vector3(-58f, 6.2f, -4f), 62f, "fog", 2.15f),
+      new(new Vector3(0f, 7.6f, -2f), 66f, "bright", 4.11f),
+      new(new Vector3(4f, 6.4f, 14f), 60f, "fog", 6.28f),
+      new(new Vector3(64f, 8.0f, -16f), 66f, "secondary", 8.22f),
+      new(new Vector3(54f, 6.0f, -2f), 60f, "fog", 9.65f),
+      new(new Vector3(16f, 8.8f, -72f), 72f, "fog", 10.96f),
+      new(new Vector3(-34f, 6.6f, 10f), 64f, "fog", 13.47f),
+      new(new Vector3(34f, 6.8f, 12f), 64f, "fog", 16.83f),
+      new(new Vector3(-22f, 7.2f, -34f), 68f, "fog", 18.41f),
    ];
 
    private static readonly TowerSectionSpec[] s_workstationSections =
@@ -430,6 +451,97 @@ public static class MetropolisSceneBuilder
       (60.0f, 0.95f),
       (64.0f, 0.65f),
    ];
+
+   /// <summary>
+   /// Gets the mean ocean water elevation in world units so all tower bases sit submerged below deep wave troughs.
+   /// </summary>
+   public static float OceanWaterLevelY => WaterLevelBaseY;
+
+   /// <summary>
+   /// Computes the aggregate fleet compute load in [0, 1] across all online, non-standby machines to drive ocean sea state.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <param name="spikeAmp">Active manual bottleneck spike amplitude in [0, 1].</param>
+   /// <returns>Normalized aggregate sea-roughness target in [0, 1].</returns>
+   public static float ComputeAggregateFleetLoad(IReadOnlyList<MetropolisHeroBinding> bindings, float spikeAmp)
+   {
+      float sum = 0f;
+      float peak = 0f;
+      int activeCount = 0;
+
+      for(int i = 0; i < bindings.Count; i++)
+      {
+         MetropolisHeroBinding b = bindings[i];
+         if(b.IsSatellite || b.IsOffline || string.Equals(b.Tone, "standby", StringComparison.Ordinal))
+         {
+            continue;
+         }
+
+         float load = Math.Clamp(b.LoadFactor, 0f, 1f);
+         sum += load;
+         peak = MathF.Max(peak, load);
+         activeCount++;
+      }
+
+      float raw = activeCount > 0
+         ? Math.Clamp(((sum / activeCount) * FleetAvgLoadWeight) + (peak * FleetPeakLoadWeight), 0f, 1f)
+         : IdleFleetSeaLoad;
+      return spikeAmp > SpikeTriggerThreshold ? MathF.Max(raw, SpikeMinFleetSeaLoad) : raw;
+   }
+
+   /// <summary>
+   /// Packs exact world-space base footprint boxes <c>(centerX, centerZ, halfWidth, halfDepth)</c> for every bound tower and pavilion
+   /// so the ocean shader computes authentic wave run-up, reflections, and crashing surf at every building perimeter.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <param name="destination">Output span receiving packed footprint vectors.</param>
+   /// <returns>The number of populated building footprints written into <paramref name="destination"/>.</returns>
+   public static int PackBuildingFootprints(IReadOnlyList<MetropolisHeroBinding> bindings, Span<Vector4> destination)
+   {
+      destination.Clear();
+      int count = Math.Min(bindings.Count, destination.Length);
+      for(int i = 0; i < count; i++)
+      {
+         MetropolisHeroBinding b = bindings[i];
+         MetropolisHeroSlot slot = b.Slot;
+         float halfW;
+         float halfD;
+         if(b.IsSatellite)
+         {
+            halfW = SatelliteFootprintHalf;
+            halfD = SatelliteFootprintHalf;
+         }
+         else
+         {
+            float ws = Math.Clamp(slot.Radius / ReferenceTowerRadius, MinWidthScale, MaxWidthScale);
+            (halfW, halfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, b.IsOffline, ws);
+         }
+
+         destination[i] = new Vector4(slot.Position.X, slot.Position.Z, halfW, halfD);
+      }
+
+      return count;
+   }
+
+   /// <summary>
+   /// Resolves the waterline horizontal half-extents for a fleet citadel slot scaled by <paramref name="widthScale"/>.
+   /// </summary>
+   private static (float HalfWidth, float HalfDepth) ResolveTowerFootprintHalfExtents(int slotIndex, bool isOffline, float widthScale)
+   {
+      if(isOffline)
+      {
+         return (LatticeFootprintHalf * widthScale, LatticeFootprintHalf * widthScale);
+      }
+
+      return slotIndex switch
+      {
+         SlotIndexWorkstation => (WorkstationFootprintHalf * widthScale, WorkstationFootprintHalf * widthScale),
+         SlotIndexComputeMonolith => (MonolithFootprintHalf * widthScale, MonolithFootprintHalf * widthScale),
+         SlotIndexCrystallineSpire => (SpireFootprintHalf * widthScale, SpireFootprintHalf * widthScale),
+         SlotIndexGatewayFortress => (GatewayFootprintHalfW * widthScale, GatewayFootprintHalfD * widthScale),
+         _ => (OuterRimFootprintHalf * widthScale, OuterRimFootprintHalf * widthScale),
+      };
+   }
 
    /// <summary>
    /// Gets the ordered anchor slot templates reserved for fleet host towers.

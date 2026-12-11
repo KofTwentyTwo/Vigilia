@@ -708,26 +708,50 @@ public enum MetropolisSceneMath {
       GodRaySpec(basePosition: SIMD3<Float>(26.0, 12.0, -30.0), width: 13.0, height: 180.0, leanX: 0.46, intensity: 0.58)
    ]
 
-   /// Seed, distribution, and placement constants for deterministic atmospheric mist plumes.
+   /// Mean ocean water elevation in world units so all tower bases sit submerged below deep wave troughs.
+   public static let oceanWaterLevelY: Float = 2.2
+
+   /// Seed, distribution, and placement constants for deterministic atmospheric mist plumes and ocean footprint packing.
    private enum AtmosphereConstants {
       static let mistSeed: UInt32 = 44_112
-      static let proceduralMistCount = 4
+      static let proceduralMistCount = 18
       static let fullCircleRadians: Float = Float.pi * 2.0
-      static let mistDistanceBase: Float = 48.0
-      static let mistDistanceRange: Float = 96.0
-      static let mistHeightBase: Float = 6.0
-      static let mistHeightRange: Float = 5.0
-      static let mistCenterOffsetZ: Float = -24.0
-      static let mistScaleBase: Float = 26.0
-      static let mistScaleRange: Float = 18.0
+      static let mistDistanceBase: Float = 18.0
+      static let mistDistanceRange: Float = 112.0
+      static let mistHeightBase: Float = 5.2
+      static let mistHeightRange: Float = 7.6
+      static let mistCenterOffsetZ: Float = -22.0
+      static let mistScaleBase: Float = 52.0
+      static let mistScaleRange: Float = 36.0
       static let mistProceduralSeedBase: Float = 20.0
       static let mistProceduralSeedStep: Float = 2.13
 
+      static let idleFleetSeaLoad: Float = 0.08
+      static let spikeMinFleetSeaLoad: Float = 0.94
+      static let spikeTriggerThreshold: Float = 0.5
+      static let fleetAvgLoadWeight: Float = 0.72
+      static let fleetPeakLoadWeight: Float = 0.28
+      static let satelliteSlotThreshold = 10
+      static let satelliteFootprintHalf: Float = 4.35
+      static let latticeFootprintHalf: Float = 6.0
+      static let workstationFootprintHalf: Float = 8.05
+      static let monolithFootprintHalf: Float = 7.85
+      static let spireFootprintHalf: Float = 7.25
+      static let gatewayFootprintHalfW: Float = 8.20
+      static let gatewayFootprintHalfD: Float = 6.10
+      static let outerRimFootprintHalf: Float = 7.10
+
       static let presetMistPlumes: [MistPlumeSpec] = [
-         MistPlumeSpec(position: SIMD3<Float>(-66.0, 9.0, -18.0), scale: 38.0, tint: .crimson, seed: 0.0),
-         MistPlumeSpec(position: SIMD3<Float>(0.0, 8.0, -6.0), scale: 34.0, tint: .bright, seed: 4.11),
-         MistPlumeSpec(position: SIMD3<Float>(64.0, 8.0, -16.0), scale: 34.0, tint: .secondary, seed: 8.22),
-         MistPlumeSpec(position: SIMD3<Float>(16.0, 10.0, -72.0), scale: 38.0, tint: .fog, seed: 10.96)
+         MistPlumeSpec(position: SIMD3<Float>(-66.0, 8.2, -18.0), scale: 68.0, tint: .crimson, seed: 0.0),
+         MistPlumeSpec(position: SIMD3<Float>(-58.0, 6.2, -4.0), scale: 62.0, tint: .fog, seed: 2.15),
+         MistPlumeSpec(position: SIMD3<Float>(0.0, 7.6, -2.0), scale: 66.0, tint: .bright, seed: 4.11),
+         MistPlumeSpec(position: SIMD3<Float>(4.0, 6.4, 14.0), scale: 60.0, tint: .fog, seed: 6.28),
+         MistPlumeSpec(position: SIMD3<Float>(64.0, 8.0, -16.0), scale: 66.0, tint: .secondary, seed: 8.22),
+         MistPlumeSpec(position: SIMD3<Float>(54.0, 6.0, -2.0), scale: 60.0, tint: .fog, seed: 9.65),
+         MistPlumeSpec(position: SIMD3<Float>(16.0, 8.8, -72.0), scale: 72.0, tint: .fog, seed: 10.96),
+         MistPlumeSpec(position: SIMD3<Float>(-34.0, 6.6, 10.0), scale: 64.0, tint: .fog, seed: 13.47),
+         MistPlumeSpec(position: SIMD3<Float>(34.0, 6.8, 12.0), scale: 64.0, tint: .fog, seed: 16.83),
+         MistPlumeSpec(position: SIMD3<Float>(-22.0, 7.2, -34.0), scale: 68.0, tint: .fog, seed: 18.41)
       ]
    }
 
@@ -803,6 +827,69 @@ public enum MetropolisSceneMath {
          )
       }
       return list
+   }
+
+   /// Computes the aggregate fleet compute load in `[0, 1]` across all online, non-standby machines to drive ocean sea state.
+   public static func computeAggregateFleetLoad(bindings: [HeroCitadelBinding], spikeAmp: Float) -> Float {
+      var sum: Float = 0.0
+      var peak: Float = 0.0
+      var activeCount = 0
+
+      for binding in bindings {
+         if binding.slotIndex >= AtmosphereConstants.satelliteSlotThreshold || binding.isOffline || binding.isStandby {
+            continue
+         }
+         let load = min(1.0, max(0.0, binding.normalizedLoad))
+         sum += load
+         peak = max(peak, load)
+         activeCount += 1
+      }
+
+      let raw: Float = activeCount > 0
+         ? min(1.0, max(0.0, (sum / Float(activeCount)) * AtmosphereConstants.fleetAvgLoadWeight + peak * AtmosphereConstants.fleetPeakLoadWeight))
+         : AtmosphereConstants.idleFleetSeaLoad
+      return spikeAmp > AtmosphereConstants.spikeTriggerThreshold ? max(raw, AtmosphereConstants.spikeMinFleetSeaLoad) : raw
+   }
+
+   /// Packs exact world-space building base footprint boxes `(centerX, centerZ, halfWidth, halfDepth)` for ocean wave-crash collision.
+   public static func packBuildingFootprints(bindings: [HeroCitadelBinding], maxCount: Int = 16) -> (footprints: [SIMD4<Float>], activeCount: Int) {
+      var packed = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: maxCount)
+      let count = min(bindings.count, maxCount)
+      for idx in 0..<count {
+         let binding = bindings[idx]
+         let halfW: Float
+         let halfD: Float
+         if binding.slotIndex >= AtmosphereConstants.satelliteSlotThreshold {
+            halfW = AtmosphereConstants.satelliteFootprintHalf
+            halfD = AtmosphereConstants.satelliteFootprintHalf
+         } else {
+            let ws = min(HardwareScaleConstants.maxWidthScale, max(HardwareScaleConstants.minWidthScale, binding.radius / HeroCitadelBinding.defaultRadius))
+            if binding.isOffline {
+               halfW = AtmosphereConstants.latticeFootprintHalf * ws
+               halfD = AtmosphereConstants.latticeFootprintHalf * ws
+            } else {
+               switch binding.slotIndex {
+               case 0:
+                  halfW = AtmosphereConstants.workstationFootprintHalf * ws
+                  halfD = AtmosphereConstants.workstationFootprintHalf * ws
+               case 1:
+                  halfW = AtmosphereConstants.monolithFootprintHalf * ws
+                  halfD = AtmosphereConstants.monolithFootprintHalf * ws
+               case 2:
+                  halfW = AtmosphereConstants.spireFootprintHalf * ws
+                  halfD = AtmosphereConstants.spireFootprintHalf * ws
+               case 3:
+                  halfW = AtmosphereConstants.gatewayFootprintHalfW * ws
+                  halfD = AtmosphereConstants.gatewayFootprintHalfD * ws
+               default:
+                  halfW = AtmosphereConstants.outerRimFootprintHalf * ws
+                  halfD = AtmosphereConstants.outerRimFootprintHalf * ws
+               }
+            }
+         }
+         packed[idx] = SIMD4<Float>(binding.position.x, binding.position.z, halfW, halfD)
+      }
+      return (packed, count)
    }
 
    // MARK: - Matrix & Projection Math (Metal Right-Handed NDC z in [0, 1])

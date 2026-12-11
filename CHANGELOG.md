@@ -4,6 +4,16 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+- **Load-Reactive 3D Gerstner Ocean & Crashing Building Surf (Windows & macOS 1:1 Parity):**
+  - Replaced the flat plaza floor with a 160×160 non-uniform concentric ocean mesh (`51,200` triangles) driven by 6 directional trochoidal Gerstner waves, 3 scrolling micro-capillary ripple octaves, Schlick Fresnel broken skyscraper reflections, backlit turquoise subsurface wave-crest glow, and moonlight/hero-spire specular glints.
+  - Added temporally smoothed **aggregate fleet load** (`ComputeAggregateFleetLoad` / `computeAggregateFleetLoad`) across all online machines to continuously drive the sea state from glassy calm nocturnal swells at idle to steep turbulent stormy seas with wind-whipped whitecaps when the fleet is heavily loaded (or during surge/spike).
+  - Packed exact per-building base footprints (`sdBox2D`, up to 16 active towers and workload pavilions) into the ocean shaders so waves physically surge upward against every building perimeter, radiate concentric reflected ripples, and break into cellular frothy whitewater surf and wet facade splash/spray along the submerged lower walls.
+- **Dense Billowing Volumetric Ground Fog Blanket:**
+  - Added multi-layered low-altitude ground fog blanketing the building bases (`Y = 2.2..30`) with turbulent scrolling height-fog dissolve, 28 premultiplied-alpha billowing sea-mist banks floating above the water, and a patchy swirling sea-fog veil so building bases dissolve mysteriously into mist while the churning ocean waves and crashing surf flow visibly underneath.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

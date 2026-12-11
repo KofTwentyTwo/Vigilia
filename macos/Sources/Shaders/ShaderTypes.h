@@ -58,7 +58,7 @@ typedef struct {
  * - flags:                x = mirror pass sign (+1 main, -1 reflection), y = telemetry spike amplitude,
  *                         z = night dimming factor, w = bottleneck peer load factor.
  * - skyZenithAndPadding:  xyz = sky zenith color, w = global luminance scale.
- * - skyHorizonAndPadding: xyz = sky horizon color, w = unused padding.
+ * - skyHorizonAndPadding: xyz = sky horizon color, w = temporally smoothed aggregate fleet load [0..1] driving ocean sea state.
  * - fogColorAndPadding:   xyz = base aerial perspective fog color, w = unused padding.
  * - metalBaseAndPadding:  xyz = base anodized titanium metal tint, w = unused padding.
  * - floorBaseAndPadding:  xyz = base wet obsidian plaza albedo, w = unused padding.
@@ -70,7 +70,7 @@ typedef struct {
  * - viewportAndDrift:     xy = viewport dimensions in pixels, zw = OLED anti-burn-in pixel drift offset.
  * - heroLoads0:           x = primary host load, y = bottleneck peer load, z = secondary peer load, w = tertiary peer load.
  * - heroLoads1:           x = offline lattice load, y = hot primary, z = hot bottleneck, w = hot secondary.
- * - heroBottleneckB:      x = hot tertiary, y = hot offline lattice, z/w = reserved padding.
+ * - heroBottleneckB:      x = hot tertiary, y = hot offline lattice, z = active building footprint count, w = reserved padding.
  */
 typedef struct {
    simd_float4x4 viewProjection;

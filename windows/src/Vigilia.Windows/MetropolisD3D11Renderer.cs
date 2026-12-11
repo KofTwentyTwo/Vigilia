@@ -53,7 +53,13 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private const int PreviewOverlayMinWidth = 320;
    private const uint FullscreenTriangleVertexCount = 3;
    private const uint QuadVertexCount = 6;
-   private const float FloorHalfExtent = 960f;
+   private const float FloorHalfExtent = 640f;
+   private const int OceanGridCells = 160;
+   private const float OceanGridLinearWeight = 0.34f;
+   private const float OceanGridCubicWeight = 0.66f;
+   private const int MaxBuildingFootprints = 16;
+   private const float FleetLoadRiseRate = 1.25f;
+   private const float FleetLoadDecayRate = 0.65f;
    private const int ConstantBufferAlignMask = 15;
    private const uint PreferredMsaaSampleCount = 2u;
    private const uint SingleSampleCount = 1u;
@@ -571,6 +577,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private ID3D11Buffer _hudSpriteCb = null!;
 
    private ID3D11Buffer _floorVb = null!;
+   private ID3D11Buffer _floorIb = null!;
+   private int _floorIndexCount;
    private ID3D11Buffer _fxQuadVb = null!;
    private ID3D11Buffer _packetQuadVb = null!;
    private ID3D11Buffer _packetInstanceVb = null!;
@@ -600,6 +608,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private string _dynamicTopologyKey = string.Empty;
    private int _activePacketCount;
    private readonly float[] _smoothedHot = new float[MaxTrackedHeroSlots];
+   private readonly Vector4[] _buildingFootprints = new Vector4[MaxBuildingFootprints];
+   private int _activeFootprintCount;
+   private float _smoothedFleetLoad;
    private float _lastElapsedSeconds = UnsetElapsedSeconds;
    private long _lastFpsTimestamp;
    private double _smoothedFps;
@@ -932,7 +943,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       MetropolisThemeColors theme = palette.ToMetropolisColors();
 
       IReadOnlyList<MetropolisHeroBinding> heroBindings = ResolveCachedHeroBindings(snapshot, redacted, forceBottleneckSpike);
-      UpdateSmoothedThermalEnvelopes(heroBindings, elapsedSeconds);
+      UpdateSmoothedThermalEnvelopes(heroBindings, elapsedSeconds, spikeAmp);
+      _activeFootprintCount = MetropolisSceneBuilder.PackBuildingFootprints(heroBindings, _buildingFootprints);
       EnsureDynamicWorld(heroBindings);
       UpdateDynamicPackets(heroBindings, elapsedSeconds, theme, spikeAmp, nightFactor);
 
@@ -1306,12 +1318,10 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _compositeCb = CreateConstantBuffer<CompositeConstants>();
       _hudSpriteCb = CreateConstantBuffer<HudSpriteConstants>();
 
-      Vector3[] floorVerts =
-      [
-         new(-FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, -FloorHalfExtent),
-         new(-FloorHalfExtent, 0f, FloorHalfExtent), new(FloorHalfExtent, 0f, -FloorHalfExtent), new(-FloorHalfExtent, 0f, -FloorHalfExtent),
-      ];
-      _floorVb = _device.CreateBuffer<Vector3>(floorVerts, BindFlags.VertexBuffer);
+      (Vector3[] oceanVerts, uint[] oceanIndices) = BuildOceanGridMesh();
+      _floorVb = _device.CreateBuffer<Vector3>(oceanVerts, BindFlags.VertexBuffer);
+      _floorIb = _device.CreateBuffer<uint>(oceanIndices, BindFlags.IndexBuffer);
+      _floorIndexCount = oceanIndices.Length;
 
       FxQuadVertex[] fxQuadVerts =
       [
@@ -1334,6 +1344,54 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          CpuAccessFlags.Write));
 
       CreateCalloutAtlasTexture();
+   }
+
+   /// <summary>
+   /// Generates a non-uniform concentric ocean mesh denser near the metropolis towers for crisp 3D Gerstner waves and crashing surf.
+   /// </summary>
+   private static (Vector3[] Vertices, uint[] Indices) BuildOceanGridMesh()
+   {
+      int stride = OceanGridCells + 1;
+      var verts = new Vector3[stride * stride];
+      float waterY = MetropolisSceneBuilder.OceanWaterLevelY;
+      float invHalfCells = 2.0f / OceanGridCells;
+
+      for(int iz = 0; iz <= OceanGridCells; iz++)
+      {
+         float tz = (iz * invHalfCells) - 1.0f;
+         float wz = tz * (OceanGridLinearWeight + (OceanGridCubicWeight * tz * tz)) * FloorHalfExtent;
+         int rowBase = iz * stride;
+         for(int ix = 0; ix <= OceanGridCells; ix++)
+         {
+            float tx = (ix * invHalfCells) - 1.0f;
+            float wx = tx * (OceanGridLinearWeight + (OceanGridCubicWeight * tx * tx)) * FloorHalfExtent;
+            verts[rowBase + ix] = new Vector3(wx, waterY, wz);
+         }
+      }
+
+      uint[] indices = new uint[OceanGridCells * OceanGridCells * (int)QuadVertexCount];
+      int cursor = 0;
+      for(int iz = 0; iz < OceanGridCells; iz++)
+      {
+         uint row0 = (uint)(iz * stride);
+         uint row1 = (uint)((iz + 1) * stride);
+         for(int ix = 0; ix < OceanGridCells; ix++)
+         {
+            uint ux = (uint)ix;
+            uint i00 = row0 + ux;
+            uint i10 = i00 + 1u;
+            uint i01 = row1 + ux;
+            uint i11 = i01 + 1u;
+            indices[cursor++] = i00;
+            indices[cursor++] = i01;
+            indices[cursor++] = i11;
+            indices[cursor++] = i00;
+            indices[cursor++] = i11;
+            indices[cursor++] = i10;
+         }
+      }
+
+      return (verts, indices);
    }
 
    /// <summary>
@@ -1548,7 +1606,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       {
          VP = vp,
          CamPosTime = new Vector4(camPos, time),
-         Params = new Vector4(mirrorY, spikeAmp, nightFactor, 0f),
+         Params = new Vector4(mirrorY, spikeAmp, nightFactor, _smoothedFleetLoad),
          SkyZenith = new Vector4(theme.SkyZenith, 1f),
          SkyHorizon = new Vector4(theme.SkyHorizon, 1f),
          FogColor = new Vector4(theme.FogColor, 1f),
@@ -1610,7 +1668,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       {
          VP = vp,
          CamPosTime = new Vector4(camPos, time),
-         Params = new Vector4(spikeAmp, nightFactor, 0f, 0f),
+         Params = new Vector4(spikeAmp, nightFactor, _smoothedFleetLoad, _activeFootprintCount),
          FloorBase = new Vector4(theme.FloorBase, 1f),
          SkyHorizon = new Vector4(theme.SkyHorizon, 1f),
          FogColor = new Vector4(theme.FogColor, 1f),
@@ -1619,6 +1677,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Secondary = new Vector4(theme.Secondary, 1f),
          Amber = new Vector4(theme.Amber, 1f),
          Crimson = new Vector4(theme.Crimson, 1f),
+         Footprints = BuildingFootprintBlock.FromSpan(_buildingFootprints),
       };
       _context.UpdateSubresource(in floorData, _floorCb);
       _context.VSSetConstantBuffer(0, _floorCb);
@@ -1628,7 +1687,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetSampler(0, _linearClampSampler);
       _context.PSSetSampler(1, _linearWrapSampler);
       _context.IASetVertexBuffer(VertexBufferSlot, _floorVb, (uint)Marshal.SizeOf<Vector3>());
-      _context.Draw(QuadVertexCount, 0);
+      _context.IASetIndexBuffer(_floorIb, Format.R32_UInt, 0);
+      _context.DrawIndexed((uint)_floorIndexCount, 0, 0);
       _context.PSSetShaderResource(0, null!);
       _context.PSSetShaderResource(1, null!);
    }
@@ -1826,12 +1886,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, ray.Intensity * (1.0f - (nightFactor * GodRayNightAttenuation)), theme.GodRayColor, theme.Bright, fxType: FxTypeGodRay);
       }
 
+      // Render billowing low-altitude ground fog banks with premultiplied alpha so they genuinely veil building bases above the ocean
+      _context.OMSetBlendState(_blendPremulAlpha);
       foreach(MistPlumeSpec mp in _scene.MistPlumes)
       {
          Vector3 tint = ResolveMistTint(mp.Tint, theme);
          Matrix4x4 model = MetropolisSceneBuilder.CreateBillboardMatrix(mp.Position, camPos, mp.Scale, mp.Scale * MistPlumeAspectRatio);
-         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, mp.Seed, tint, theme.SkyHorizon, fxType: FxTypeMistPlume);
+         DrawFxQuad(vp, model, camPos, mirrorY, time, spikeAmp, mp.Seed, tint, theme.FogColor, fxType: FxTypeMistPlume, fadeScale: 1.0f - (nightFactor * GodRayNightAttenuation));
       }
+
+      _context.OMSetBlendState(_blendAdditive);
    }
 
    /// <summary>
@@ -1857,7 +1921,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Params = new Vector4(mirrorY, time, spikeAmp, param),
          ColorAAndType = new Vector4(colorA, fxType),
          ColorB = new Vector4(colorB, fadeScale),
-         CamPos = new Vector4(camPos, 0f),
+         CamPos = new Vector4(camPos, _smoothedFleetLoad),
       };
       _context.UpdateSubresource(in fxData, _fxCb);
       _context.VSSetConstantBuffer(0, _fxCb);
@@ -1868,11 +1932,22 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    /// <summary>
    /// Smoothly integrates per-slot thermal envelopes with asymmetric warmup and cooldown time constants.
    /// </summary>
-   private void UpdateSmoothedThermalEnvelopes(IReadOnlyList<MetropolisHeroBinding> bindings, float elapsedSeconds)
+   private void UpdateSmoothedThermalEnvelopes(IReadOnlyList<MetropolisHeroBinding> bindings, float elapsedSeconds, float spikeAmp)
    {
       bool isFirstFrame = _lastElapsedSeconds < 0f;
       float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, ThermalMaxDeltaSeconds);
       _lastElapsedSeconds = elapsedSeconds;
+
+      float targetFleetLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp);
+      if(isFirstFrame)
+      {
+         _smoothedFleetLoad = targetFleetLoad;
+      }
+      else
+      {
+         float seaRate = targetFleetLoad > _smoothedFleetLoad ? FleetLoadRiseRate : FleetLoadDecayRate;
+         _smoothedFleetLoad += (targetFleetLoad - _smoothedFleetLoad) * (1.0f - MathF.Exp(-dt * seaRate));
+      }
 
       Span<float> targets = stackalloc float[MaxTrackedHeroSlots];
       for(int i = 0; i < bindings.Count; i++)
@@ -4105,6 +4180,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _ribbonVb?.Dispose();
       _ribbonIb?.Dispose();
       _floorVb.Dispose();
+      _floorIb.Dispose();
       _fxQuadVb.Dispose();
       _packetQuadVb.Dispose();
       _packetInstanceVb.Dispose();
@@ -4290,7 +4366,54 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    }
 
    /// <summary>
-   /// GPU constant buffer payload for the wet basalt/PCB floor shader.
+   /// Blittable 16-entry constant-buffer block carrying world-space building base footprints <c>(cx, cz, halfW, halfD)</c>.
+   /// </summary>
+   [StructLayout(LayoutKind.Sequential)]
+   private struct BuildingFootprintBlock
+   {
+      public Vector4 F0;
+      public Vector4 F1;
+      public Vector4 F2;
+      public Vector4 F3;
+      public Vector4 F4;
+      public Vector4 F5;
+      public Vector4 F6;
+      public Vector4 F7;
+      public Vector4 F8;
+      public Vector4 F9;
+      public Vector4 F10;
+      public Vector4 F11;
+      public Vector4 F12;
+      public Vector4 F13;
+      public Vector4 F14;
+      public Vector4 F15;
+
+      /// <summary>
+      /// Copies up to 16 footprint vectors from <paramref name="source"/> into a sequential constant-buffer block.
+      /// </summary>
+      public static BuildingFootprintBlock FromSpan(ReadOnlySpan<Vector4> source) => new()
+      {
+         F0 = source.Length > 0 ? source[0] : Vector4.Zero,
+         F1 = source.Length > 1 ? source[1] : Vector4.Zero,
+         F2 = source.Length > 2 ? source[2] : Vector4.Zero,
+         F3 = source.Length > 3 ? source[3] : Vector4.Zero,
+         F4 = source.Length > 4 ? source[4] : Vector4.Zero,
+         F5 = source.Length > 5 ? source[5] : Vector4.Zero,
+         F6 = source.Length > 6 ? source[6] : Vector4.Zero,
+         F7 = source.Length > 7 ? source[7] : Vector4.Zero,
+         F8 = source.Length > 8 ? source[8] : Vector4.Zero,
+         F9 = source.Length > 9 ? source[9] : Vector4.Zero,
+         F10 = source.Length > 10 ? source[10] : Vector4.Zero,
+         F11 = source.Length > 11 ? source[11] : Vector4.Zero,
+         F12 = source.Length > 12 ? source[12] : Vector4.Zero,
+         F13 = source.Length > 13 ? source[13] : Vector4.Zero,
+         F14 = source.Length > 14 ? source[14] : Vector4.Zero,
+         F15 = source.Length > 15 ? source[15] : Vector4.Zero,
+      };
+   }
+
+   /// <summary>
+   /// GPU constant buffer payload for the load-reactive Gerstner ocean and ground-fog floor shaders.
    /// </summary>
    [StructLayout(LayoutKind.Sequential)]
    private struct FloorConstants
@@ -4306,6 +4429,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 Secondary;
       public Vector4 Amber;
       public Vector4 Crimson;
+      public BuildingFootprintBlock Footprints;
    }
 
    /// <summary>

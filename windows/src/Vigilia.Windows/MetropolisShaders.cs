@@ -165,11 +165,13 @@ internal static class MetropolisShaders
    /// Vertex shader for procedural fleet towers, skyline buildings, and suspended optical viaducts.
    /// </summary>
    public const string BuildingVertexSource = """
+      static const float DoubleWaterLevelY = 4.4;
+
       cbuffer BuildingConstants : register(b0)
       {
          row_major float4x4 uVP;
          float4 uCamPosTime;      // xyz = camPos, w = time
-         float4 uParams;          // x = mirrorY, y = spike, z = night, w = unused
+         float4 uParams;          // x = mirrorY, y = spike, z = night, w = fleetLoad
          float4 uSkyZenith;
          float4 uSkyHorizon;
          float4 uFogColor;
@@ -201,7 +203,7 @@ internal static class MetropolisShaders
          nointerpolation float4 Meta : TEXCOORD3;
       };
 
-      // Transforms building vertices into clip space, mirroring Y for planar reflection passes.
+      // Transforms building vertices into clip space, mirroring Y around the ocean waterline during planar reflection passes.
       // Inputs: input - object/world vertex position, normal, UV, and architectural metadata.
       // Output: interpolated world position, unit normal, UV, and flat metadata for pixel shading.
       VSOut MainVS(VSIn input)
@@ -210,7 +212,7 @@ internal static class MetropolisShaders
          float3 n = input.Norm;
          if(uParams.x < 0.0)
          {
-            p.y = -p.y;
+            p.y = DoubleWaterLevelY - p.y;
             n.y = -n.y;
          }
 
@@ -631,20 +633,50 @@ internal static class MetropolisShaders
       static const float3 GlassInteriorTint = float3(0.84, 0.86, 0.90);
       static const float NightInteriorDim = 0.16;
       static const float NightEmissiveDim = 0.15;
+      static const float WaterLevelY = 2.2;
+      static const float DoubleWaterLevelY = 4.4;
+      static const float SplashBaseRise = 0.55;
+      static const float SplashLoadRise = 4.45;
+      static const float SplashWetMargin = 3.00;
+      static const float SplashWaveFreqA = 0.17;
+      static const float SplashWaveFreqB = 0.29;
+      static const float SplashWaveSpeedBase = 1.65;
+      static const float SplashWaveSpeedLoad = 2.35;
+      static const float SplashNoiseUvScale = 0.125;
+      static const float SplashNoiseRiseSpeed = 0.28;
+      static const float SplashWetAlbedoScale = 0.62;
+      static const float SplashWetRoughness = 0.06;
+      static const float3 SplashFoamColor = float3(0.68, 0.78, 0.88);
+      static const float SplashFoamGain = 0.62;
+      static const float SplashFoamFogPunch = 0.28;
       static const float DistFogDensity = 0.0030;
       static const float DistFogExp = 1.70;
-      static const float HeightFogDecay = 0.068;
-      static const float HeightFogDistDensity = 0.0058;
-      static const float HeightFogWeight = 0.32;
-      static const float FogMaxAmt = 0.94;
-      static const float FogBaseBoost = 1.12;
-      static const float FogBottleneckGain = 0.045;
-      static const float FogBottleneckDecay = 0.028;
-      static const float FogBottleneckSpikeBoost = 0.26;
-      static const float FogPrimaryGain = 0.028;
-      static const float FogPrimaryDecay = 0.028;
-      static const float FogSecondaryGain = 0.022;
-      static const float FogSecondaryDecay = 0.032;
+      static const float GroundFogCeilingMin = 16.0;
+      static const float GroundFogCeilingMax = 30.0;
+      static const float GroundFogScaleDivisor = 0.50;
+      static const float GroundFogWindBase = 0.0044;
+      static const float GroundFogWindLoad = 0.0072;
+      static const float GroundFogNoiseScaleA = 0.0076;
+      static const float GroundFogNoiseScaleB = 0.0165;
+      static const float GroundFogNoiseWeightA = 0.64;
+      static const float GroundFogNoiseWeightB = 0.36;
+      static const float GroundFogBaseOpacity = 0.90;
+      static const float GroundFogTurbOpacity = 0.09;
+      static const float GroundFogDistBase = 0.86;
+      static const float GroundFogDistGain = 0.14;
+      static const float GroundFogDistDensity = 0.014;
+      static const float FogMaxAmt = 0.97;
+      static const float FogBaseBoost = 1.24;
+      static const float FogHorizonLiftMix = 0.34;
+      static const float3 GroundMistScatterTint = float3(0.095, 0.145, 0.215);
+      static const float GroundMistScatterMix = 0.42;
+      static const float FogBottleneckGain = 0.082;
+      static const float FogBottleneckDecay = 0.024;
+      static const float FogBottleneckSpikeBoost = 0.34;
+      static const float FogPrimaryGain = 0.056;
+      static const float FogPrimaryDecay = 0.024;
+      static const float FogSecondaryGain = 0.044;
+      static const float FogSecondaryDecay = 0.026;
       static const float NightFogDim = 0.24;
       static const float BuildingHdrMaxClamp = 2.2;
 
@@ -652,7 +684,7 @@ internal static class MetropolisShaders
       {
          row_major float4x4 uVP;
          float4 uCamPosTime;      // xyz = camPos, w = time
-         float4 uParams;          // x = mirrorY, y = spike, z = night, w = unused
+         float4 uParams;          // x = mirrorY, y = spike, z = night, w = fleetLoad
          float4 uSkyZenith;
          float4 uSkyHorizon;
          float4 uFogColor;
@@ -1136,25 +1168,26 @@ internal static class MetropolisShaders
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float3 wp = input.WorldPos;
-         float wy = abs(wp.y);
          float3 Ngeo = SafeNormalize(input.Norm, float3(0.0, 1.0, 0.0));
          float mirrorY = uParams.x;
          float spike = uParams.y;
          float night = uParams.z;
+         float fleetLoad = saturate(uParams.w);
          float time = uCamPosTime.w;
          float3 camPos = uCamPosTime.xyz;
 
          if(mirrorY < 0.0)
          {
-            if(wp.y > 0.0)
+            if(wp.y > WaterLevelY)
             {
                discard;
             }
             Ngeo.y = -Ngeo.y;
          }
 
+         float wy = mirrorY < 0.0 ? max(0.0, DoubleWaterLevelY - wp.y) : max(0.0, wp.y);
          float3 pEval = float3(wp.x, wy, wp.z);
-         float3 camEval = mirrorY < 0.0 ? float3(camPos.x, -camPos.y, camPos.z) : camPos;
+         float3 camEval = mirrorY < 0.0 ? float3(camPos.x, DoubleWaterLevelY - camPos.y, camPos.z) : camPos;
          float3 V = SafeNormalize(camEval - pEval, float3(0.0, 0.0, 1.0));
          float3 I = -V;
          float bldId = round(input.Meta.x);
@@ -1398,6 +1431,21 @@ internal static class MetropolisShaders
          float canyonAO = lerp(CanyonAoMin, 1.0, smoothstep(0.0, CanyonAoHeight, wy));
          float totalAO = surfaceAO * canyonAO;
 
+         // Ocean wave-crash splash zone: darkened mirror-wet lower facade and frothy surf spray licking up the walls
+         float splashFoam = 0.0;
+         if(!isViaduct && wy < WaterLevelY + SplashBaseRise + SplashLoadRise + SplashWetMargin)
+         {
+            float waveSpeed = SplashWaveSpeedBase + fleetLoad * SplashWaveSpeedLoad;
+            float waveMod = HalfScale + HalfScale * sin(wp.x * SplashWaveFreqA - wp.z * SplashWaveFreqB - time * waveSpeed);
+            float splashNoise = uNoiseTex.Sample(uLinearWrap, float2((wp.x + wp.z) * SplashNoiseUvScale, wy * SplashNoiseUvScale - time * SplashNoiseRiseSpeed * (HalfScale + fleetLoad))).a;
+            float surgeCrest = WaterLevelY + (SplashBaseRise + fleetLoad * SplashLoadRise) * (0.35 + 0.65 * waveMod) * (0.65 + 0.55 * splashNoise);
+            float wetZone = smoothstep(surgeCrest + SplashWetMargin, surgeCrest - 0.35, wy);
+            albedo *= lerp(1.0, SplashWetAlbedoScale, wetZone);
+            roughness = lerp(roughness, SplashWetRoughness, wetZone);
+            float foamMask = smoothstep(surgeCrest + 0.65, surgeCrest - 0.85, wy) * smoothstep(0.32, 0.78, splashNoise + (WaterLevelY + 0.9 - wy) * 0.25);
+            splashFoam = saturate(foamMask * (0.38 + 0.62 * fleetLoad));
+         }
+
          float3 dielectricF0 = lerp(DielectricBaseF0, GlassDielectricF0, glassMask);
          F0 = lerp(dielectricF0, albedo, metallic);
 
@@ -1458,13 +1506,32 @@ internal static class MetropolisShaders
 
          col += emissive * (1.0 - night * NightEmissiveDim);
 
-         // Smooth aerial perspective night haze
+         // Add luminous whitewater surf spray splashing up the submerged building base
+         if(splashFoam > 0.005)
+         {
+            float3 localSplashLight = SplashFoamColor * (0.45 + 0.40 * fleetLoad)
+               + uPrimary.rgb * (0.28 * attPrimaryHost)
+               + uCrimson.rgb * (0.38 * attBottleneckPeer * bottleneckIntensity)
+               + uSecondary.rgb * (0.26 * attSecondaryPeer * secondaryIntensity);
+            col = lerp(col, localSplashLight * SplashFoamGain, splashFoam * (1.0 - night * NightInteriorDim));
+         }
+
+         // Dense billowing low-altitude volumetric ground fog blanketing the building bases above the ocean
          float dist = length(camPos - wp);
          float distFog = 1.0 - exp(-pow(max(dist * DistFogDensity, SafeDivEpsilon), DistFogExp));
-         float heightFog = exp(-wy * HeightFogDecay) * (1.0 - exp(-dist * HeightFogDistDensity)) * HeightFogWeight;
-         float fogAmt = min(saturate(distFog + heightFog), FogMaxAmt);
+         float fogWind = GroundFogWindBase + fleetLoad * GroundFogWindLoad;
+         float fogWispA = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleA + float2(time * fogWind, -time * fogWind * 0.62)).r;
+         float fogWispB = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleB - float2(time * fogWind * 0.74, time * fogWind * 0.88)).g;
+         float fogTurb = fogWispA * GroundFogNoiseWeightA + fogWispB * GroundFogNoiseWeightB;
+         float fogCeiling = lerp(GroundFogCeilingMin, GroundFogCeilingMax, fogTurb);
+         float heightAboveSea = max(wy - WaterLevelY, 0.0);
+         float groundFogProfile = exp(-heightAboveSea / max(fogCeiling * GroundFogScaleDivisor, 1.0));
+         float groundFog = saturate(groundFogProfile * (GroundFogBaseOpacity + GroundFogTurbOpacity * fogTurb) * (GroundFogDistBase + GroundFogDistGain * (1.0 - exp(-dist * GroundFogDistDensity))));
+         groundFog *= (1.0 - splashFoam * SplashFoamFogPunch);
+         float fogAmt = min(saturate(max(distFog, groundFog) + distFog * groundFog * 0.25), FogMaxAmt);
 
-         float3 fogCol = uFogColor.rgb * FogBaseBoost;
+         float3 fogCol = lerp(uFogColor.rgb * FogBaseBoost, uSkyHorizon.rgb * FogBaseBoost, FogHorizonLiftMix);
+         fogCol = lerp(fogCol, GroundMistScatterTint, groundFog * GroundMistScatterMix);
          fogCol += uCrimson.rgb * FogBottleneckGain * exp(-length(wp.xz - BottleneckPeerLightPos.xz) * FogBottleneckDecay) * bottleneckIntensity * (1.0 + spike * FogBottleneckSpikeBoost);
          fogCol += uPrimary.rgb * FogPrimaryGain * exp(-length(wp.xz) * FogPrimaryDecay);
          fogCol += uSecondary.rgb * FogSecondaryGain * exp(-length(wp.xz - SecondaryPeerLightPos.xz) * FogSecondaryDecay) * secondaryIntensity;
@@ -1476,14 +1543,61 @@ internal static class MetropolisShaders
       """;
 
    /// <summary>
-   /// Vertex shader for the rain-slicked obsidian ground plane.
+   /// Vertex shader for the load-reactive 6-wave Gerstner ocean mesh with building-base wave surge and reflected ripples.
    /// </summary>
    public const string FloorVertexSource = """
+      static const int MaxBuildingFootprints = 16;
+      static const float TwoPi = 6.2831853;
+      static const float Gravity = 9.81;
+      static const float MinLoadPow = 0.001;
+      static const float LoadAmpExp = 1.50;
+      static const float AmpScaleCalm = 0.12;
+      static const float AmpScaleStorm = 1.75;
+      static const float SpeedScaleCalm = 0.52;
+      static const float SpeedScaleStorm = 1.95;
+      static const float SteepScaleCalm = 0.14;
+      static const float SteepScaleStorm = 0.80;
+      static const float HorizonWaveFadeStart = 300.0;
+      static const float HorizonWaveFadeEnd = 560.0;
+      static const float FootprintMinExtent = 0.25;
+      static const float LargeSdfDistance = 999.0;
+      static const float WallSurgeDecay = 0.36;
+      static const float WallSurgeAmpCalm = 0.28;
+      static const float WallSurgeAmpStorm = 2.25;
+      static const float WallSurgeBaseFactor = 0.45;
+      static const float WallSurgePhaseAmp = 0.55;
+      static const float WallSurgeSpeedBase = 1.65;
+      static const float WallSurgeSpeedLoad = 2.35;
+      static const float2 WallSurgeDir = float2(0.14, -0.11);
+      static const float WallSurgeDistPhase = 0.35;
+      static const float ReflectRingFreq = 1.75;
+      static const float ReflectRingSpeedBase = 2.40;
+      static const float ReflectRingSpeedLoad = 3.20;
+      static const float ReflectRingDecay = 0.14;
+      static const float ReflectRingAmpCalm = 0.08;
+      static const float ReflectRingAmpStorm = 0.46;
+      static const float HalfScale = 0.5;
+      static const float SafeLenEpsilon = 1e-5;
+
+      // Six non-collinear Gerstner ocean wave components (dirX, dirZ, wavelength, baseAmplitude)
+      static const float4 Wave0 = float4( 0.80, -0.60, 62.0, 0.72);
+      static const float4 Wave1 = float4( 0.52, -0.85, 38.0, 0.48);
+      static const float4 Wave2 = float4( 0.94,  0.34, 24.0, 0.32);
+      static const float4 Wave3 = float4(-0.36, -0.93, 15.5, 0.21);
+      static const float4 Wave4 = float4( 0.68,  0.73, 10.2, 0.13);
+      static const float4 Wave5 = float4(-0.82, -0.57,  6.8, 0.08);
+      static const float Wave0Steep = 0.26;
+      static const float Wave1Steep = 0.24;
+      static const float Wave2Steep = 0.22;
+      static const float Wave3Steep = 0.18;
+      static const float Wave4Steep = 0.15;
+      static const float Wave5Steep = 0.12;
+
       cbuffer FloorConstants : register(b0)
       {
          row_major float4x4 uVP;
          float4 uCamPosTime;
-         float4 uParams;      // x = spike, y = night, z = unused, w = unused
+         float4 uParams;      // x = spike, y = night, z = fleetLoad, w = footprintCount
          float4 uFloorBase;
          float4 uSkyHorizon;
          float4 uFogColor;
@@ -1492,6 +1606,7 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
+         float4 uBuildingFootprints[MaxBuildingFootprints];
       };
 
       struct VSIn
@@ -1504,135 +1619,248 @@ internal static class MetropolisShaders
          float4 Pos      : SV_POSITION;
          float3 WorldPos : TEXCOORD0;
          float4 ClipPos  : TEXCOORD1;
+         float3 WaveNorm : TEXCOORD2;
+         float2 WaveMeta : TEXCOORD3; // x = vertical displacement, y = crest steepness
       };
 
-      // Projects ground plane vertices into clip space while preserving world and clip coordinates for planar reflection UVs.
-      // Inputs: input - ground plane world position.
-      // Output: clip position, world position, and duplicated clip position for perspective division in MainPS.
+      // Evaluates the exact signed distance from 2D point p to an axis-aligned box with half-extents b.
+      // Inputs: p - point relative to box center; b - box half-width and half-depth.
+      // Output: signed Euclidean distance (<= 0 inside footprint, > 0 outside).
+      float SdBox2D(float2 p, float2 b)
+      {
+         float2 q = abs(p) - b;
+         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      }
+
+      // Accumulates one trochoidal Gerstner wave's 3D displacement, tangent derivatives, and crest steepness.
+      // Inputs: wave - (dirX, dirZ, wavelength, baseAmp); baseSteep - wave steepness; xz - rest XZ; time, ampScale, speedScale, steepScale - sea state; disp, tangent, binormal, crest - accumulators.
+      void AccumulateGerstnerWave(
+         float4 wave,
+         float baseSteep,
+         float2 xz,
+         float time,
+         float ampScale,
+         float speedScale,
+         float steepScale,
+         inout float3 disp,
+         inout float3 tangent,
+         inout float3 binormal,
+         inout float crest)
+      {
+         float2 dir = normalize(wave.xy);
+         float k = TwoPi / wave.z;
+         float c = sqrt(Gravity / k) * speedScale;
+         float amp = wave.w * ampScale;
+         float q = saturate(baseSteep * steepScale) / max(k * amp, 0.001);
+         q = min(q, 1.0 / max(k * amp * 6.0, 0.001));
+         float qa = q * amp;
+         float phase = k * (dot(dir, xz) - c * time);
+         float s = sin(phase);
+         float cs = cos(phase);
+
+         disp.x += dir.x * (qa * cs);
+         disp.y += amp * s;
+         disp.z += dir.y * (qa * cs);
+
+         float wa = k * amp;
+         float qwa = k * qa;
+         tangent += float3(-dir.x * dir.x * qwa * s, dir.x * wa * cs, -dir.x * dir.y * qwa * s);
+         binormal += float3(-dir.x * dir.y * qwa * s, dir.y * wa * cs, -dir.y * dir.y * qwa * s);
+         crest += saturate(s) * baseSteep * steepScale;
+      }
+
+      // Displaces the concentric ocean grid with 6 Gerstner waves and building-perimeter wave run-up surge.
+      // Inputs: input - rest ocean grid vertex position at mean sea level.
+      // Output: displaced clip/world position, analytic wave normal, wave elevation, and crest steepness.
       VSOut MainVS(VSIn input)
       {
+         float2 xz = input.Pos.xz;
+         float time = uCamPosTime.w;
+         float load = saturate(uParams.z);
+         int fpCount = min((int)(uParams.w + HalfScale), MaxBuildingFootprints);
+
+         float radialFade = 1.0 - smoothstep(HorizonWaveFadeStart, HorizonWaveFadeEnd, length(xz));
+         float ampScale = lerp(AmpScaleCalm, AmpScaleStorm, pow(max(load, MinLoadPow), LoadAmpExp)) * radialFade;
+         float speedScale = lerp(SpeedScaleCalm, SpeedScaleStorm, load);
+         float steepScale = lerp(SteepScaleCalm, SteepScaleStorm, load) * radialFade;
+
+         float3 disp = float3(0.0, 0.0, 0.0);
+         float3 tangent = float3(1.0, 0.0, 0.0);
+         float3 binormal = float3(0.0, 0.0, 1.0);
+         float crest = 0.0;
+
+         AccumulateGerstnerWave(Wave0, Wave0Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave1, Wave1Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave2, Wave2Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave3, Wave3Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave4, Wave4Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave5, Wave5Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+
+         float dBuild = LargeSdfDistance;
+         [loop]
+         for(int i = 0; i < fpCount; i++)
+         {
+            float4 fp = uBuildingFootprints[i];
+            if(fp.z > FootprintMinExtent)
+            {
+               dBuild = min(dBuild, SdBox2D(xz - fp.xy, fp.zw));
+            }
+         }
+
+         float wallContact = exp(-max(dBuild, 0.0) * WallSurgeDecay);
+         float surgePhase = HalfScale + HalfScale * sin(dot(xz, WallSurgeDir) - time * (WallSurgeSpeedBase + load * WallSurgeSpeedLoad) + max(dBuild, 0.0) * WallSurgeDistPhase);
+         float surgeY = wallContact * lerp(WallSurgeAmpCalm, WallSurgeAmpStorm, load) * (WallSurgeBaseFactor + WallSurgePhaseAmp * surgePhase);
+         float reflectRing = sin(max(dBuild, 0.0) * ReflectRingFreq - time * (ReflectRingSpeedBase + load * ReflectRingSpeedLoad))
+            * exp(-max(dBuild, 0.0) * ReflectRingDecay)
+            * lerp(ReflectRingAmpCalm, ReflectRingAmpStorm, load);
+
+         disp.y += surgeY + reflectRing;
+         float3 worldPos = input.Pos + disp;
+         float3 n = cross(binormal, tangent);
+         float nLen = length(n);
+         float3 waveNorm = nLen > SafeLenEpsilon ? (n / nLen) : float3(0.0, 1.0, 0.0);
+
          VSOut o;
-         o.WorldPos = input.Pos;
-         o.ClipPos = mul(float4(input.Pos, 1.0), uVP);
+         o.WorldPos = worldPos;
+         o.ClipPos = mul(float4(worldPos, 1.0), uVP);
          o.Pos = o.ClipPos;
+         o.WaveNorm = waveNorm;
+         o.WaveMeta = float2(disp.y, saturate(crest));
          return o;
       }
       """;
 
    /// <summary>
-   /// Pixel shader for the rain-slicked basalt floor with blurred planar reflections, puddle roughness, and illuminated PCB traces.
+   /// Pixel shader for the load-reactive midnight ocean with broken skyscraper reflections, subsurface wave glow, crashing building surf, whitecaps, and swirling ground fog.
    /// </summary>
    public const string FloorPixelSource = """
-      static const float2 FloorHashScale = float2(234.34, 435.345);
-      static const float FloorHashDotBias = 34.23;
-      static const float SmoothstepCubicA = 3.0;
-      static const float SmoothstepCubicB = 2.0;
+      static const int MaxBuildingFootprints = 16;
       static const float HalfScale = 0.5;
       static const float InvSqrt2 = 0.7071;
       static const float SafeDivEpsilon = 1e-5;
       static const float MinNdotV = 0.001;
+      static const float FootprintMinExtent = 0.25;
+      static const float LargeSdfDistance = 999.0;
 
-      static const float PcbFadeStart = 0.18;
-      static const float PcbFadeEnd = 0.65;
-      static const float PcbBranchOrthoMax = 0.34;
-      static const float PcbBranchDiagMax = 0.68;
-      static const float PcbAaScale = 1.2;
-      static const float PcbAaMin = 0.025;
-      static const float PcbLineOuter = 0.045;
-      static const float PcbLineInner = 0.012;
-      static const float PcbPadOuter = 0.10;
-      static const float PcbPadInner = 0.05;
-      static const float PcbPadSeedThresh = 0.74;
+      // Multi-octave scrolling capillary ripple normal constants
+      static const float CapUvScale1 = 0.044;
+      static const float CapUvScale2 = 0.088;
+      static const float CapUvScale3 = 0.165;
+      static const float2 CapWind1 = float2( 0.022, -0.016);
+      static const float2 CapWind2 = float2(-0.018, -0.028);
+      static const float2 CapWind3 = float2( 0.032,  0.020);
+      static const float CapSpeedCalm = 0.45;
+      static const float CapSpeedStorm = 1.65;
+      static const float CapSampleEps = 0.011;
+      static const float CapStrengthCalm = 0.20;
+      static const float CapStrengthStorm = 0.62;
+      static const float CapDistDecay = 0.0052;
+      static const float CapOctave1Weight = 0.52;
+      static const float CapOctave2Weight = 0.32;
+      static const float CapOctave3Weight = 0.16;
 
-      static const float PuddleNoise1TexFreq = 0.035;
-      static const float PuddleNoise2TexFreq = 0.0525;
-      static const float2 PuddleNoise2TexOffset = float2(0.37, -0.23);
-      static const float PuddleNoise1Weight = 0.68;
-      static const float PuddleNoise2Weight = 0.32;
-      static const float PuddleMaskMin = 0.32;
-      static const float PuddleMaskMax = 0.74;
-
-      static const float RippleTexFreq = 0.054;
-      static const float RippleTexEps = 0.012;
-      static const float DampAmpDry = 0.11;
-      static const float DampAmpWet = 0.015;
-      static const float RippleDistDecay = 0.012;
-      static const float RippleStrengthDry = 0.0065;
-      static const float RippleStrengthWet = 0.0020;
-      static const float BlurOffsetDry = 0.0095;
-      static const float BlurOffsetWet = 0.0038;
+      // Water reflections, Fresnel, deep body, and subsurface crest scatter constants
+      static const float ReflDistortCalm = 0.020;
+      static const float ReflDistortStorm = 0.068;
+      static const float ReflDistortDistDecay = 0.0038;
+      static const float ReflBlurCalm = 0.0036;
+      static const float ReflBlurStorm = 0.0105;
       static const float ReflUvClampMin = 0.002;
       static const float ReflUvClampMax = 0.998;
       static const float ReflWeightCenter = 0.28;
       static const float ReflWeightDiag = 0.18;
-      static const float ReflMaxClamp = 1.25;
-      static const float TraceDetailCutoff = 0.02;
-
-      static const float FresnelF0Dry = 0.020;
-      static const float FresnelF0Wet = 0.040;
-      static const float FresnelExp = 4.0;
-      static const float ReflGainDry = 0.16;
-      static const float ReflGainWet = 0.38;
-      static const float ReflDistDecay = 0.0032;
-      static const float FloorBaseAtten = 0.72;
-      static const float FloorBaseNoiseMin = 0.90;
-      static const float FloorBaseNoiseAmp = 0.18;
-      static const float FresnelReflScale = 1.15;
-      static const float PuddleReflBias = 0.10;
-
+      static const float ReflMaxClamp = 1.35;
+      static const float WaterF0 = 0.022;
+      static const float WaterFresnelExp = 5.0;
+      static const float ReflGainCalm = 0.76;
+      static const float ReflGainStorm = 0.54;
+      static const float ReflDistDecay = 0.0026;
+      static const float3 DeepWaterTint = float3(0.008, 0.024, 0.040);
+      static const float3 SssCrestTint = float3(0.038, 0.145, 0.185);
+      static const float SssHeightBias = 0.35;
+      static const float SssHeightScale = 0.44;
+      static const float SssHeightExp = 1.65;
+      static const float SssBaseGain = 0.22;
+      static const float SssLoadGain = 0.78;
       static const float3 MoonLightDir = float3(0.32, 0.72, 0.62);
-      static const float WetSpecExpDry = 24.0;
-      static const float WetSpecExpWet = 90.0;
-      static const float WetSpecGainDry = 0.06;
-      static const float WetSpecGainWet = 0.22;
-      static const float3 WetSpecColor = float3(0.24, 0.32, 0.44);
+      static const float MoonSpecExpCalm = 190.0;
+      static const float MoonSpecExpStorm = 52.0;
+      static const float MoonSpecGainCalm = 0.34;
+      static const float MoonSpecGainStorm = 0.62;
+      static const float3 MoonSpecColor = float3(0.46, 0.60, 0.78);
+      static const float3 SkyReflZenithTint = float3(0.012, 0.022, 0.038);
+      static const float SkyReflHorizonBoost = 0.85;
 
-      static const float TraceDetailDecay = 0.0110;
-      static const float TraceGridFreq = 0.28;
-      static const float BusPulseBase = 0.68;
-      static const float BusPulseAmp = 0.32;
-      static const float BusPulseFreqZ = 0.18;
-      static const float BusPulseSpeed = 2.2;
-      static const float BusPulseFreqX = 0.09;
+      // Crashing surf foam at building bases & open-sea wind-driven whitecaps
+      static const float SurfFoamScale1 = 0.085;
+      static const float SurfFoamScale2 = 0.195;
+      static const float SurfFoamScale3 = 0.420;
+      static const float2 SurfFoamDrift1 = float2( 0.038, -0.026);
+      static const float2 SurfFoamDrift2 = float2(-0.025,  0.034);
+      static const float2 SurfFoamDrift3 = float2( 0.052,  0.018);
+      static const float SurfInnerWidthCalm = 0.85;
+      static const float SurfInnerWidthStorm = 2.60;
+      static const float SurfApronWidthCalm = 3.20;
+      static const float SurfApronWidthStorm = 11.50;
+      static const float SurfRingFreq = 1.65;
+      static const float SurfRingSpeedBase = 2.30;
+      static const float SurfRingSpeedLoad = 3.10;
+      static const float SurfLacyMin = 0.34;
+      static const float SurfLacyMax = 0.82;
+      static const float SurfTightBoost = 0.72;
+      static const float SurfApronGainCalm = 0.22;
+      static const float SurfApronGainStorm = 0.94;
+      static const float WhitecapLoadStart = 0.28;
+      static const float WhitecapLoadFull = 0.96;
+      static const float WhitecapCrestMin = 0.32;
+      static const float WhitecapCrestMax = 0.80;
+      static const float WhitecapHeightScale = 0.28;
+      static const float WhitecapMaxGain = 0.76;
+      static const float3 FoamBaseColor = float3(0.64, 0.76, 0.86);
+      static const float FoamAmbientLit = 0.42;
+      static const float FoamLoadLit = 0.36;
+      static const float FoamNightDim = 0.22;
+
+      // Hero spire water reflections & colored surf scatter
       static const float2 BottleneckPeerXZ = float2(-66.0, -18.0);
       static const float2 SecondaryPeerXZ = float2(64.0, -16.0);
-      static const float BottleneckTraceNearDecay = 0.024;
-      static const float SecondaryTraceNearDecay = 0.026;
-      static const float TracePrimaryGain = 0.48;
-      static const float TraceAmberGain = 0.50;
-      static const float TraceAmberSeedThresh = 0.62;
-      static const float TraceAmberCellFreq = 0.14;
-      static const float TraceBottleneckGain = 0.75;
-      static const float TraceBottleneckMix = 0.65;
-      static const float TraceSecondaryGain = 0.65;
-      static const float TraceSecondaryMix = 0.55;
-      static const float TraceOverallGain = 0.15;
-      static const float TraceDryWeight = 0.45;
-      static const float TraceWetWeight = 0.55;
+      static const float BottleneckPoolDecay = 0.030;
+      static const float BottleneckPoolBase = 0.15;
+      static const float BottleneckPoolSpike = 0.12;
+      static const float PrimaryPoolDecay = 0.036;
+      static const float PrimaryPoolGain = 0.14;
+      static const float SecondaryPoolDecay = 0.040;
+      static const float SecondaryPoolGain = 0.10;
 
-      static const float BottleneckPoolDecay = 0.036;
-      static const float BottleneckPoolBase = 0.11;
-      static const float BottleneckPoolSpike = 0.08;
-      static const float PrimaryPoolDecay = 0.044;
-      static const float PrimaryPoolGain = 0.10;
-      static const float SecondaryPoolDecay = 0.048;
-      static const float SecondaryPoolGain = 0.07;
-      static const float PoolDryWeight = 0.35;
-      static const float PoolWetWeight = 0.65;
-
-      static const float FloorFogDensity = 0.0044;
-      static const float FloorFogExp = 1.55;
-      static const float FloorFogRadiusStart = 300.0;
-      static const float FloorFogRadiusEnd = 580.0;
-      static const float FloorFogHorizonBoost = 1.32;
-      static const float NightFogDim = 0.28;
-      static const float FloorHdrMaxClamp = 1.8;
+      // Swirling low-altitude ground fog veil floating over the ocean surface
+      static const float SeaFogNoiseScaleA = 0.0072;
+      static const float SeaFogNoiseScaleB = 0.0155;
+      static const float SeaFogWindBase = 0.0045;
+      static const float SeaFogWindLoad = 0.0074;
+      static const float SeaFogWeightA = 0.62;
+      static const float SeaFogWeightB = 0.38;
+      static const float SeaFogBaseVeil = 0.26;
+      static const float SeaFogPatchAmp = 0.36;
+      static const float SeaFogNearWallBoost = 0.42;
+      static const float SeaFogNearWallRange = 22.0;
+      static const float SeaFogFoamPunch = 0.34;
+      static const float SeaFogCrestPunch = 0.28;
+      static const float3 SeaMistTint = float3(0.095, 0.145, 0.215);
+      static const float SeaMistTintMix = 0.38;
+      static const float FloorFogDensity = 0.0040;
+      static const float FloorFogExp = 1.52;
+      static const float FloorFogRadiusStart = 250.0;
+      static const float FloorFogRadiusEnd = 520.0;
+      static const float FloorFogHorizonBoost = 1.24;
+      static const float FloorFogBaseMix = 0.42;
+      static const float NightFogDim = 0.26;
+      static const float FloorHdrMaxClamp = 1.85;
 
       cbuffer FloorConstants : register(b0)
       {
          row_major float4x4 uVP;
          float4 uCamPosTime;
-         float4 uParams;      // x = spike, y = night, z = unused, w = unused
+         float4 uParams;      // x = spike, y = night, z = fleetLoad, w = footprintCount
          float4 uFloorBase;
          float4 uSkyHorizon;
          float4 uFogColor;
@@ -1641,6 +1869,7 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
+         float4 uBuildingFootprints[MaxBuildingFootprints];
       };
 
       Texture2D uReflTex : register(t0);
@@ -1653,50 +1882,35 @@ internal static class MetropolisShaders
          float4 Pos      : SV_POSITION;
          float3 WorldPos : TEXCOORD0;
          float4 ClipPos  : TEXCOORD1;
+         float3 WaveNorm : TEXCOORD2;
+         float2 WaveMeta : TEXCOORD3;
       };
 
-      // Computes a deterministic 2D-to-1D pseudo-random hash for PCB floor cells.
-      // Inputs: p - 2D integer cell coordinates.
-      // Output: pseudo-random scalar in [0, 1).
-      float Hash21(float2 p)
+      // Evaluates the exact signed distance from 2D point p to an axis-aligned box with half-extents b.
+      // Inputs: p - point relative to box center; b - box half-width and half-depth.
+      // Output: signed Euclidean distance (<= 0 inside footprint, > 0 outside).
+      float SdBox2D(float2 p, float2 b)
       {
-         p = frac(p * FloorHashScale);
-         p += dot(p, p + FloorHashDotBias);
-         return frac(p.x * p.y);
+         float2 q = abs(p) - b;
+         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
       }
 
-      // Generates fwidth-antialiased Manhattan/diagonal circuit traces and solder pads on the ground plane.
-      // Inputs: p - scaled world XZ coordinates.
-      // Output: anti-aliased trace mask in [0, 1].
-      float PcbTrace(float2 p)
+      // Samples one animated capillary ripple layer and returns finite-difference XZ slope.
+      // Inputs: uv - base tiled UV; offset - time-scrolled offset.
+      // Output: 2D normal perturbation slope.
+      float2 SampleCapillarySlope(float2 uv, float2 offset)
       {
-         float2 fw = fwidth(p);
-         float fade = 1.0 - smoothstep(PcbFadeStart, PcbFadeEnd, max(fw.x, fw.y));
-         float2 cell = floor(p);
-         float2 f = frac(p) - HalfScale;
-         float r = Hash21(cell);
-         float d = 1.0;
-         if(r < PcbBranchOrthoMax)
-         {
-            d = min(abs(f.x), abs(f.y));
-         }
-         else if(r < PcbBranchDiagMax)
-         {
-            d = abs(f.x + f.y) * InvSqrt2;
-         }
-         else
-         {
-            d = abs(f.x - f.y) * InvSqrt2;
-         }
-         float aa = max(max(fw.x, fw.y) * PcbAaScale, PcbAaMin);
-         float lineVal = smoothstep(PcbLineOuter + aa, PcbLineInner, d);
-         float padVal = smoothstep(PcbPadOuter + aa, PcbPadInner, length(f)) * step(PcbPadSeedThresh, r);
-         return max(lineVal, padVal) * fade;
+         float2 p = uv + offset;
+         float hC = uNoiseTex.Sample(uLinearWrap, p).a;
+         float hR = uNoiseTex.Sample(uLinearWrap, p + float2(CapSampleEps, 0.0)).a;
+         float hU = uNoiseTex.Sample(uLinearWrap, p + float2(0.0, CapSampleEps)).a;
+         return float2(hC - hR, hC - hU);
       }
 
-      // Shades the wet obsidian ground plane with 5-tap blurred planar reflections, pre-baked puddle/ripple noise, PCB traces, and horizon fog.
-      // Inputs: input - interpolated world and clip positions.
-      // Output: clamped linear HDR floor radiance with opaque alpha.
+      // Shades the dynamic midnight ocean with Gerstner + capillary normals, Fresnel skyscraper reflections,
+      // backlit subsurface crests, building-impact crashing surf foam, wind whitecaps, and drifting ground fog.
+      // Inputs: input - displaced world position, clip position, analytic wave normal, and wave height/crest metadata.
+      // Output: sanitized linear HDR ocean + fog radiance with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float2 xz = input.WorldPos.xz;
@@ -1704,76 +1918,130 @@ internal static class MetropolisShaders
          float time = uCamPosTime.w;
          float spike = uParams.x;
          float night = uParams.y;
+         float load = saturate(uParams.z);
+         int fpCount = min((int)(uParams.w + HalfScale), MaxBuildingFootprints);
 
          float3 V = normalize(camPos - input.WorldPos);
          float dist = length(camPos - input.WorldPos);
+         float waveY = input.WaveMeta.x;
+         float crestSteep = input.WaveMeta.y;
 
-         // Rain-slicked dark basalt / wet obsidian slate normal & puddle mask from pre-baked noise texture
-         float n1 = uNoiseTex.Sample(uLinearWrap, xz * PuddleNoise1TexFreq).b;
-         float n2 = uNoiseTex.Sample(uLinearWrap, xz * PuddleNoise2TexFreq + PuddleNoise2TexOffset).a;
-         float puddle = smoothstep(PuddleMaskMin, PuddleMaskMax, n1 * PuddleNoise1Weight + n2 * PuddleNoise2Weight);
+         // Per-pixel exact signed distance to nearest building base for crisp crashing surf collars
+         float dBuild = LargeSdfDistance;
+         [loop]
+         for(int i = 0; i < fpCount; i++)
+         {
+            float4 fp = uBuildingFootprints[i];
+            if(fp.z > FootprintMinExtent)
+            {
+               dBuild = min(dBuild, SdBox2D(xz - fp.xy, fp.zw));
+            }
+         }
 
-         float2 ripUv = xz * RippleTexFreq;
-         float hC = uNoiseTex.Sample(uLinearWrap, ripUv).a;
-         float hR = uNoiseTex.Sample(uLinearWrap, ripUv + float2(RippleTexEps, 0.0)).a;
-         float hU = uNoiseTex.Sample(uLinearWrap, ripUv + float2(0.0, RippleTexEps)).a;
-         float dampAmp = lerp(DampAmpDry, DampAmpWet, puddle);
-         float3 N = normalize(float3((hC - hR) * dampAmp, 1.0, (hC - hU) * dampAmp));
+         // Multi-octave scrolling capillary ripple normal combined with analytic 3D Gerstner normal
+         float capSpeed = lerp(CapSpeedCalm, CapSpeedStorm, load);
+         float2 s1 = SampleCapillarySlope(xz * CapUvScale1, time * CapWind1 * capSpeed);
+         float2 s2 = SampleCapillarySlope(xz * CapUvScale2, time * CapWind2 * capSpeed);
+         float2 s3 = SampleCapillarySlope(xz * CapUvScale3, time * CapWind3 * capSpeed);
+         float2 capSlope = s1 * CapOctave1Weight + s2 * CapOctave2Weight + s3 * CapOctave3Weight;
+         float capAmp = lerp(CapStrengthCalm, CapStrengthStorm, load) * exp(-dist * CapDistDecay);
+         float3 N = normalize(input.WaveNorm + float3(capSlope.x * capAmp, 0.0, capSlope.y * capAmp));
          float NdotV = max(dot(N, V), MinNdotV);
 
+         // Shimmering broken planar reflections of the skyline distorted by live wave normals
          float2 ndc = input.ClipPos.xy / max(input.ClipPos.w, SafeDivEpsilon);
          float2 screenUv = float2(ndc.x * HalfScale + HalfScale, HalfScale - ndc.y * HalfScale);
-         float rippleFade = exp(-dist * RippleDistDecay);
-         float2 ripple = float2(N.x, N.z) * lerp(RippleStrengthDry, RippleStrengthWet, puddle) * rippleFade;
-         float blurOff = lerp(BlurOffsetDry, BlurOffsetWet, puddle);
+         float2 distort = float2(N.x, N.z) * lerp(ReflDistortCalm, ReflDistortStorm, load) * exp(-dist * ReflDistortDistDecay);
+         float blurOff = lerp(ReflBlurCalm, ReflBlurStorm, load);
          float diagOff = blurOff * InvSqrt2;
 
-         float3 refl = uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple, ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightCenter
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
-            + uReflTex.Sample(uLinearClamp, clamp(screenUv + ripple + float2(-diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag;
+         float3 refl = uReflTex.Sample(uLinearClamp, clamp(screenUv + distort, ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightCenter
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + distort + float2(diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + distort + float2(-diagOff, diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + distort + float2(diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag
+            + uReflTex.Sample(uLinearClamp, clamp(screenUv + distort + float2(-diagOff, -diagOff), ReflUvClampMin, ReflUvClampMax)).rgb * ReflWeightDiag;
          if(any(isnan(refl)) || any(isinf(refl)))
          {
             refl = float3(0.0, 0.0, 0.0);
          }
          refl = min(max(refl, 0.0), ReflMaxClamp);
 
-         // Wet-obsidian sheen with restrained planar reflection gain
-         float f0 = lerp(FresnelF0Dry, FresnelF0Wet, puddle);
-         float fresnel = f0 + (1.0 - f0) * pow(max(1.0 - NdotV, SafeDivEpsilon), FresnelExp);
-         float reflGain = lerp(ReflGainDry, ReflGainWet, puddle) * exp(-dist * ReflDistDecay);
-         float3 baseSlate = uFloorBase.rgb * FloorBaseAtten * (FloorBaseNoiseMin + FloorBaseNoiseAmp * n2);
-         float3 col = baseSlate + refl * saturate(fresnel * FresnelReflScale + puddle * PuddleReflBias) * reflGain;
+         float3 R = reflect(-V, N);
+         float3 skyRefl = lerp(SkyReflZenithTint, uSkyHorizon.rgb * SkyReflHorizonBoost, pow(max(1.0 - saturate(R.y), SafeDivEpsilon), 3.0));
+         float fresnel = WaterF0 + (1.0 - WaterF0) * pow(max(1.0 - NdotV, SafeDivEpsilon), WaterFresnelExp);
+         float reflAtten = lerp(ReflGainCalm, ReflGainStorm, load) * exp(-dist * ReflDistDecay);
 
+         // Deep nocturnal water body + translucent backlit subsurface scattering through raised wave crests
+         float sssMask = pow(saturate((waveY + SssHeightBias) * SssHeightScale), SssHeightExp) * (SssBaseGain + SssLoadGain * load);
+         float3 waterBody = lerp(DeepWaterTint, uFloorBase.rgb * 0.65, 0.35) + SssCrestTint * sssMask;
+         float3 envRefl = max(refl, skyRefl * 0.42);
+         float3 col = lerp(waterBody, envRefl, saturate(fresnel * 1.15 + 0.08) * reflAtten);
+
+         // Crisp moonlight & spire specular glints dancing across wave crests
          float3 moonDir = normalize(MoonLightDir);
          float3 H = normalize(moonDir + V);
-         float wetSpec = pow(max(dot(N, H), SafeDivEpsilon), lerp(WetSpecExpDry, WetSpecExpWet, puddle)) * lerp(WetSpecGainDry, WetSpecGainWet, puddle);
-         col += WetSpecColor * wetSpec;
+         float moonSpec = pow(max(dot(N, H), SafeDivEpsilon), lerp(MoonSpecExpCalm, MoonSpecExpStorm, load))
+            * lerp(MoonSpecGainCalm, MoonSpecGainStorm, load);
+         col += MoonSpecColor * moonSpec;
 
-         float detailFade = exp(-dist * TraceDetailDecay);
-         if(detailFade > TraceDetailCutoff)
+         // Localized hero citadel light pools shimmering across the water
+         float bottleneckPool = exp(-length(xz - BottleneckPeerXZ) * BottleneckPoolDecay) * (BottleneckPoolBase + spike * BottleneckPoolSpike);
+         float primaryPool = exp(-length(xz) * PrimaryPoolDecay) * PrimaryPoolGain;
+         float secondaryPool = exp(-length(xz - SecondaryPeerXZ) * SecondaryPoolDecay) * SecondaryPoolGain;
+         float wavePoolShimmer = 0.65 + 0.55 * saturate(N.y * 0.5 + 0.5) + 0.45 * sssMask;
+         col += (uCrimson.rgb * bottleneckPool + uBright.rgb * primaryPool + uSecondary.rgb * secondaryPool) * wavePoolShimmer;
+
+         // Crashing whitewater surf & frothy tendrils around every building base + open-sea wind whitecaps
+         float loadCurve = pow(max(load, 0.001), 1.35);
+         float foamSpeed = lerp(0.55, 1.85, load);
+         float foamN1 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale1 + time * SurfFoamDrift1 * foamSpeed).r;
+         float foamN2 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale2 + time * SurfFoamDrift2 * foamSpeed).g;
+         float foamN3 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale3 + time * SurfFoamDrift3 * foamSpeed).a;
+         float foamCell = foamN1 * 0.46 + foamN2 * 0.34 + foamN3 * 0.20;
+         float lacyBreakup = smoothstep(0.28, 0.74, foamN2 * 0.55 + foamN3 * 0.45);
+
+         float dPos = max(dBuild, 0.0);
+         float innerWidth = lerp(SurfInnerWidthCalm, SurfInnerWidthStorm, loadCurve);
+         float apronWidth = lerp(SurfApronWidthCalm, SurfApronWidthStorm, loadCurve);
+         float surfWave = HalfScale + HalfScale * sin(dPos * SurfRingFreq - time * (SurfRingSpeedBase + load * SurfRingSpeedLoad) + foamN1 * 3.8);
+         float tightCollar = (1.0 - smoothstep(0.0, innerWidth, dPos)) * smoothstep(0.22, 0.72, foamCell * 0.85 + surfWave * 0.30) * (0.45 + 0.55 * lacyBreakup) * SurfTightBoost * (0.42 + 0.58 * loadCurve);
+         float surgingApron = (1.0 - smoothstep(0.0, apronWidth, dPos)) * smoothstep(SurfLacyMin, SurfLacyMax, foamCell + surfWave * 0.36 - dPos / max(apronWidth, 1.0) * 0.52)
+            * (0.35 + 0.65 * lacyBreakup) * lerp(SurfApronGainCalm, SurfApronGainStorm, loadCurve);
+         float buildingSurf = saturate(tightCollar + surgingApron);
+
+         float stormFactor = smoothstep(WhitecapLoadStart, WhitecapLoadFull, load);
+         float openWhitecap = smoothstep(WhitecapCrestMin, WhitecapCrestMax, crestSteep + waveY * WhitecapHeightScale + (foamCell - 0.54) * 0.68)
+            * lacyBreakup * stormFactor * WhitecapMaxGain;
+         float totalFoam = saturate(buildingSurf + openWhitecap);
+
+         if(totalFoam > 0.005)
          {
-            float traceA = PcbTrace(xz * TraceGridFreq);
-            float busPulse = BusPulseBase + BusPulseAmp * sin(xz.y * BusPulseFreqZ - time * BusPulseSpeed + xz.x * BusPulseFreqX);
-            float bottleneckPeerNear = exp(-length(xz - BottleneckPeerXZ) * BottleneckTraceNearDecay);
-            float secondaryPeerNear = exp(-length(xz - SecondaryPeerXZ) * SecondaryTraceNearDecay);
-            float3 traceCol = lerp(uPrimary.rgb * TracePrimaryGain, uAmber.rgb * TraceAmberGain, step(TraceAmberSeedThresh, Hash21(floor(xz * TraceAmberCellFreq))));
-            traceCol = lerp(traceCol, uCrimson.rgb * TraceBottleneckGain, bottleneckPeerNear * TraceBottleneckMix);
-            traceCol = lerp(traceCol, uSecondary.rgb * TraceSecondaryGain, secondaryPeerNear * TraceSecondaryMix);
-            col += traceCol * traceA * TraceOverallGain * busPulse * detailFade * (TraceDryWeight + puddle * TraceWetWeight);
+            float3 foamCol = FoamBaseColor * (FoamAmbientLit + FoamLoadLit * load)
+               + uCrimson.rgb * (bottleneckPool * 2.2)
+               + uPrimary.rgb * (primaryPool * 1.9)
+               + uSecondary.rgb * (secondaryPool * 1.8);
+            foamCol *= (1.0 - night * FoamNightDim);
+            col = lerp(col, foamCol, totalFoam);
          }
 
-         // Ground reflection light pools beneath Bottleneck Peer, Primary Host, and Secondary Peer
-         float wetPoolFactor = PoolDryWeight + PoolWetWeight * puddle;
-         col += uCrimson.rgb * exp(-length(xz - BottleneckPeerXZ) * BottleneckPoolDecay) * (BottleneckPoolBase + spike * BottleneckPoolSpike) * wetPoolFactor;
-         col += uBright.rgb * exp(-length(xz) * PrimaryPoolDecay) * PrimaryPoolGain * wetPoolFactor;
-         col += uSecondary.rgb * exp(-length(xz - SecondaryPeerXZ) * SecondaryPoolDecay) * SecondaryPoolGain * wetPoolFactor;
+         // Patchy swirling low-altitude sea fog gliding above the water so waves & surf visibly churn underneath
+         float fogWind = SeaFogWindBase + load * SeaFogWindLoad;
+         float fogA = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleA + float2(time * fogWind, -time * fogWind * 0.60)).r;
+         float fogB = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleB - float2(time * fogWind * 0.72, time * fogWind * 0.85)).g;
+         float fogPatch = fogA * SeaFogWeightA + fogB * SeaFogWeightB;
+         float wallMistBoost = (1.0 - smoothstep(0.0, SeaFogNearWallRange, dPos)) * SeaFogNearWallBoost;
+         float seaVeil = saturate(SeaFogBaseVeil + fogPatch * SeaFogPatchAmp + wallMistBoost);
+         seaVeil *= (1.0 - totalFoam * SeaFogFoamPunch) * (1.0 - saturate(waveY * 0.35) * SeaFogCrestPunch);
 
-         float fogAmt = saturate(1.0 - exp(-pow(max(dist * FloorFogDensity, SafeDivEpsilon), FloorFogExp)));
-         fogAmt = max(fogAmt, smoothstep(FloorFogRadiusStart, FloorFogRadiusEnd, length(xz)));
-         float3 fogCol = uSkyHorizon.rgb * FloorFogHorizonBoost * (1.0 - night * NightFogDim);
-         col = lerp(col, fogCol, fogAmt);
+         float distFog = saturate(1.0 - exp(-pow(max(dist * FloorFogDensity, SafeDivEpsilon), FloorFogExp)));
+         float radialFog = smoothstep(FloorFogRadiusStart, FloorFogRadiusEnd, length(xz));
+         float fogAmt = saturate(max(max(distFog, radialFog), seaVeil));
+
+         float3 baseFog = lerp(uFogColor.rgb * FloorFogHorizonBoost, uSkyHorizon.rgb * FloorFogHorizonBoost, max(radialFog, FloorFogBaseMix));
+         baseFog = lerp(baseFog, SeaMistTint, SeaMistTintMix * (1.0 - radialFog));
+         baseFog += (uCrimson.rgb * bottleneckPool * 0.55 + uPrimary.rgb * primaryPool * 0.45 + uSecondary.rgb * secondaryPool * 0.40);
+         baseFog *= (1.0 - night * NightFogDim);
+         col = lerp(col, baseFog, fogAmt);
 
          return float4(min(max(col, 0.0), FloorHdrMaxClamp), 1.0);
       }
@@ -1783,6 +2051,8 @@ internal static class MetropolisShaders
    /// Vertex shader for translucent inter-node optical link ribbons.
    /// </summary>
    public const string HighwayVertexSource = """
+      static const float DoubleWaterLevelY = 4.4;
+
       cbuffer HighwayConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -1822,7 +2092,7 @@ internal static class MetropolisShaders
          float3 p = input.Pos;
          if(uParams.x < 0.0)
          {
-            p.y = -p.y;
+            p.y = DoubleWaterLevelY - p.y;
          }
 
          VSOut o;
@@ -1893,6 +2163,8 @@ internal static class MetropolisShaders
       static const float SpikeBrightnessBoost = 0.14;
       static const float NightDimFactor = 0.22;
       static const float RibbonHdrMaxClamp = 0.65;
+
+      static const float DoubleWaterLevelY = 4.4;
 
       cbuffer HighwayConstants : register(b0)
       {
@@ -1987,6 +2259,7 @@ internal static class MetropolisShaders
       static const float SideLengthEpsilon = 1e-4;
       static const float3 FallbackSideAxis = float3(1.0, 0.0, 0.0);
       static const float HalfLengthScale = 0.5;
+      static const float DoubleWaterLevelY = 4.4;
 
       cbuffer PacketConstants : register(b0)
       {
@@ -2020,7 +2293,7 @@ internal static class MetropolisShaders
          float3 t = normalize(input.ITan);
          if(uCamPosMirror.w < 0.0)
          {
-            p.y = -p.y;
+            p.y = DoubleWaterLevelY - p.y;
             t.y = -t.y;
          }
 
@@ -2102,6 +2375,8 @@ internal static class MetropolisShaders
    /// Vertex shader transforming unit quads for holographic shockwaves, orbital rings, god-rays, mist plumes, and beacons.
    /// </summary>
    public const string FxVertexSource = """
+      static const float DoubleWaterLevelY = 4.4;
+
       cbuffer FxConstants : register(b0)
       {
          row_major float4x4 uVP;
@@ -2133,7 +2408,7 @@ internal static class MetropolisShaders
          float4 wp = mul(float4(input.Pos, 1.0), uModel);
          if(uParams.x < 0.0)
          {
-            wp.y = -wp.y;
+            wp.y = DoubleWaterLevelY - wp.y;
          }
 
          VSOut o;
@@ -2244,19 +2519,27 @@ internal static class MetropolisShaders
       static const float GodRayGain = 0.30;
       static const float GodRayColorMax = 0.8;
 
-      // Mist plume parameters (fxType == 3)
-      static const float MistCamFadeNear = 38.0;
-      static const float MistCamFadeFar = 90.0;
-      static const float MistRadialExp = 2.4;
-      static const float MistWispUvScale = 3.0;
-      static const float MistWispSpeedX = 0.022;
+      // Billowing low-altitude ground fog bank parameters (fxType == 3, premultiplied alpha blended)
+      static const float MistCamFadeNear = 28.0;
+      static const float MistCamFadeFar = 74.0;
+      static const float MistRadialExp = 2.05;
+      static const float MistWispUvScaleA = 2.4;
+      static const float MistWispUvScaleB = 4.1;
+      static const float MistWispSpeedX = 0.026;
+      static const float MistWispLoadSpeedGain = 1.45;
       static const float MistWispPhaseMul = 4.7;
-      static const float MistWispSpeedY = -0.012;
-      static const float MistWispMin = 0.24;
-      static const float MistWispMax = 0.86;
-      static const float MistDensityGain = 0.11;
+      static const float MistWispSpeedY = -0.010;
+      static const float MistWispMin = 0.20;
+      static const float MistWispMax = 0.84;
+      static const float MistWispWeightA = 0.62;
+      static const float MistWispWeightB = 0.38;
+      static const float MistDensityBase = 0.46;
+      static const float MistDensityLoadGain = 0.12;
+      static const float MistFogBaseMix = 0.56;
+      static const float3 MistScatterHighlight = float3(0.115, 0.168, 0.245);
+      static const float MistScatterMix = 0.48;
       static const float MistDiscardThresh = 0.003;
-      static const float MistColorMax = 0.6;
+      static const float MistColorMax = 0.68;
 
       // Offline lattice beacon parameters (fxType == 4)
       static const float BeaconPulseBase = 0.65;
@@ -2273,6 +2556,8 @@ internal static class MetropolisShaders
       static const float BeaconCoreTintWeight = 0.35;
       static const float BeaconColorMax = 1.45;
       static const float BeaconAlphaGain = 0.85;
+
+      static const float DoubleWaterLevelY = 4.4;
 
       cbuffer FxConstants : register(b0)
       {
@@ -2380,17 +2665,21 @@ internal static class MetropolisShaders
             {
                discard;
             }
+            float fleetLoad = saturate(uCamPos.w);
             float distToCam = length(input.WorldPos - uCamPos.xyz);
             float camFade = smoothstep(MistCamFadeNear, MistCamFadeFar, distToCam);
             float radFade = pow(max(SafeDivEpsilon, 1.0 - r), MistRadialExp);
-            float2 mistUv = (input.Uv * MistWispUvScale + float2(time * MistWispSpeedX + param * MistWispPhaseMul, time * MistWispSpeedY)) * FxNoiseTexScale;
-            float wisp = uNoiseTex.Sample(uLinearWrap, mistUv).r;
-            float density = radFade * smoothstep(MistWispMin, MistWispMax, wisp) * MistDensityGain * camFade;
+            float driftScale = 1.0 + fleetLoad * MistWispLoadSpeedGain;
+            float2 mistUvA = (input.Uv * MistWispUvScaleA + float2(time * MistWispSpeedX * driftScale + param * MistWispPhaseMul, time * MistWispSpeedY)) * FxNoiseTexScale;
+            float2 mistUvB = (input.Uv * MistWispUvScaleB + float2(-time * MistWispSpeedX * 0.72 * driftScale + param * 2.3, time * MistWispSpeedY * 1.4)) * FxNoiseTexScale;
+            float wisp = uNoiseTex.Sample(uLinearWrap, mistUvA).r * MistWispWeightA + uNoiseTex.Sample(uLinearWrap, mistUvB).g * MistWispWeightB;
+            float density = saturate(radFade * smoothstep(MistWispMin, MistWispMax, wisp) * (MistDensityBase + fleetLoad * MistDensityLoadGain) * camFade * saturate(uColorB.w));
             if(density < MistDiscardThresh)
             {
                discard;
             }
-            return float4(min(uColorA.rgb * density, MistColorMax), density);
+            float3 fogTint = lerp(lerp(uColorA.rgb, uColorB.rgb * 1.45, MistFogBaseMix), MistScatterHighlight, MistScatterMix);
+            return float4(min(fogTint * density, MistColorMax), density);
          }
 
          if(r > 1.0)

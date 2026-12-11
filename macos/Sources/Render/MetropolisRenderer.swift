@@ -28,6 +28,7 @@ private final class SharedMetalContext: @unchecked Sendable {
       let highway: MTLRenderPipelineState
       let packet: MTLRenderPipelineState
       let ring: MTLRenderPipelineState
+      let mist: MTLRenderPipelineState
    }
 
    /// Cached pipeline set keyed by final swapchain drawable pixel format.
@@ -371,7 +372,12 @@ private final class SharedMetalContext: @unchecked Sendable {
          colorFormat: colorFormat, depthFormat: depthFormat,
          sampleCount: sampleCount, blendMode: .additive, label: "RingFXPipeline\(suffix)"
       )
-      return WorldPipelines(sky: sky, building: building, floor: floor, highway: highway, packet: packet, ring: ring)
+      let mist = try makePipeline(
+         vertex: "ringVertex", fragment: "ringFragment",
+         colorFormat: colorFormat, depthFormat: depthFormat,
+         sampleCount: sampleCount, blendMode: .premultipliedAlpha, label: "GroundFogMistPipeline\(suffix)"
+      )
+      return WorldPipelines(sky: sky, building: building, floor: floor, highway: highway, packet: packet, ring: ring, mist: mist)
    }
 
    /// Compiles one `MTLRenderPipelineState` from named shader functions, pixel formats, and blend mode.
@@ -494,7 +500,15 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let singleSampleCount = 1
       static let nearPlane: Float = MetropolisSceneMath.defaultNearPlane
       static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
-      static let floorHalfExtent: Float = 960.0
+      static let floorHalfExtent: Float = 640.0
+      static let oceanGridCells = 160
+      static let oceanGridLinearWeight: Float = 0.34
+      static let oceanGridCubicWeight: Float = 0.66
+      static let maxBuildingFootprints = 16
+      static let fleetLoadRiseRate: Float = 1.25
+      static let fleetLoadDecayRate: Float = 0.65
+      static let floorFootprintsVertexIndex = 2
+      static let floorFootprintsFragmentIndex = 1
       static let maxOffscreenEdge = 2_560
       static let hudRefreshInterval: CFAbsoluteTime = 0.40
       static let maxHudSpriteQuads = 128
@@ -679,6 +693,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var ribbonVertexBuffer: MTLBuffer?
    private var ribbonIndexBuffer: MTLBuffer?
    private let floorVertexBuffer: MTLBuffer
+   private let floorIndexBuffer: MTLBuffer
+   private let floorIndexCount: Int
    private let packetQuadBuffer: MTLBuffer
    private let fxQuadBuffer: MTLBuffer
 
@@ -712,6 +728,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var smoothedFps: Double = 0.0
    private var simulationTime: Float = 0.0
    private var smoothedHeroHot: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
+   private var smoothedFleetLoad: Float = 0.0
    private var calloutOpacity: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
    private var lastCalloutFadeTime: Float = -10.0
    private var hasInitializedThermalEnvelopes: Bool = false
@@ -789,15 +806,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let geometry = MetropolisSceneMath.buildMetropolisGeometry()
       let fleet = MetropolisSceneMath.buildPacketFleet(routes: geometry.routeSamples)
 
-      let floorExtent = Constants.floorHalfExtent
-      let floorVerts: [SIMD4<Float>] = [
-         SIMD4<Float>(-floorExtent, 0.0, floorExtent, 1.0),
-         SIMD4<Float>(floorExtent, 0.0, floorExtent, 1.0),
-         SIMD4<Float>(floorExtent, 0.0, -floorExtent, 1.0),
-         SIMD4<Float>(-floorExtent, 0.0, floorExtent, 1.0),
-         SIMD4<Float>(floorExtent, 0.0, -floorExtent, 1.0),
-         SIMD4<Float>(-floorExtent, 0.0, -floorExtent, 1.0)
-      ]
+      let (floorVerts, floorIndices) = Self.buildOceanGridMesh()
 
       let packetQuad: [SIMD2<Float>] = [
          SIMD2<Float>(-1.0, -1.0), SIMD2<Float>(1.0, -1.0), SIMD2<Float>(1.0, 1.0),
@@ -827,6 +836,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       }
 
       guard let floorVB = Self.makeBuffer(device: context.device, array: floorVerts),
+         let floorIB = Self.makeBuffer(device: context.device, array: floorIndices),
          let pktQuadB = Self.makeBuffer(device: context.device, array: packetQuad),
          let fxQuadB = Self.makeBuffer(device: context.device, array: fxQuad),
          ringBuffers.count == Constants.tripleBufferCount,
@@ -857,6 +867,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       self.ribbonVertexBuffer = Self.makeBuffer(device: context.device, array: geometry.ribbonVertices)
       self.ribbonIndexBuffer = Self.makeBuffer(device: context.device, array: geometry.ribbonIndices)
       self.floorVertexBuffer = floorVB
+      self.floorIndexBuffer = floorIB
+      self.floorIndexCount = floorIndices.count
       self.packetQuadBuffer = pktQuadB
       self.fxQuadBuffer = fxQuadB
       self.packetFleet = fleet
@@ -1327,19 +1339,31 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let oledDrift = MetropolisSceneMath.oledPixelDriftOffset(elapsedSeconds: driftClock)
 
       let heroUniformLoads = packHeroLoadUniforms(heroBindings: heroBindings)
+      let (buildingFootprints, activeFootprintCount) = MetropolisSceneMath.packBuildingFootprints(
+         bindings: heroBindings,
+         maxCount: Constants.maxBuildingFootprints
+      )
+      let bottleneckWithCount = SIMD4<Float>(
+         heroUniformLoads.bottleneckB.x,
+         heroUniformLoads.bottleneckB.y,
+         Float(activeFootprintCount),
+         0.0
+      )
       var reflUniforms = makeFrameUniforms(
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: -1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
+         fleetLoad: smoothedFleetLoad,
          luminanceScale: luminanceScale, palette: basePalette,
          viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
-         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: heroUniformLoads.bottleneckB
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount
       )
       var mainUniforms = makeFrameUniforms(
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: 1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
+         fleetLoad: smoothedFleetLoad,
          luminanceScale: luminanceScale, palette: basePalette,
          viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
-         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: heroUniformLoads.bottleneckB
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount
       )
 
       // 4. PASS 1: Quarter-Resolution Planar Reflection Pass (refreshed every 2nd frame for blurred dark puddles, always on capture)
@@ -1354,6 +1378,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             pipelines: pipelines.reflPipelines,
             reflectionTexture: nil,
             uniforms: &reflUniforms,
+            buildingFootprints: buildingFootprints,
             packetBuffer: activePacketBuffer,
             cameraPosition: pose.eye,
             palette: basePalette,
@@ -1380,6 +1405,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             pipelines: pipelines.mainPipelines,
             reflectionTexture: reflColor,
             uniforms: &mainUniforms,
+            buildingFootprints: buildingFootprints,
             packetBuffer: activePacketBuffer,
             cameraPosition: pose.eye,
             palette: basePalette,
@@ -1947,8 +1973,16 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return currentAtlas
    }
 
-   /// Smooths per-hero thermal bottleneck envelopes across frames so molten glow & shockwaves ease without popping.
+   /// Smooths per-hero thermal bottleneck envelopes and aggregate fleet sea-load across frames without popping.
    private func updateSmoothedThermalEnvelopes(heroBindings: [HeroCitadelBinding], spikeOverride: Bool, dt: Float) {
+      let targetFleetLoad = MetropolisSceneMath.computeAggregateFleetLoad(bindings: heroBindings, spikeAmp: spikeOverride ? 1.0 : 0.0)
+      if !hasInitializedThermalEnvelopes {
+         smoothedFleetLoad = targetFleetLoad
+      } else {
+         let seaRate = targetFleetLoad > smoothedFleetLoad ? Constants.fleetLoadRiseRate : Constants.fleetLoadDecayRate
+         smoothedFleetLoad += (targetFleetLoad - smoothedFleetLoad) * (1.0 - exp(-dt * seaRate))
+      }
+
       let riseAlpha = 1.0 - exp(-dt * Constants.thermalRiseRate)
       let decayAlpha = 1.0 - exp(-dt * Constants.thermalDecayRate)
 
@@ -2029,6 +2063,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       pipelines: SharedMetalContext.WorldPipelines,
       reflectionTexture: MTLTexture?,
       uniforms: inout MetropolisFrameUniforms,
+      buildingFootprints: [SIMD4<Float>],
       packetBuffer: MTLBuffer,
       cameraPosition: SIMD3<Float>,
       palette: MetropolisPalette,
@@ -2082,18 +2117,30 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          )
       }
 
-      // 2. Wet obsidian PCB floor with soft 5-tap blurred reflection (main pass only)
+      // 2. Load-reactive 6-wave Gerstner ocean with broken skyline reflections, crashing building surf, and swirling sea fog (main pass only)
       if isMainPass, let reflectionTexture, let floorPipeline = pipelines.floor {
          encoder.setRenderPipelineState(floorPipeline)
          encoder.setCullMode(.none)
          encoder.setVertexBuffer(floorVertexBuffer, offset: 0, index: 0)
          encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
+         buildingFootprints.withUnsafeBytes { rawFp in
+            if let base = rawFp.baseAddress {
+               encoder.setVertexBytes(base, length: rawFp.count, index: Constants.floorFootprintsVertexIndex)
+               encoder.setFragmentBytes(base, length: rawFp.count, index: Constants.floorFootprintsFragmentIndex)
+            }
+         }
          encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
          encoder.setFragmentTexture(reflectionTexture, index: 0)
          encoder.setFragmentTexture(sharedContext.noiseTexture, index: 1)
          encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
          encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 1)
-         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.quadVertexCount)
+         encoder.drawIndexedPrimitives(
+            type: .triangle,
+            indexCount: floorIndexCount,
+            indexType: .uint32,
+            indexBuffer: floorIndexBuffer,
+            indexBufferOffset: 0
+         )
       }
 
       // 3. Pitch-obsidian night sky dome at far depth Z=0.9999 with Early-Z rejection against buildings & floor
@@ -2201,6 +2248,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             )
          }
 
+         // Billowing low-altitude ground fog banks rendered with premultiplied alpha so they veil tower bases above the ocean
+         encoder.setRenderPipelineState(pipelines.mist)
          for plume in mistPlumes {
             let tint: SIMD3<Float>
             switch plume.tint {
@@ -2225,11 +2274,12 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
                encoder: encoder,
                model: model,
                colorA: tint,
-               colorB: tint,
+               colorB: palette.fogColor,
                param: plume.seed,
                fxType: Constants.fxTypeMistPlume
             )
          }
+         encoder.setRenderPipelineState(pipelines.ring)
       }
 
       // 6e. Offline lattice pulsing red aviation beacons placed dynamically on every offline peer mast
@@ -2361,7 +2411,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
    // MARK: - Uniform & Render Target Helpers
 
-   /// Packs camera matrices, palette colors, simulation flags, OLED drift, and per-hero loads into `MetropolisFrameUniforms`.
+   /// Packs camera matrices, palette colors, simulation flags, OLED drift, fleet sea-load, and per-hero loads into `MetropolisFrameUniforms`.
    private func makeFrameUniforms(
       vp: simd_float4x4,
       invVP: simd_float4x4,
@@ -2370,6 +2420,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       spikeAmp: Float,
       nightFactor: Float,
       bottleneck: Float,
+      fleetLoad: Float,
       luminanceScale: Float,
       palette: MetropolisPalette,
       viewportPx: SIMD2<Float>,
@@ -2384,7 +2435,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          cameraPosAndTime: SIMD4<Float>(camPos.x, camPos.y, camPos.z, simulationTime),
          flags: SIMD4<Float>(mirrorY, spikeAmp, nightFactor, bottleneck),
          skyZenithAndPadding: SIMD4<Float>(palette.skyZenith.x, palette.skyZenith.y, palette.skyZenith.z, luminanceScale),
-         skyHorizonAndPadding: SIMD4<Float>(palette.skyHorizon.x, palette.skyHorizon.y, palette.skyHorizon.z, 0.0),
+         skyHorizonAndPadding: SIMD4<Float>(palette.skyHorizon.x, palette.skyHorizon.y, palette.skyHorizon.z, fleetLoad),
          fogColorAndPadding: SIMD4<Float>(palette.fogColor.x, palette.fogColor.y, palette.fogColor.z, 0.0),
          metalBaseAndPadding: SIMD4<Float>(palette.metalBase.x, palette.metalBase.y, palette.metalBase.z, 0.0),
          floorBaseAndPadding: SIMD4<Float>(palette.floorBase.x, palette.floorBase.y, palette.floorBase.z, 0.0),
@@ -2478,6 +2529,48 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       desc.storageMode = storageMode
       desc.usage = usage
       return sharedContext.device.makeTexture(descriptor: desc)
+   }
+
+   /// Generates a non-uniform concentric ocean grid mesh denser near the metropolis towers for crisp 3D Gerstner waves and crashing surf.
+   private static func buildOceanGridMesh() -> (vertices: [SIMD4<Float>], indices: [UInt32]) {
+      let cells = Constants.oceanGridCells
+      let stride = cells + 1
+      let waterY = MetropolisSceneMath.oceanWaterLevelY
+      let invHalfCells = 2.0 / Float(cells)
+      let extent = Constants.floorHalfExtent
+
+      var vertices: [SIMD4<Float>] = []
+      vertices.reserveCapacity(stride * stride)
+      for iz in 0...cells {
+         let tz = Float(iz) * invHalfCells - 1.0
+         let wz = tz * (Constants.oceanGridLinearWeight + Constants.oceanGridCubicWeight * tz * tz) * extent
+         for ix in 0...cells {
+            let tx = Float(ix) * invHalfCells - 1.0
+            let wx = tx * (Constants.oceanGridLinearWeight + Constants.oceanGridCubicWeight * tx * tx) * extent
+            vertices.append(SIMD4<Float>(wx, waterY, wz, 1.0))
+         }
+      }
+
+      var indices: [UInt32] = []
+      indices.reserveCapacity(cells * cells * Constants.quadVertexCount)
+      for iz in 0..<cells {
+         let row0 = UInt32(iz * stride)
+         let row1 = UInt32((iz + 1) * stride)
+         for ix in 0..<cells {
+            let ux = UInt32(ix)
+            let i00 = row0 + ux
+            let i10 = i00 + 1
+            let i01 = row1 + ux
+            let i11 = i01 + 1
+            indices.append(i00)
+            indices.append(i01)
+            indices.append(i11)
+            indices.append(i00)
+            indices.append(i11)
+            indices.append(i10)
+         }
+      }
+      return (vertices, indices)
    }
 
    /// Copies a non-empty typed Swift array into a shared-storage `MTLBuffer`, returning `nil` when empty or allocation fails.
