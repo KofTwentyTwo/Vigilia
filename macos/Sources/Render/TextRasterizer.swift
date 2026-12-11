@@ -1525,7 +1525,7 @@ public final class TextRasterizer: @unchecked Sendable {
    }
 
    /// Resolves the palette RGBA accent corresponding to a hero citadel's semantic tone.
-   private func resolveToneRGBA(_ tone: HeroTone, palette: MetropolisPalette) -> PaletteRGBA {
+   private func resolveToneRGBA(_ tone: HeroCitadelTone, palette: MetropolisPalette) -> PaletteRGBA {
       switch tone {
       case .crimson:
          return palette.hudCrimson
