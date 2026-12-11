@@ -2562,3 +2562,86 @@ fragment float4 overlayFragment(
    }
    return sample * u.opacity;
 }
+
+// ---------------------------------------------------------------------------
+// 9. PER-FRAME 120 HZ SMOOTH GPU HUD SPRITES (CALLOUTS, OVERLAY, SKY & CHROME)
+// ---------------------------------------------------------------------------
+
+constant float kHudSpriteAlphaEpsilon = 0.002f;
+constant float kHudSpriteAaLineThreshold = -1.5f;
+constant float kHudSpriteAaLineInnerEdge = 0.42f;
+
+/**
+ * Interpolated rasterizer payload for screen-space smooth HUD sprite quads and anti-aliased leader lines.
+ */
+struct HudSpriteOut {
+   float4 position [[position]];
+   float2 uv;
+   float4 color;
+};
+
+/**
+ * Projects continuous floating-point logical screen-point coordinates into Metal clip space for smooth 120 Hz motion.
+ * - vertices: dynamic screen-space sprite vertex buffer.
+ * - u:        HUD sprite viewport and EDR uniforms.
+ * - vid:      vertex index within the draw slice.
+ * - Returns:  HudSpriteOut with clip-space position, atlas UV (negative U for solid/AA vectors), and tint color.
+ */
+vertex HudSpriteOut hudSpriteVertex(
+   device const MetropolisHudSpriteVertex *vertices [[buffer(0)]],
+   constant MetropolisHudSpriteUniforms &u [[buffer(1)]],
+   uint vid [[vertex_id]]
+) {
+   MetropolisHudSpriteVertex v = vertices[vid];
+   float2 invSize = 1.0f / max(u.viewportPoints, float2(1.0f));
+   float ndcX = (v.posPx.x * invSize.x) * kDoubleScale - 1.0f;
+   float ndcY = 1.0f - (v.posPx.y * invSize.y) * kDoubleScale;
+   HudSpriteOut out;
+   out.position = float4(ndcX, ndcY, 0.0f, 1.0f);
+   out.uv = v.uv;
+   out.color = v.color;
+   return out;
+}
+
+/**
+ * Shades premultiplied CoreText HUD atlas sprites, roaming overlay panels, and analytically anti-aliased leader lines
+ * with exact sRGB-to-linear Apple EDR calibration when rendering to an extended-range FP16 drawable.
+ * - in:            interpolated HUD sprite vertex attributes.
+ * - u:             HUD sprite viewport, EDR UI scale, and master opacity uniforms.
+ * - hudTex:        premultiplied CoreText sprite atlas or roaming overlay texture.
+ * - linearSampler: hardware bilinear clamp sampler for sub-pixel smooth motion.
+ * - Returns:       premultiplied RGBA ready for (One, OneMinusSourceAlpha) blending.
+ */
+fragment float4 hudSpriteFragment(
+   HudSpriteOut in [[stage_in]],
+   constant MetropolisHudSpriteUniforms &u [[buffer(0)]],
+   texture2d<float> hudTex [[texture(0)]],
+   sampler linearSampler [[sampler(0)]]
+) {
+   if (in.uv.x >= 0.0f) {
+      float4 sample = hudTex.sample(linearSampler, in.uv);
+      float alpha = clamp(sample.a * in.color.a * u.opacity, 0.0f, 1.0f);
+      if (alpha <= kHudSpriteAlphaEpsilon) {
+         discard_fragment();
+      }
+      if (u.edrUiScale > 0.0f) {
+         float3 unpremul = clamp((sample.rgb / max(sample.a, kSmallEpsilon)) * in.color.rgb, 0.0f, 1.0f);
+         float3 linearRgb = pow(max(unpremul, float3(kEpsilon)), float3(kSrgbGamma)) * u.edrUiScale;
+         return float4(linearRgb * alpha, alpha);
+      }
+      return float4(sample.rgb * in.color.rgb * in.color.a * u.opacity, alpha);
+   }
+
+   float edgeCoverage = in.uv.x < kHudSpriteAaLineThreshold
+      ? (1.0f - smoothstep(kHudSpriteAaLineInnerEdge, 1.0f, abs(in.uv.y)))
+      : 1.0f;
+   float solidAlpha = clamp(in.color.a * u.opacity * edgeCoverage, 0.0f, 1.0f);
+   if (solidAlpha <= kHudSpriteAlphaEpsilon) {
+      discard_fragment();
+   }
+   if (u.edrUiScale > 0.0f) {
+      float3 linearRgb = pow(max(in.color.rgb, float3(kEpsilon)), float3(kSrgbGamma)) * u.edrUiScale;
+      return float4(linearRgb * solidAlpha, solidAlpha);
+   }
+   return float4(in.color.rgb * solidAlpha, solidAlpha);
+}

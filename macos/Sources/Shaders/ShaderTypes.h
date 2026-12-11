@@ -149,4 +149,28 @@ typedef struct {
    float edrUiScale;
 } MetropolisOverlayUniforms;
 
+/**
+ * Screen-space HUD sprite vertex for smooth 120 Hz ProMotion per-frame GPU rendering (32 bytes).
+ * - posPx: continuous floating-point logical screen position in points (top-left origin).
+ * - uv:    atlas texture UV in [0, 1] when uv.x >= 0.0, or negative sentinel for solid/AA vector geometry.
+ * - color: straight sRGB RGBA tint or solid vector color.
+ */
+typedef struct {
+   simd_float2 posPx;
+   simd_float2 uv;
+   simd_float4 color;
+} MetropolisHudSpriteVertex;
+
+/**
+ * Uniforms for screen-space smooth GPU HUD sprite rendering in SDR or Apple EDR extended linear mode (16 bytes).
+ * - viewportPoints: logical viewport width and height in points.
+ * - edrUiScale:     <= 0.0 for sRGB SDR passthrough; > 0.0 for sRGB-to-linear Apple EDR luminance scale.
+ * - opacity:        master HUD opacity multiplier in [0, 1].
+ */
+typedef struct {
+   simd_float2 viewportPoints;
+   float edrUiScale;
+   float opacity;
+} MetropolisHudSpriteUniforms;
+
 #endif /* VIGILIA_SHADER_TYPES_H */

@@ -2522,20 +2522,18 @@ internal static class MetropolisShaders
       static const float SdrVignetteFloor = 0.66;
       static const float SrgbInvGamma = 1.0 / 2.2;
       static const float SdrDitherAmplitude = 0.003;
-      static const float HudAlphaEpsilon = 0.002;
 
       cbuffer CompositeConstants : register(b0)
       {
          float4 uParams;        // x = time, y = night, z = luminanceScale, w = hdrPeakScale (0 = SDR, >0 = scRGB linear HDR peak)
-         float4 uResolution;    // xy = width, height, z = hdrPaperWhiteScale, w = hudOpacity (0 = hidden, >0 = enabled)
+         float4 uResolution;    // xy = width, height, z = hdrPaperWhiteScale, w = unused
          float4 uVirtualUvRect; // xy = virtual UV offset, zw = virtual UV scale (for seamless multi-monitor vignette/CA)
-         float4 uHudParams;     // x = hdrHudLinearScale, y = unused, z = unused, w = unused
+         float4 uHudParams;     // reserved for post-process parity
       };
 
       Texture2D uScene      : register(t0);
       Texture2D uBloomTight : register(t1);
       Texture2D uBloomWide  : register(t2);
-      Texture2D uHudTex     : register(t3);
       SamplerState uLinearClamp : register(s0);
 
       struct PSIn
@@ -2573,7 +2571,7 @@ internal static class MetropolisShaders
          return frac(InterleavedDitherMagic.z * frac(dot(pixelPos, InterleavedDitherMagic.xy))) - HalfScale;
       }
 
-      // Composites scene radiance, dual-scale bloom, panoramic chromatic aberration, vignette, cached HUD overlay, and HDR/SDR output encoding.
+      // Composites scene radiance, dual-scale bloom, panoramic chromatic aberration, vignette, and HDR/SDR output encoding.
       // Inputs: input - fullscreen pixel UV.
       // Output: final display-ready scRGB HDR or gamma-encoded sRGB SDR color.
       float4 MainPS(PSIn input) : SV_TARGET
@@ -2607,8 +2605,6 @@ internal static class MetropolisShaders
          col *= (ExposureBase - uParams.y * ExposureNightAtten);
 
          float vig = 1.0 - smoothstep(VignetteInner, VignetteOuter, length(centered * VignetteAspectScale));
-         float hudOpacity = uResolution.w;
-         float4 hudSample = hudOpacity > HudAlphaEpsilon ? uHudTex.Sample(uLinearClamp, input.Uv) : float4(0.0, 0.0, 0.0, 0.0);
 
          if(hdrPeak > HdrActiveThreshold)
          {
@@ -2616,13 +2612,6 @@ internal static class MetropolisShaders
             col = HdrFilmicToneMap(col, paperWhite, hdrPeak);
             col *= lerp(HdrVignetteFloor, 1.0, vig);
             col *= uParams.z;
-            if(hudSample.a > HudAlphaEpsilon)
-            {
-               float3 unpremul = saturate(hudSample.rgb / hudSample.a);
-               float3 hudLinear = pow(max(unpremul, GammaEpsilon), SrgbGamma) * uHudParams.x;
-               float a = saturate(hudSample.a * hudOpacity);
-               col = col * (1.0 - a) + hudLinear * a;
-            }
             return float4(max(col, 0.0), 1.0);
          }
 
@@ -2631,13 +2620,125 @@ internal static class MetropolisShaders
          col *= lerp(SdrVignetteFloor, 1.0, vig);
          col *= uParams.z;
          col += InterleavedDither(input.Uv * uResolution.xy) * SdrDitherAmplitude;
-         if(hudSample.a > HudAlphaEpsilon)
+         return float4(saturate(col), 1.0);
+      }
+      """;
+
+   /// <summary>
+   /// HLSL vertex shader transforming sub-pixel screen-space HUD sprite and leader-line vertices into clip space.
+   /// </summary>
+   public const string HudSpriteVertexSource = """
+      static const float NdcScale = 2.0;
+      static const float OneVal = 1.0;
+      static const float ZeroVal = 0.0;
+
+      cbuffer HudSpriteConstants : register(b0)
+      {
+         float4 uViewport; // xy = width, height; z = hdrHudLinearScale (0 = SDR, >0 = linear scRGB HDR); w = unused
+      };
+
+      struct VSIn
+      {
+         float2 PosPx : POSITION;
+         float2 Uv    : TEXCOORD0;
+         float4 Color : COLOR0;
+      };
+
+      struct VSOut
+      {
+         float4 Pos   : SV_POSITION;
+         float2 Uv    : TEXCOORD0;
+         float4 Color : COLOR0;
+      };
+
+      // Projects continuous floating-point pixel coordinates into Direct3D NDC for smooth 165+ FPS HUD motion.
+      // Inputs: input - screen-pixel position, atlas UV (negative U for solid/AA geometry), and RGBA tint.
+      // Output: clip-space vertex attributes for HudSpritePS.
+      VSOut MainVS(VSIn input)
+      {
+         VSOut o;
+         float2 invSize = OneVal / max(uViewport.xy, float2(OneVal, OneVal));
+         float ndcX = (input.PosPx.x * invSize.x) * NdcScale - OneVal;
+         float ndcY = OneVal - (input.PosPx.y * invSize.y) * NdcScale;
+         o.Pos = float4(ndcX, ndcY, ZeroVal, OneVal);
+         o.Uv = input.Uv;
+         o.Color = input.Color;
+         return o;
+      }
+      """;
+
+   /// <summary>
+   /// HLSL pixel shader compositing bilinear-filtered cached HUD text sprites, overlay panels, and anti-aliased leader lines in SDR or scRGB HDR.
+   /// </summary>
+   public const string HudSpritePixelSource = """
+      static const float ZeroVal = 0.0;
+      static const float OneVal = 1.0;
+      static const float HudAlphaEpsilon = 0.002;
+      static const float SafeDivEpsilon = 1e-4;
+      static const float GammaEpsilon = 1e-5;
+      static const float SrgbGamma = 2.2;
+      static const float HdrActiveThreshold = 0.1;
+      static const float AaLineModeThreshold = -1.5;
+      static const float AaLineInnerEdge = 0.42;
+
+      cbuffer HudSpriteConstants : register(b0)
+      {
+         float4 uViewport; // xy = width, height; z = hdrHudLinearScale (0 = SDR, >0 = linear scRGB HDR); w = unused
+      };
+
+      Texture2D uHudAtlas : register(t0);
+      SamplerState uLinearClamp : register(s0);
+
+      struct PSIn
+      {
+         float4 Pos   : SV_POSITION;
+         float2 Uv    : TEXCOORD0;
+         float4 Color : COLOR0;
+      };
+
+      // Evaluates either a bilinear-filtered premultiplied HUD atlas sprite or an analytically anti-aliased solid vector quad.
+      // Inputs: input - interpolated screen position, atlas UV (U < 0 selects solid/AA vector mode), and sRGB tint.
+      // Output: premultiplied RGBA color in scRGB linear HDR or gamma-encoded sRGB ready for (One, InvSrcAlpha) blending.
+      float4 MainPS(PSIn input) : SV_TARGET
+      {
+         if(input.Uv.x >= ZeroVal)
          {
-            float a = saturate(hudSample.a * hudOpacity);
-            col = col * (1.0 - a) + hudSample.rgb * hudOpacity;
+            float4 tex = uHudAtlas.Sample(uLinearClamp, input.Uv);
+            float alpha = saturate(tex.a * input.Color.a);
+            if(alpha <= HudAlphaEpsilon)
+            {
+               discard;
+            }
+
+            if(uViewport.z > HdrActiveThreshold)
+            {
+               float3 unpremul = saturate((tex.rgb / max(tex.a, SafeDivEpsilon)) * input.Color.rgb);
+               float3 linearRgb = pow(max(unpremul, GammaEpsilon), SrgbGamma) * uViewport.z;
+               return float4(linearRgb * alpha, alpha);
+            }
+
+            return float4(tex.rgb * input.Color.rgb * input.Color.a, alpha);
          }
 
-         return float4(saturate(col), 1.0);
+         float edgeCoverage = OneVal;
+         if(input.Uv.x < AaLineModeThreshold)
+         {
+            edgeCoverage = OneVal - smoothstep(AaLineInnerEdge, OneVal, abs(input.Uv.y));
+         }
+
+         float solidAlpha = saturate(input.Color.a * edgeCoverage);
+         if(solidAlpha <= HudAlphaEpsilon)
+         {
+            discard;
+         }
+
+         if(uViewport.z > HdrActiveThreshold)
+         {
+            float3 linearRgb = pow(max(input.Color.rgb, GammaEpsilon), SrgbGamma) * uViewport.z;
+            return float4(linearRgb * solidAlpha, solidAlpha);
+         }
+
+         return float4(input.Color.rgb * solidAlpha, solidAlpha);
       }
       """;
 
@@ -2679,7 +2780,7 @@ internal static class MetropolisShaders
    }
 
    /// <summary>
-   /// Compiles all 15 Metropolis vertex and pixel shaders to verify syntax and semantic validity, returning the shader count.
+   /// Compiles all 17 Metropolis vertex and pixel shaders to verify syntax and semantic validity, returning the shader count.
    /// </summary>
    public static int ValidateAllShaders()
    {
@@ -2700,6 +2801,8 @@ internal static class MetropolisShaders
          ("BrightPassPS", BrightPassPixelSource, "MainPS", "ps_5_0"),
          ("BlurPS", BlurPixelSource, "MainPS", "ps_5_0"),
          ("CompositePS", CompositePixelSource, "MainPS", "ps_5_0"),
+         ("HudSpriteVS", HudSpriteVertexSource, "MainVS", "vs_5_0"),
+         ("HudSpritePS", HudSpritePixelSource, "MainPS", "ps_5_0"),
       ];
 
       foreach((string name, string source, string entry, string profile) in entries)

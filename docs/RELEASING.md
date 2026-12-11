@@ -42,15 +42,17 @@ Uses KofTwentyTwo's existing Azure Artifact Signing account (`https://eus.codesi
 | Variable | `REQUIRE_WINDOWS_SIGNING` | `true` (enforces signing) |
 | Secret | `AZURE_CLIENT_SECRET` | Entra App client secret for the Gitea host runner |
 
-### macOS — Apple Developer ID Signing & Notarization
+### macOS — Apple Developer ID Signing & Notarization (`james@kof22.com` / Team `UC9R3P8ZUU`)
 
 Signs `vigilia-daemon`, `Vigilia.saver`, `Vigilia Preview.app`, and `Vigilia-<version>-macOS.dmg` with **Developer ID Application** (Hardened Runtime + secure timestamp), signs `Vigilia-<version>-macOS.pkg` with **Developer ID Installer**, and notarizes + staples both via `xcrun notarytool` + `xcrun stapler`.
 
+> **Account status:** Paid Individual Apple Developer team **`UC9R3P8ZUU`** (`James Maes` / `james@kof22.com`). Generate a **Developer ID Application** and **Developer ID Installer** certificate in Apple Developer Portal under team `UC9R3P8ZUU`, export both with private keys as `.p12` (or install into `/Library/Keychains/System.keychain` on `Grogu` so the `_gitea_kof` runner can access them), and generate an App Store Connect API `.p8` key for `xcrun notarytool`.
+
 | Kind | Name | Value |
 | --- | --- | --- |
-| Variable | `APPLE_SIGN_IDENTITY` | `Developer ID Application: MMLT Holdings LLC (7UC2HETAN9)` |
-| Variable | `APPLE_INSTALLER_IDENTITY` | `Developer ID Installer: MMLT Holdings LLC (7UC2HETAN9)` *(install in `/Library/Keychains/System.keychain` or import in runner keychain)* |
+| Variable | `APPLE_SIGN_IDENTITY` | `Developer ID Application: James Maes (UC9R3P8ZUU)` |
+| Variable | `APPLE_INSTALLER_IDENTITY` | `Developer ID Installer: James Maes (UC9R3P8ZUU)` |
 | Variable | `APPLE_API_KEY_ID` | App Store Connect API Key ID (for `notarytool`) |
 | Variable | `APPLE_API_ISSUER_ID` | App Store Connect Issuer UUID |
-| Variable | `REQUIRE_MACOS_SIGNING` | `true` (enforces signing) |
+| Variable | `REQUIRE_MACOS_SIGNING` | `true` (enforces signing once certs + `.p8` key are installed) |
 | Secret / Keychain | `APPLE_API_KEY_PATH` / `APPLE_NOTARY_PROFILE` | App Store Connect `.p8` key path or stored `notarytool` profile accessible to `_gitea_kof` |

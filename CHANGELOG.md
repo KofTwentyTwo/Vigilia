@@ -4,6 +4,18 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-11
+
+### Fixed
+- **Silky 165+ FPS / 120 Hz Sub-Pixel Text & Building Label Motion (Windows & macOS):**
+  - Replaced fullscreen 2 Hz baked HUD compositing with a 2-layer GPU HUD Sprite architecture (`HudSpriteVS`/`HudSpritePS` in Direct3D 11 and `hudSpriteVertex`/`hudSpriteFragment` in Metal 3).
+  - Pre-rasterizes text content (roaming telemetry overlay + feathered scrim, hero spire callout strips, white anti-aliased diamond glyph, sky code columns on macOS, FPS badge, hotkey legend, and status banners) into cached premultiplied atlases at ~2.2 Hz, then projects and renders every moving sprite, analytically anti-aliased leader line, and diamond anchor **every single frame** at continuous floating-point sub-pixel coordinates with hardware bilinear filtering (removing all `MathF.Round` / `.rounded()` pixel-snapping jumps).
+  - Eliminated fullscreen HUD texture reads in `CompositePS`, preserving **>1,800 FPS (`0.54 ms/frame`)** at `2560×1440` on Windows and **>2,000 FPS** pipelined on Apple Silicon.
+- **Exact DirectWrite Typography Alignment (Windows):** Switched cached Direct2D width measurement to exact `IDWriteTextLayout` metrics with `WordWrapping.NoWrap`, fixing callout shadow alignment and preventing active-agent model tags from wrapping vertically across rows.
+
+### Documentation
+- Updated `docs/RELEASING.md` macOS signing configuration for James Maes's paid Individual Apple Developer team (`UC9R3P8ZUU`, `james@kof22.com`).
+
 ## [0.2.1] - 2026-12-11
 
 ### Added

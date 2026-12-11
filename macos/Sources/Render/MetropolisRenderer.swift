@@ -38,7 +38,7 @@ private final class SharedMetalContext: @unchecked Sendable {
       let bloomExtractPipeline: MTLRenderPipelineState
       let bloomBlurPipeline: MTLRenderPipelineState
       let compositePipeline: MTLRenderPipelineState
-      let overlayPipeline: MTLRenderPipelineState
+      let hudSpritePipeline: MTLRenderPipelineState
    }
 
    /// Thread-safe box for passing an optional `MTLDevice` across `OSAllocatedUnfairLock` on macOS 15 SDKs.
@@ -315,11 +315,11 @@ private final class SharedMetalContext: @unchecked Sendable {
                   sampleCount: Self.singleSampleCount,
                   blendMode: .opaque, label: "ACESCompositePipeline"
                ),
-               overlayPipeline: try makePipeline(
-                  vertex: "overlayVertex", fragment: "overlayFragment",
+               hudSpritePipeline: try makePipeline(
+                  vertex: "hudSpriteVertex", fragment: "hudSpriteFragment",
                   colorFormat: drawableFormat, depthFormat: .invalid,
                   sampleCount: Self.singleSampleCount,
-                  blendMode: .premultipliedAlpha, label: "HUDOverlayPipeline"
+                  blendMode: .premultipliedAlpha, label: "HUDSmoothSpritePipeline"
                )
             )
             cache[drawableFormat.rawValue] = bundle
@@ -454,14 +454,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       var telemetryUpdate: TelemetryUpdate
    }
 
-   /// Sendable wrapper around an immutable `MTLTexture` reference for Swift 6 strict concurrency handoff.
-   private struct SendableTextureBox: @unchecked Sendable {
-      let texture: MTLTexture
-   }
-
-   /// Thread-safe asynchronous HUD rasterization handoff state shared between the render queue and HUD queue.
+   /// Thread-safe asynchronous HUD atlas handoff state shared between the render queue and HUD queue.
    private struct HudAsyncState: Sendable {
-      var latestTexture: SendableTextureBox?
+      var latestAtlas: HUDAtlasFrame?
       var isRasterizing: Bool = false
       var lastKickoffTime: CFAbsoluteTime = 0.0
    }
@@ -500,7 +495,66 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
       static let floorHalfExtent: Float = 960.0
       static let maxOffscreenEdge = 2_560
-      static let hudRefreshInterval: CFAbsoluteTime = 0.20
+      static let hudRefreshInterval: CFAbsoluteTime = 0.40
+      static let maxHudSpriteQuads = 128
+      static let maxHudSpriteVertices = maxHudSpriteQuads * quadVertexCount
+      static let hudSpriteAaLineModeU: Float = -2.0
+      static let hudSpriteAaLineInner: Float = 0.42
+      static let hudSpriteMinLineHalfWidth: Float = 1.15
+      static let hudSpriteMinLineLength: Float = 0.5
+      static let halfFactor: CGFloat = 0.5
+      static let standbyReservedWidth: CGFloat = 420.0
+      static let standbyReservedHeight: CGFloat = 56.0
+      static let standbyYOffset: CGFloat = 8.0
+      static let cornerReservedWidth: CGFloat = 260.0
+      static let cornerReservedHeight: CGFloat = 42.0
+      static let hintFallbackWidth: CGFloat = 220.0
+      static let hintReservedHeight: CGFloat = 44.0
+      static let hintYOffset: CGFloat = 2.0
+      static let hintPadX: CGFloat = 18.0
+      static let hintPadTop: CGFloat = 26.0
+      static let fpsSwaySpeedX: Float = 0.042
+      static let fpsSwayAmpX: CGFloat = 24.0
+      static let fpsSwaySpeedY: Float = 0.031
+      static let fpsSwayAmpY: CGFloat = 5.0
+      static let fpsYOffset: CGFloat = 12.0
+      static let fpsPadX: CGFloat = 18.0
+      static let fpsReservedHeight: CGFloat = 44.0
+      static let footprintPadLeft: CGFloat = 28.0
+      static let footprintPadTop: CGFloat = 26.0
+      static let footprintPadWidth: CGFloat = 60.0
+      static let footprintPadHeight: CGFloat = 52.0
+      static let skyDriftSpeed: Float = 0.22
+      static let skyDriftPhaseStep: Float = 1.9
+      static let skyDriftAmplitude: Float = 1.8
+      static let skyMinScreenX: Float = -140.0
+      static let skyMaxScreenXPad: Float = 20.0
+      static let skyMinScreenY: Float = 32.0
+      static let skyMaxScreenYFraction: Float = 0.34
+      static let skyMinDistFade: Float = 0.24
+      static let skyDistFadeNumerator: Float = 210.0
+      static let skyDistFadeMinDepth: Float = 80.0
+      static let calloutHeight: CGFloat = 21.0
+      static let calloutGap: CGFloat = 7.0
+      static let calloutMinYOffset: CGFloat = 14.0
+      static let calloutMaxYOffset: CGFloat = 34.0
+      static let spireTipOffsetY: Float = 1.5
+      static let spireLabelOffsetY: Float = 9.0
+      static let spireTipMinScreenY: Float = -20.0
+      static let spireLabelBottomPad: Float = 24.0
+      static let calloutEdgeInset: CGFloat = 6.0
+      static let calloutBoundsPadX: CGFloat = 6.0
+      static let calloutBoundsPadWidth: CGFloat = 12.0
+      static let calloutBoundsPadHeight: CGFloat = 10.0
+      static let calloutOverlayHoistPad: CGFloat = 8.0
+      static let calloutOverlayRightPad: CGFloat = 12.0
+      static let calloutMaxResolveAttempts = 12
+      static let leaderMinYOffset: CGFloat = 6.0
+      static let leaderMaxLengthY: CGFloat = 48.0
+      static let diamondMarkerRadius: CGFloat = 3.5
+      static let leaderLineWidthScale: CGFloat = 1.1
+      static let leaderAnchorYOffset: CGFloat = 5.0
+      static let calloutTextYOffset: CGFloat = 4.0
       static let demoSnapshotRefreshInterval: Float = 0.50
       static let benchmarkWarmupFrames = 10
       static let benchmarkFrameStep: Float = 1.0 / 60.0
@@ -624,10 +678,12 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private let packetQuadBuffer: MTLBuffer
    private let fxQuadBuffer: MTLBuffer
 
-   // Dynamic Triple-Buffered Translucent Data Motes
+   // Dynamic Triple-Buffered Translucent Data Motes & Smooth 120 Hz HUD Sprites
    private var packetFleet: [PacketAgentSpec]
    private var packetScratch: [PacketInstance]
    private let packetInstanceBuffers: [MTLBuffer]
+   private var hudSpriteScratch: [MetropolisHudSpriteVertex] = []
+   private let hudSpriteBuffers: [MTLBuffer]
    private var currentBufferIndex = 0
    private let mistPlumes: [MistPlumeSpec]
 
@@ -752,17 +808,23 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       ]
 
       let packetBufferBytes = max(MemoryLayout<PacketInstanceData>.stride, MetropolisSceneMath.packetCount * MemoryLayout<PacketInstanceData>.stride)
+      let hudSpriteBufferBytes = Constants.maxHudSpriteVertices * MemoryLayout<MetropolisHudSpriteVertex>.stride
       var ringBuffers: [MTLBuffer] = []
+      var hudRingBuffers: [MTLBuffer] = []
       for _ in 0..<Constants.tripleBufferCount {
          if let buf = context.device.makeBuffer(length: packetBufferBytes, options: .storageModeShared) {
             ringBuffers.append(buf)
+         }
+         if let hudBuf = context.device.makeBuffer(length: hudSpriteBufferBytes, options: .storageModeShared) {
+            hudRingBuffers.append(hudBuf)
          }
       }
 
       guard let floorVB = Self.makeBuffer(device: context.device, array: floorVerts),
          let pktQuadB = Self.makeBuffer(device: context.device, array: packetQuad),
          let fxQuadB = Self.makeBuffer(device: context.device, array: fxQuad),
-         ringBuffers.count == Constants.tripleBufferCount
+         ringBuffers.count == Constants.tripleBufferCount,
+         hudRingBuffers.count == Constants.tripleBufferCount
       else {
          Self.logger.error("Failed to allocate GPU geometry buffers")
          return nil
@@ -794,6 +856,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       self.packetFleet = fleet
       self.packetScratch = []
       self.packetInstanceBuffers = ringBuffers
+      self.hudSpriteBuffers = hudRingBuffers
       self.mistPlumes = MetropolisSceneMath.buildMistPlumes()
 
       super.init()
@@ -831,7 +894,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       drawablePixelSize = (0, 0)
       internalRenderSize = (0, 0)
       hudState.withLock {
-         $0.latestTexture = nil
+         $0.latestAtlas = nil
          $0.lastKickoffTime = 0.0
       }
       hudQueue.async { [textRasterizer] in
@@ -1337,7 +1400,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let edrHeadroom: Float = isExtendedLinear ? max(1.0, rawEdrHeadroom) : 1.0
       let isEdrActive = isExtendedLinear && edrHeadroom > Constants.edrActivationThreshold
 
-      let hudTexture = resolveOrScheduleHudTexture(
+      let hudAtlas = resolveOrScheduleHudAtlas(
          now: now,
          synchronous: synchronousHud,
          makeInput: {
@@ -1364,7 +1427,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          }
       )
 
-      // 8. PASS 4 & 5: ACES Filmic / EDR HDR Composite + CoreText HUD Overlay (with OLED Pixel Drift)
+      // 8. PASS 4 & 5: ACES Filmic / EDR HDR Composite + Smooth 120 Hz GPU HUD Sprites
       let finalPassDesc = MTLRenderPassDescriptor()
       finalPassDesc.colorAttachments[0].texture = targetTexture
       finalPassDesc.colorAttachments[0].loadAction = .dontCare
@@ -1392,26 +1455,445 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
 
-         if let hudTex = hudTexture {
+         if let atlas = hudAtlas {
             let uiEdrScale: Float = isExtendedLinear
                ? (isEdrActive
                   ? min(Constants.edrUiMaxScale, 1.0 + (edrHeadroom - 1.0) * Constants.edrUiHeadroomSlope)
                   : 1.0)
                : 0.0
-            var overlayUniforms = MetropolisOverlayUniforms(
-               uvShift: SIMD2<Float>(oledDrift.x / Float(drawableWidth), oledDrift.y / Float(drawableHeight)),
-               opacity: 1.0,
-               edrUiScale: uiEdrScale
+            let driftPoints = SIMD2<Float>(
+               oledDrift.x / Float(max(1.0, backingScale)),
+               oledDrift.y / Float(max(1.0, backingScale))
             )
-            encoder.setRenderPipelineState(pipelines.overlayPipeline)
-            encoder.setFragmentBytes(&overlayUniforms, length: MemoryLayout<MetropolisOverlayUniforms>.stride, index: 0)
-            encoder.setFragmentTexture(hudTex, index: 0)
-            encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: Constants.fullscreenTriangleVertexCount)
+            encodeSmoothHudSprites(
+               encoder: encoder,
+               atlas: atlas,
+               viewProjection: vp,
+               span: activeSpan,
+               viewportPoints: CGSize(width: max(1.0, logicalBounds.width), height: max(1.0, logicalBounds.height)),
+               heroBindings: heroBindings,
+               driftPoints: driftPoints,
+               edrUiScale: uiEdrScale,
+               elapsedSeconds: simulationTime,
+               spriteBuffer: hudSpriteBuffers[currentBufferIndex]
+            )
          }
 
          encoder.endEncoding()
       }
+   }
+
+   /// Encodes per-frame continuous floating-point sky columns, hero spire callouts, roaming telemetry overlay,
+   /// and corner chrome into `encoder` for buttery 120 Hz ProMotion motion without CPU re-rasterization.
+   private func encodeSmoothHudSprites(
+      encoder: MTLRenderCommandEncoder,
+      atlas: HUDAtlasFrame,
+      viewProjection: simd_float4x4,
+      span: DisplaySpanViewport,
+      viewportPoints: CGSize,
+      heroBindings: [HeroCitadelBinding],
+      driftPoints: SIMD2<Float>,
+      edrUiScale: Float,
+      elapsedSeconds: Float,
+      spriteBuffer: MTLBuffer
+   ) {
+      let width = viewportPoints.width
+      let height = viewportPoints.height
+      let uiScale = atlas.uiScale
+      let margin = atlas.margin
+      let driftX = CGFloat(driftPoints.x)
+      let driftY = CGFloat(driftPoints.y)
+      let viewportVec = SIMD2<Float>(Float(width), Float(height))
+
+      // Live roaming overlay origin in logical points (continuous floats every frame).
+      let virtualOrigin = MetropolisSceneMath.roamingOverlayOrigin(
+         in: span,
+         overlaySize: SIMD2<Float>(Float(atlas.overlayContentSize.width), Float(atlas.overlayContentSize.height)),
+         margin: Float(margin),
+         elapsedSeconds: Double(elapsedSeconds)
+      )
+      let overlayOriginX = CGFloat(virtualOrigin.x - span.screenX)
+      let overlayTopY = CGFloat(virtualOrigin.y - span.screenY)
+      let localBounds = CGRect(x: 0.0, y: 0.0, width: width, height: height)
+      let rawScrimRect = CGRect(
+         x: overlayOriginX - atlas.overlayOriginOffset.x,
+         y: overlayTopY - atlas.overlayOriginOffset.y,
+         width: atlas.overlayLogicalSize.width,
+         height: atlas.overlayLogicalSize.height
+      )
+      let overlayVisible = atlas.overlayTexture != nil && rawScrimRect.intersects(localBounds)
+      let overlayFootprint: CGRect
+      if overlayVisible {
+         let rawFootprint = CGRect(
+            x: overlayOriginX - Constants.footprintPadLeft * uiScale,
+            y: overlayTopY - Constants.footprintPadTop * uiScale,
+            width: atlas.overlayContentSize.width + Constants.footprintPadWidth * uiScale,
+            height: atlas.overlayContentSize.height + Constants.footprintPadHeight * uiScale
+         )
+         overlayFootprint = rawFootprint.intersection(localBounds)
+      } else {
+         overlayFootprint = .null
+      }
+
+      // Compute live corner reserved rectangles for collision-free hero spire callouts.
+      let topLeftReserved: CGRect = (atlas.connectionState == .disconnected && !atlas.isDemoMode)
+         ? CGRect(x: 0.0, y: 0.0, width: min(width, Constants.standbyReservedWidth * uiScale), height: Constants.standbyReservedHeight * uiScale)
+         : CGRect(x: 0.0, y: 0.0, width: min(width, Constants.cornerReservedWidth * uiScale), height: Constants.cornerReservedHeight * uiScale)
+
+      let topRightReserved: CGRect
+      let fpsPos: CGPoint?
+      if let fps = atlas.fpsSprite {
+         let swayX = CGFloat(sin(elapsedSeconds * Constants.fpsSwaySpeedX)) * Constants.fpsSwayAmpX * uiScale
+         let swayY = CGFloat(cos(elapsedSeconds * Constants.fpsSwaySpeedY)) * Constants.fpsSwayAmpY * uiScale
+         let fx = max(margin, min(width - margin - fps.contentWidth, width - margin - fps.contentWidth - Constants.fpsSwayAmpX * uiScale + swayX))
+         let fy = max(margin, margin + Constants.fpsYOffset * uiScale + swayY)
+         fpsPos = CGPoint(x: fx, y: fy)
+         topRightReserved = CGRect(x: max(0.0, fx - Constants.fpsPadX * uiScale), y: 0.0, width: fps.contentWidth + Constants.fpsPadX * uiScale + margin, height: Constants.fpsReservedHeight * uiScale)
+      } else {
+         fpsPos = nil
+         topRightReserved = CGRect(x: max(0.0, width - Constants.cornerReservedWidth * uiScale), y: 0.0, width: min(width, Constants.cornerReservedWidth * uiScale), height: Constants.cornerReservedHeight * uiScale)
+      }
+
+      let bottomRightReserved: CGRect
+      let hotkeyPos: CGPoint?
+      if atlas.isPreviewApp, let hotkey = atlas.hotkeySprite {
+         let hx = max(margin, width - margin - hotkey.contentWidth)
+         let hy = height - margin + Constants.hintYOffset * uiScale
+         hotkeyPos = CGPoint(x: hx, y: hy)
+         bottomRightReserved = CGRect(x: max(0.0, hx - Constants.hintPadX * uiScale), y: max(0.0, hy - Constants.hintPadTop * uiScale), width: hotkey.contentWidth + margin + Constants.hintPadX * uiScale, height: Constants.hintReservedHeight * uiScale)
+      } else {
+         hotkeyPos = nil
+         bottomRightReserved = CGRect(x: max(0.0, width - Constants.hintFallbackWidth * uiScale), y: max(0.0, height - Constants.hintReservedHeight * uiScale), width: Constants.hintFallbackWidth * uiScale, height: Constants.hintReservedHeight * uiScale)
+      }
+
+      hudSpriteScratch.removeAll(keepingCapacity: true)
+
+      // Slice 1: Sky ops columns + 3D hero spire callouts (drawn from spriteAtlasTexture).
+      let worldHudStart = hudSpriteScratch.count
+      appendSkyColumnSprites(atlas: atlas, viewProjection: viewProjection, viewport: viewportVec, elapsedSeconds: elapsedSeconds, driftX: driftX, driftY: driftY)
+      appendHeroSpireCalloutSprites(
+         atlas: atlas,
+         viewProjection: viewProjection,
+         viewport: viewportVec,
+         heroBindings: heroBindings,
+         reservedRects: [topLeftReserved, topRightReserved, overlayFootprint, bottomRightReserved],
+         overlayRect: overlayFootprint,
+         driftX: driftX,
+         driftY: driftY
+      )
+      let worldHudCount = hudSpriteScratch.count - worldHudStart
+
+      // Slice 2: Roaming 60% telemetry overlay + feathered scrim (drawn from overlayTexture).
+      let overlayStart = hudSpriteScratch.count
+      if overlayVisible {
+         let x0 = Float(rawScrimRect.minX + driftX)
+         let y0 = Float(rawScrimRect.minY + driftY)
+         let x1 = x0 + Float(atlas.overlayLogicalSize.width)
+         let y1 = y0 + Float(atlas.overlayLogicalSize.height)
+         appendHudTexturedQuad(x0: x0, y0: y0, x1: x1, y1: y1, uvRect: SIMD4<Float>(0.0, 0.0, 1.0, 1.0), color: SIMD4<Float>(1.0, 1.0, 1.0, 1.0))
+      }
+      let overlayCount = hudSpriteScratch.count - overlayStart
+
+      // Slice 3: Corner chrome (FPS badge, preview hotkey hint, standby notice) (drawn from spriteAtlasTexture).
+      let chromeStart = hudSpriteScratch.count
+      if let fps = atlas.fpsSprite, let pos = fpsPos {
+         let x0 = Float(pos.x - fps.padX + driftX)
+         let y0 = Float(pos.y - fps.baselineOffsetY + driftY)
+         appendHudTexturedQuad(x0: x0, y0: y0, x1: x0 + Float(fps.spriteWidth), y1: y0 + Float(fps.spriteHeight), uvRect: fps.uvRect, color: SIMD4<Float>(1.0, 1.0, 1.0, 1.0))
+      }
+      if let hotkey = atlas.hotkeySprite, let pos = hotkeyPos {
+         let x0 = Float(pos.x - hotkey.padX + driftX)
+         let y0 = Float(pos.y - hotkey.baselineOffsetY + driftY)
+         appendHudTexturedQuad(x0: x0, y0: y0, x1: x0 + Float(hotkey.spriteWidth), y1: y0 + Float(hotkey.spriteHeight), uvRect: hotkey.uvRect, color: SIMD4<Float>(1.0, 1.0, 1.0, 1.0))
+      }
+      if let standby = atlas.standbySprite {
+         let sx = margin
+         let sy = margin + Constants.standbyYOffset * uiScale
+         let x0 = Float(sx - standby.padX + driftX)
+         let y0 = Float(sy - standby.baselineOffsetY + driftY)
+         appendHudTexturedQuad(x0: x0, y0: y0, x1: x0 + Float(standby.spriteWidth), y1: y0 + Float(standby.spriteHeight), uvRect: standby.uvRect, color: SIMD4<Float>(1.0, 1.0, 1.0, 1.0))
+      }
+      let chromeCount = hudSpriteScratch.count - chromeStart
+
+      guard !hudSpriteScratch.isEmpty else {
+         return
+      }
+
+      hudSpriteScratch.withUnsafeBytes { rawBytes in
+         if let basePtr = rawBytes.baseAddress {
+            let copyBytes = min(rawBytes.count, spriteBuffer.length)
+            spriteBuffer.contents().copyMemory(from: basePtr, byteCount: copyBytes)
+         }
+      }
+
+      var spriteUniforms = MetropolisHudSpriteUniforms(
+         viewportPoints: viewportVec,
+         edrUiScale: edrUiScale,
+         opacity: 1.0
+      )
+      encoder.setRenderPipelineState(pipelines.hudSpritePipeline)
+      encoder.setVertexBuffer(spriteBuffer, offset: 0, index: 0)
+      encoder.setVertexBytes(&spriteUniforms, length: MemoryLayout<MetropolisHudSpriteUniforms>.stride, index: 1)
+      encoder.setFragmentBytes(&spriteUniforms, length: MemoryLayout<MetropolisHudSpriteUniforms>.stride, index: 0)
+      encoder.setFragmentSamplerState(sharedContext.linearClampSampler, index: 0)
+
+      if worldHudCount > 0, let atlasTex = atlas.spriteAtlasTexture {
+         encoder.setFragmentTexture(atlasTex, index: 0)
+         encoder.drawPrimitives(type: .triangle, vertexStart: worldHudStart, vertexCount: worldHudCount)
+      }
+      if overlayCount > 0, let overlayTex = atlas.overlayTexture {
+         encoder.setFragmentTexture(overlayTex, index: 0)
+         encoder.drawPrimitives(type: .triangle, vertexStart: overlayStart, vertexCount: overlayCount)
+      }
+      if chromeCount > 0, let atlasTex = atlas.spriteAtlasTexture {
+         encoder.setFragmentTexture(atlasTex, index: 0)
+         encoder.drawPrimitives(type: .triangle, vertexStart: chromeStart, vertexCount: chromeCount)
+      }
+   }
+
+   /// Projects cached upper-sky ethereal code columns using the live frame matrix for continuous 120 Hz motion.
+   private func appendSkyColumnSprites(
+      atlas: HUDAtlasFrame,
+      viewProjection: simd_float4x4,
+      viewport: SIMD2<Float>,
+      elapsedSeconds: Float,
+      driftX: CGFloat,
+      driftY: CGFloat
+   ) {
+      let uiScaleF = Float(atlas.uiScale)
+      for col in atlas.skyColumnSprites {
+         let floatY = sin(elapsedSeconds * Constants.skyDriftSpeed + Float(col.anchorIndex) * Constants.skyDriftPhaseStep) * Constants.skyDriftAmplitude
+         let worldPos = SIMD3<Float>(col.anchorWorld.x, col.anchorWorld.y + floatY, col.anchorWorld.z)
+         guard let projected = MetropolisSceneMath.projectWorldToScreen(
+            viewProjection: viewProjection,
+            worldPoint: worldPos,
+            viewportSize: viewport
+         ) else {
+            continue
+         }
+         guard projected.x > Constants.skyMinScreenX * uiScaleF,
+            projected.x < viewport.x + Constants.skyMaxScreenXPad * uiScaleF,
+            projected.y > Constants.skyMinScreenY * uiScaleF,
+            projected.y < viewport.y * Constants.skyMaxScreenYFraction
+         else {
+            continue
+         }
+
+         let distFade = min(1.0, max(Constants.skyMinDistFade, Constants.skyDistFadeNumerator / max(Constants.skyDistFadeMinDepth, projected.depth)))
+         let x0 = projected.x - Float(col.padX) + Float(driftX)
+         let y0 = projected.y - Float(col.baselineOffsetY) + Float(driftY)
+         appendHudTexturedQuad(
+            x0: x0,
+            y0: y0,
+            x1: x0 + Float(col.spriteWidth),
+            y1: y0 + Float(col.spriteHeight),
+            uvRect: col.uvRect,
+            color: SIMD4<Float>(1.0, 1.0, 1.0, distFade * col.nightFade)
+         )
+      }
+   }
+
+   /// Projects every hero citadel spire tip using the live frame matrix and appends continuous sub-pixel leader lines, diamonds, and callout strips.
+   private func appendHeroSpireCalloutSprites(
+      atlas: HUDAtlasFrame,
+      viewProjection: simd_float4x4,
+      viewport: SIMD2<Float>,
+      heroBindings: [HeroCitadelBinding],
+      reservedRects: [CGRect],
+      overlayRect: CGRect,
+      driftX: CGFloat,
+      driftY: CGFloat
+   ) {
+      let uiScale = atlas.uiScale
+      let margin = atlas.margin
+      let width = CGFloat(viewport.x)
+      let height = CGFloat(viewport.y)
+      let calloutHeight = Constants.calloutHeight * uiScale
+      let calloutGap = Constants.calloutGap * uiScale
+      let minY = margin + Constants.calloutMinYOffset * uiScale
+      let maxY = max(minY, height - margin - Constants.calloutMaxYOffset * uiScale)
+      let diamondHalfQuad = Float(Constants.diamondMarkerRadius * uiScale * atlas.diamondQuadScaleRatio)
+      let lineHalfWidth = max(Constants.hudSpriteMinLineHalfWidth, Float(max(1.0, Constants.leaderLineWidthScale * uiScale) * Constants.halfFactor) / Constants.hudSpriteAaLineInner)
+      var placedRects = reservedRects
+
+      for sprite in atlas.calloutSprites {
+         guard let node = heroBindings.first(where: { $0.slotIndex == sprite.slotIndex }) else {
+            continue
+         }
+
+         let tipWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireTipOffsetY, node.position.z)
+         let labelWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireLabelOffsetY, node.position.z)
+         guard let pTip = MetropolisSceneMath.projectWorldToScreen(viewProjection: viewProjection, worldPoint: tipWorld, viewportSize: viewport),
+            let pLbl = MetropolisSceneMath.projectWorldToScreen(viewProjection: viewProjection, worldPoint: labelWorld, viewportSize: viewport)
+         else {
+            continue
+         }
+
+         guard pLbl.x > Float(margin),
+            pLbl.x < viewport.x - Float(margin),
+            pTip.y > Constants.spireTipMinScreenY * Float(uiScale),
+            pLbl.y < viewport.y - Float(margin) - Constants.spireLabelBottomPad * Float(uiScale)
+         else {
+            continue
+         }
+
+         let lineWidth = sprite.lineWidth
+         let lx = max(margin + Constants.calloutEdgeInset * uiScale, min(width - margin - Constants.calloutEdgeInset * uiScale, CGFloat(pLbl.x)))
+         var startX = max(margin, min(max(margin, width - lineWidth - margin), lx - lineWidth * Constants.halfFactor))
+         var ly = max(minY, min(maxY, CGFloat(pLbl.y)))
+
+         /// Computes the padded collision bounding box for a spire callout anchored at `(x, yPos)`.
+         func calloutBounds(x: CGFloat, yPos: CGFloat) -> CGRect {
+            CGRect(
+               x: x - Constants.calloutBoundsPadX * uiScale,
+               y: yPos - calloutHeight,
+               width: lineWidth + Constants.calloutBoundsPadWidth * uiScale,
+               height: calloutHeight + Constants.calloutBoundsPadHeight * uiScale
+            )
+         }
+
+         var resolvedRect = calloutBounds(x: startX, yPos: ly)
+         if !overlayRect.isEmpty && resolvedRect.intersects(overlayRect) {
+            let aboveOverlayY = overlayRect.minY - calloutGap - Constants.calloutOverlayHoistPad * uiScale
+            if aboveOverlayY >= minY {
+               ly = aboveOverlayY
+               resolvedRect = calloutBounds(x: startX, yPos: ly)
+            } else {
+               let rightOfOverlayX = overlayRect.maxX + Constants.calloutOverlayRightPad * uiScale
+               if rightOfOverlayX + lineWidth <= width - margin {
+                  startX = rightOfOverlayX
+                  resolvedRect = calloutBounds(x: startX, yPos: ly)
+               }
+            }
+         }
+
+         var attempts = 0
+         while attempts < Constants.calloutMaxResolveAttempts && placedRects.contains(where: { $0.intersects(resolvedRect) }) {
+            let upwardCandidate = ly - (calloutHeight + calloutGap)
+            let downwardCandidate = ly + (calloutHeight + calloutGap)
+            if upwardCandidate >= minY && !placedRects.contains(where: { $0.intersects(calloutBounds(x: startX, yPos: upwardCandidate)) }) {
+               ly = upwardCandidate
+               resolvedRect = calloutBounds(x: startX, yPos: ly)
+               break
+            } else if downwardCandidate <= maxY && !placedRects.contains(where: { $0.intersects(calloutBounds(x: startX, yPos: downwardCandidate)) }) {
+               ly = downwardCandidate
+               resolvedRect = calloutBounds(x: startX, yPos: ly)
+               break
+            }
+            if upwardCandidate >= minY {
+               ly = upwardCandidate
+            } else if downwardCandidate <= maxY {
+               ly = downwardCandidate
+            } else {
+               break
+            }
+            resolvedRect = calloutBounds(x: startX, yPos: ly)
+            attempts += 1
+         }
+
+         if placedRects.contains(where: { $0.intersects(resolvedRect) }) {
+            continue
+         }
+         placedRects.append(resolvedRect)
+
+         let anchorX = max(startX, min(startX + lineWidth, lx))
+         let tx = max(margin, min(width - margin, CGFloat(pTip.x)))
+         let ty = max(ly + Constants.leaderMinYOffset * uiScale, min(height - margin, CGFloat(pTip.y)))
+         let leaderEndY = min(ty, ly + Constants.leaderMaxLengthY * uiScale)
+         let anchorY = ly + Constants.leaderAnchorYOffset * uiScale
+
+         let lc = sprite.leaderColor
+         appendHudAntiAliasedLineQuad(
+            x0: Float(tx + driftX),
+            y0: Float(leaderEndY + driftY),
+            x1: Float(anchorX + driftX),
+            y1: Float(anchorY + driftY),
+            halfWidth: lineHalfWidth,
+            color: SIMD4<Float>(Float(lc.red), Float(lc.green), Float(lc.blue), Float(lc.alpha))
+         )
+
+         let tc = sprite.toneColor
+         let dCx = Float(anchorX + driftX)
+         let dCy = Float(anchorY + driftY)
+         appendHudTexturedQuad(
+            x0: dCx - diamondHalfQuad,
+            y0: dCy - diamondHalfQuad,
+            x1: dCx + diamondHalfQuad,
+            y1: dCy + diamondHalfQuad,
+            uvRect: atlas.diamondUvRect,
+            color: SIMD4<Float>(Float(tc.red), Float(tc.green), Float(tc.blue), Float(tc.alpha))
+         )
+
+         let textBaselineY = ly - Constants.calloutTextYOffset * uiScale
+         let textX0 = Float(startX - sprite.padX + driftX)
+         let textY0 = Float(textBaselineY - sprite.baselineOffsetY + driftY)
+         appendHudTexturedQuad(
+            x0: textX0,
+            y0: textY0,
+            x1: textX0 + Float(sprite.spriteWidth),
+            y1: textY0 + Float(sprite.spriteHeight),
+            uvRect: sprite.uvRect,
+            color: SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
+         )
+      }
+   }
+
+   /// Appends a textured screen-space HUD quad (6 vertices) to `hudSpriteScratch`.
+   private func appendHudTexturedQuad(
+      x0: Float,
+      y0: Float,
+      x1: Float,
+      y1: Float,
+      uvRect: SIMD4<Float>,
+      color: SIMD4<Float>
+   ) {
+      guard hudSpriteScratch.count + Constants.quadVertexCount <= Constants.maxHudSpriteVertices else {
+         return
+      }
+      let tl = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x0, y0), uv: SIMD2<Float>(uvRect.x, uvRect.y), color: color)
+      let tr = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x1, y0), uv: SIMD2<Float>(uvRect.z, uvRect.y), color: color)
+      let br = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x1, y1), uv: SIMD2<Float>(uvRect.z, uvRect.w), color: color)
+      let bl = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x0, y1), uv: SIMD2<Float>(uvRect.x, uvRect.w), color: color)
+      hudSpriteScratch.append(tl)
+      hudSpriteScratch.append(tr)
+      hudSpriteScratch.append(br)
+      hudSpriteScratch.append(tl)
+      hudSpriteScratch.append(br)
+      hudSpriteScratch.append(bl)
+   }
+
+   /// Appends an analytically anti-aliased leader-line ribbon quad (6 vertices) to `hudSpriteScratch`.
+   private func appendHudAntiAliasedLineQuad(
+      x0: Float,
+      y0: Float,
+      x1: Float,
+      y1: Float,
+      halfWidth: Float,
+      color: SIMD4<Float>
+   ) {
+      guard hudSpriteScratch.count + Constants.quadVertexCount <= Constants.maxHudSpriteVertices else {
+         return
+      }
+      let dx = x1 - x0
+      let dy = y1 - y0
+      let len = hypot(dx, dy)
+      guard len >= Constants.hudSpriteMinLineLength else {
+         return
+      }
+      let nx = (-dy / len) * halfWidth
+      let ny = (dx / len) * halfWidth
+      let uvNeg = SIMD2<Float>(Constants.hudSpriteAaLineModeU, -1.0)
+      let uvPos = SIMD2<Float>(Constants.hudSpriteAaLineModeU, 1.0)
+      let v0 = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x0 - nx, y0 - ny), uv: uvNeg, color: color)
+      let v1 = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x0 + nx, y0 + ny), uv: uvPos, color: color)
+      let v2 = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x1 + nx, y1 + ny), uv: uvPos, color: color)
+      let v3 = MetropolisHudSpriteVertex(posPx: SIMD2<Float>(x1 - nx, y1 - ny), uv: uvNeg, color: color)
+      hudSpriteScratch.append(v0)
+      hudSpriteScratch.append(v1)
+      hudSpriteScratch.append(v2)
+      hudSpriteScratch.append(v0)
+      hudSpriteScratch.append(v2)
+      hudSpriteScratch.append(v3)
    }
 
    /// Returns a cached synthetic demo snapshot refreshed at 2 Hz or immediately when demo mode flags change.
@@ -1471,47 +1953,46 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return bound
    }
 
-   /// Returns the latest completed HUD texture lock-free and kicks off a background raster pass when due.
-   private func resolveOrScheduleHudTexture(
+   /// Returns the latest completed HUD atlas frame lock-free and kicks off a background raster pass when due.
+   private func resolveOrScheduleHudAtlas(
       now: CFAbsoluteTime,
       synchronous: Bool,
       makeInput: () -> HUDFrameInput
-   ) -> MTLTexture? {
+   ) -> HUDAtlasFrame? {
       if synchronous {
          let input = makeInput()
-         let tex = textRasterizer.rasterizeHUD(input)
-         let boxed = tex.map { SendableTextureBox(texture: $0) }
+         let atlas = textRasterizer.rasterizeHUDAtlas(input)
          hudState.withLock {
-            $0.latestTexture = boxed
+            $0.latestAtlas = atlas
             $0.lastKickoffTime = now
          }
-         return tex
+         return atlas
       }
 
-      let (currentBox, shouldDispatch) = hudState.withLock { state -> (SendableTextureBox?, Bool) in
-         let due = state.latestTexture == nil || (now - state.lastKickoffTime) >= Constants.hudRefreshInterval
+      let (currentAtlas, shouldDispatch) = hudState.withLock { state -> (HUDAtlasFrame?, Bool) in
+         let due = state.latestAtlas == nil || (now - state.lastKickoffTime) >= Constants.hudRefreshInterval
          if due && !state.isRasterizing {
             state.isRasterizing = true
             state.lastKickoffTime = now
-            return (state.latestTexture, true)
+            return (state.latestAtlas, true)
          }
-         return (state.latestTexture, false)
+         return (state.latestAtlas, false)
       }
 
       if shouldDispatch {
          let input = makeInput()
          hudQueue.async { [textRasterizer, hudState] in
-            let renderedBox = textRasterizer.rasterizeHUD(input).map { SendableTextureBox(texture: $0) }
+            let renderedAtlas = textRasterizer.rasterizeHUDAtlas(input)
             hudState.withLock { state in
-               if let renderedBox {
-                  state.latestTexture = renderedBox
+               if let renderedAtlas {
+                  state.latestAtlas = renderedAtlas
                }
                state.isRasterizing = false
             }
          }
       }
 
-      return currentBox?.texture
+      return currentAtlas
    }
 
    /// Smooths per-hero thermal bottleneck envelopes across frames so molten glow & shockwaves ease without popping.
@@ -2018,7 +2499,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       bloomWideB = makeOffscreenTexture(width: eighthW, height: eighthH, format: .rgba16Float, usage: [.renderTarget, .shaderRead], storageMode: .private)
       hasValidReflection = false
       hudState.withLock {
-         $0.latestTexture = nil
+         $0.latestAtlas = nil
          $0.lastKickoffTime = 0.0
       }
    }

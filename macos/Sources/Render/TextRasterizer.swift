@@ -88,13 +88,120 @@ public struct HUDFrameInput: Sendable {
    }
 }
 
+/// Cached hero citadel callout pill metadata stored in the persistent CoreText HUD sprite atlas.
+public struct CachedSpireCalloutSprite: Sendable {
+   /// Hero slot index matching `HeroCitadelBinding.slotIndex`.
+   public let slotIndex: Int
+   /// Measured typographic line width in logical points.
+   public let lineWidth: CGFloat
+   /// Total logical sprite quad width in points (including shadow and gutter pad).
+   public let spriteWidth: CGFloat
+   /// Total logical sprite quad height in points.
+   public let spriteHeight: CGFloat
+   /// Vertical offset from the sprite top edge to the CoreText baseline in logical points.
+   public let baselineOffsetY: CGFloat
+   /// Horizontal padding from the sprite left edge to the text origin in logical points.
+   public let padX: CGFloat
+   /// Normalized atlas UV bounds `(u0, v0, u1, v1)`.
+   public let uvRect: SIMD4<Float>
+   /// Semantic accent color for the diamond marker.
+   public let toneColor: PaletteRGBA
+   /// Semantic color for the anti-aliased leader line.
+   public let leaderColor: PaletteRGBA
+}
+
+/// Cached upper-sky ethereal code column block stored in the HUD sprite atlas for smooth 3D projection.
+public struct CachedSkyColumnSprite: Sendable {
+   /// Anchor index in `0..<3` used for gentle sinusoidal drift phase.
+   public let anchorIndex: Int
+   /// World-space 3D anchor coordinates for per-frame projection.
+   public let anchorWorld: SIMD3<Float>
+   /// Total logical sprite quad width in points.
+   public let spriteWidth: CGFloat
+   /// Total logical sprite quad height in points.
+   public let spriteHeight: CGFloat
+   /// Vertical offset from the sprite top edge to the first line baseline in logical points.
+   public let baselineOffsetY: CGFloat
+   /// Horizontal padding from the sprite left edge to the text origin in logical points.
+   public let padX: CGFloat
+   /// Normalized atlas UV bounds `(u0, v0, u1, v1)`.
+   public let uvRect: SIMD4<Float>
+   /// Night Watch luminance fade multiplier.
+   public let nightFade: Float
+}
+
+/// Cached corner chrome sprite metadata (FPS badge, preview hotkey hint, or standby notice).
+public struct CachedChromeSprite: Sendable {
+   /// Measured typographic width of the string in logical points.
+   public let contentWidth: CGFloat
+   /// Total logical sprite quad width in points.
+   public let spriteWidth: CGFloat
+   /// Total logical sprite quad height in points.
+   public let spriteHeight: CGFloat
+   /// Vertical offset from the sprite top edge to the CoreText baseline in logical points.
+   public let baselineOffsetY: CGFloat
+   /// Horizontal padding from the sprite left edge to the text origin in logical points.
+   public let padX: CGFloat
+   /// Normalized atlas UV bounds `(u0, v0, u1, v1)`.
+   public let uvRect: SIMD4<Float>
+}
+
+/// Complete double-buffered HUD sprite package handoff from `TextRasterizer` to `MetropolisRenderer` for 120 Hz GPU positioning.
+public struct HUDAtlasFrame: @unchecked Sendable {
+   /// Premultiplied BGRA8 texture caching the roaming 60% telemetry overlay + feathered scrim at local origin.
+   public let overlayTexture: MTLTexture?
+   /// Full logical point size of `overlayTexture` including feathered scrim margins.
+   public let overlayLogicalSize: CGSize
+   /// Logical point size of the core overlay content used for continuous roaming origin calculation.
+   public let overlayContentSize: CGSize
+   /// Logical point offset from the overlay texture top-left corner to the overlay content origin.
+   public let overlayOriginOffset: CGPoint
+   /// Premultiplied BGRA8 sprite atlas holding diamond glyph, sky code columns, spire callout strips, and corner chrome.
+   public let spriteAtlasTexture: MTLTexture?
+   /// Normalized atlas UV bounds `(u0, v0, u1, v1)` for the pre-rasterized white 45-degree diamond glyph.
+   public let diamondUvRect: SIMD4<Float>
+   /// Scale ratio mapping logical diamond radius to its bilinear-padded atlas quad half-extent.
+   public let diamondQuadScaleRatio: CGFloat
+   /// Cached hero spire callout strips ready for per-frame 3D projection.
+   public let calloutSprites: [CachedSpireCalloutSprite]
+   /// Cached upper-sky ethereal code columns ready for per-frame 3D projection.
+   public let skyColumnSprites: [CachedSkyColumnSprite]
+   /// Cached top-right FPS badge sprite, if visible.
+   public let fpsSprite: CachedChromeSprite?
+   /// Cached bottom-right `VigiliaPreview` hotkey hint sprite, if enabled.
+   public let hotkeySprite: CachedChromeSprite?
+   /// Cached top-left daemon standby alert sprite, if disconnected outside demo mode.
+   public let standbySprite: CachedChromeSprite?
+   /// Resolution-independent UI scale factor used to rasterize this frame.
+   public let uiScale: CGFloat
+   /// Screen margin in logical points (`24pt * uiScale`).
+   public let margin: CGFloat
+   /// Whether Night Watch mode was active when rasterized.
+   public let isNightWatch: Bool
+   /// Whether Demo Mode was active when rasterized.
+   public let isDemoMode: Bool
+   /// Whether running inside `VigiliaPreview`.
+   public let isPreviewApp: Bool
+   /// Daemon telemetry connection state when rasterized.
+   public let connectionState: TelemetryConnectionState
+}
+
 /// CoreText -> BGRA8 premultiplied `CGContext` -> double-buffered `.shared` `MTLTexture` rasterizer for the Vigilia HUD.
 /// Designed to execute off the main thread on a dedicated serial background queue so HUD updates never stall Metal frame pacing.
 public final class TextRasterizer: @unchecked Sendable {
    /// Layout geometry, font metrics, color alpha, scrim gradient, and callout collision constants for HUD rasterization.
    private enum Constants {
-      static let maxTextureWidth = 1_600
-      static let maxTextureHeight = 1_600
+      static let maxOverlayTextureEdge = 2_048
+      static let atlasLogicalWidth: CGFloat = 1_600.0
+      static let atlasLogicalHeight: CGFloat = 1_200.0
+      static let atlasMaxPixelEdge = 2_048
+      static let atlasGutter: CGFloat = 6.0
+      static let atlasTextPadX: CGFloat = 4.0
+      static let atlasTextPadY: CGFloat = 4.0
+      static let diamondAtlasCellSize: CGFloat = 32.0
+      static let diamondAtlasRadius: CGFloat = 11.0
+      static let skyColumnMinWidth: CGFloat = 48.0
+      static let doublePadFactor: CGFloat = 2.0
       static let bytesPerPixel = 4
       static let bitsPerComponent = 8
       static let percentToFractionDivisor: Double = 100.0
@@ -371,10 +478,14 @@ public final class TextRasterizer: @unchecked Sendable {
    private let device: MTLDevice
    private let colorSpace: CGColorSpace
 
-   private var textures: [MTLTexture?] = [nil, nil]
-   private var activeTextureIndex: Int = 0
-   private var texturePixelSize: (width: Int, height: Int) = (0, 0)
-   private var bitmapContext: CGContext?
+   private var overlayTextures: [MTLTexture?] = [nil, nil]
+   private var overlayActiveIndex: Int = 0
+   private var overlayPixelSize: (width: Int, height: Int) = (0, 0)
+   private var overlayContext: CGContext?
+   private var atlasTextures: [MTLTexture?] = [nil, nil]
+   private var atlasActiveIndex: Int = 0
+   private var atlasPixelSize: (width: Int, height: Int) = (0, 0)
+   private var atlasContext: CGContext?
    private var cachedFonts: ScaledFonts?
    private var cachedFontScaleBucket: Int = -1
    private lazy var dayScrimImage: CGImage? = Self.makePrebakedScrimImage(colorSpace: colorSpace, nightWatch: false)
@@ -392,16 +503,20 @@ public final class TextRasterizer: @unchecked Sendable {
       min(Constants.maxUiScale, max(Constants.minUiScale, viewportHeight / Constants.referenceViewportHeight))
    }
 
-   /// Releases the CPU `CGContext` and double-buffered GPU `MTLTexture` backing store when the screen saver stops.
+   /// Releases the CPU `CGContext`s and double-buffered GPU `MTLTexture` backing stores when the screen saver stops.
    public func releaseBackingStore() {
-      bitmapContext = nil
-      textures = [nil, nil]
-      activeTextureIndex = 0
-      texturePixelSize = (0, 0)
+      overlayContext = nil
+      overlayTextures = [nil, nil]
+      overlayActiveIndex = 0
+      overlayPixelSize = (0, 0)
+      atlasContext = nil
+      atlasTextures = [nil, nil]
+      atlasActiveIndex = 0
+      atlasPixelSize = (0, 0)
    }
 
-   /// Rasterizes the full atmospheric Metropolis HUD into the next double-buffered premultiplied BGRA8 `MTLTexture`.
-   public func rasterizeHUD(_ input: HUDFrameInput) -> MTLTexture? {
+   /// Rasterizes the cached roaming telemetry overlay texture and the callout/sky/chrome sprite atlas for per-frame 120 Hz GPU positioning.
+   public func rasterizeHUDAtlas(_ input: HUDFrameInput) -> HUDAtlasFrame? {
       let widthPoints = max(1.0, input.viewportPoints.width)
       let heightPoints = max(1.0, input.viewportPoints.height)
       let span = input.displaySpan ?? DisplaySpanViewport.singleScreen(width: Float(widthPoints), height: Float(heightPoints))
@@ -409,123 +524,51 @@ public final class TextRasterizer: @unchecked Sendable {
       let fonts = resolveScaledFonts(for: uiScale)
       let margin = Constants.baseScreenMargin * uiScale
 
-      let rawPixelWidth = Int((widthPoints * input.backingScale).rounded(.up))
-      let rawPixelHeight = Int((heightPoints * input.backingScale).rounded(.up))
+      let overlayResult = rasterizeOverlayTexture(input: input, span: span, uiScale: uiScale, margin: margin, fonts: fonts)
+      let atlasResult = rasterizeSpriteAtlas(input: input, uiScale: uiScale, fonts: fonts)
 
-      let clampScale = min(
-         1.0,
-         min(
-            Double(Constants.maxTextureWidth) / Double(max(1, rawPixelWidth)),
-            Double(Constants.maxTextureHeight) / Double(max(1, rawPixelHeight))
-         )
-      )
-      let pixelWidth = max(1, Int((Double(rawPixelWidth) * clampScale).rounded(.up)))
-      let pixelHeight = max(1, Int((Double(rawPixelHeight) * clampScale).rounded(.up)))
-
-      ensureBackingStore(pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-      let writeIndex = (activeTextureIndex + 1) % Constants.fpsBufferCount
-      guard let context = bitmapContext,
-         let targetTexture = textures[writeIndex],
-         let data = context.data
-      else {
+      guard overlayResult.texture != nil || atlasResult.texture != nil else {
          return nil
       }
 
-      let effectiveScaleX = CGFloat(pixelWidth) / widthPoints
-      let effectiveScaleY = CGFloat(pixelHeight) / heightPoints
-
-      context.saveGState()
-      context.clear(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
-
-      // Flip into top-left origin in logical points so all 3D projections match top-down coordinates.
-      context.translateBy(x: 0.0, y: CGFloat(pixelHeight))
-      context.scaleBy(x: effectiveScaleX, y: -effectiveScaleY)
-      context.setShouldAntialias(true)
-      context.setAllowsAntialiasing(true)
-      context.setShouldSmoothFonts(true)
-
-      let viewportVec = SIMD2<Float>(Float(widthPoints), Float(heightPoints))
-
-      // 1. Subtle high-altitude sky code columns
-      drawSkyOpsColumns(in: context, input: input, viewport: viewportVec, uiScale: uiScale, fonts: fonts)
-
-      // 2. Lower-left glassless ~58% x ~62% floating Mission + Fleet Load Strip + Active Agents + 16-20-row Ops Stream
-      let lowerLeftReserved = drawFloatingTelemetryOverlay(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
-
-      // 3. Bottom-right subtle preview hotkey hint (VigiliaPreview only)
-      let bottomRightReserved = drawPreviewHotkeyHint(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
-
-      // 4. Top-left daemon standby notice (if disconnected outside demo mode)
-      let topLeftReserved: CGRect
-      if input.connectionState == .disconnected && !input.isDemoMode {
-         drawStandbyNotice(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
-         topLeftReserved = CGRect(
-            x: 0.0,
-            y: 0.0,
-            width: min(widthPoints, Constants.standbyReservedWidth * uiScale),
-            height: Constants.standbyReservedHeight * uiScale
-         )
-      } else {
-         topLeftReserved = CGRect(
-            x: 0.0,
-            y: 0.0,
-            width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
-            height: Constants.cornerReservedHeight * uiScale
-         )
-      }
-
-      // 5. Top-right burn-in-safe drifting live FPS & display mode counter
-      let topRightReserved = drawFpsCounter(in: context, input: input, uiScale: uiScale, margin: margin, fonts: fonts)
-
-      // 6. 3D-projected hero spire callouts strictly clamped away from overlay footprint & 24pt*uiScale edges
-      drawHeroSpireCallouts(
-         in: context,
-         input: input,
-         viewport: viewportVec,
+      return HUDAtlasFrame(
+         overlayTexture: overlayResult.texture,
+         overlayLogicalSize: overlayResult.logicalSize,
+         overlayContentSize: overlayResult.contentSize,
+         overlayOriginOffset: overlayResult.originOffset,
+         spriteAtlasTexture: atlasResult.texture,
+         diamondUvRect: atlasResult.diamondUvRect,
+         diamondQuadScaleRatio: (Constants.diamondAtlasCellSize * Constants.halfFactor) / Constants.diamondAtlasRadius,
+         calloutSprites: atlasResult.callouts,
+         skyColumnSprites: atlasResult.skyColumns,
+         fpsSprite: atlasResult.fpsSprite,
+         hotkeySprite: atlasResult.hotkeySprite,
+         standbySprite: atlasResult.standbySprite,
          uiScale: uiScale,
          margin: margin,
-         fonts: fonts,
-         reservedRects: [topLeftReserved, topRightReserved, lowerLeftReserved, bottomRightReserved]
+         isNightWatch: input.isNightWatch,
+         isDemoMode: input.isDemoMode,
+         isPreviewApp: input.isPreviewApp,
+         connectionState: input.connectionState
       )
-
-      context.restoreGState()
-
-      targetTexture.replace(
-         region: MTLRegionMake2D(0, 0, pixelWidth, pixelHeight),
-         mipmapLevel: 0,
-         withBytes: data,
-         bytesPerRow: pixelWidth * Constants.bytesPerPixel
-      )
-      activeTextureIndex = writeIndex
-      return targetTexture
    }
 
-   // MARK: - Lower-Left ~60% Screen-Scale Glassless Floating Telemetry Overlay
+   // MARK: - Layer A1: Local-Origin Roaming Telemetry Overlay Cache
 
-   /// Draws the glassless lower-left floating telemetry overlay (~58% width x ~62% height) with a soft
-   /// left-feathered dark gradient scrim (no card box or border):
-   ///   - Prominent Mission Digest Headline
-   ///   - Fleet Load Strip (CPU / RAM / GPU / Agent readouts & thin utilization bars for all fleet nodes)
-   ///   - Active T3 Agents / Threads (up to 4 rows) or Night Watch LAST COMPLETED recap
-   ///   - Deep Live Scrolling Code, Log & Ops Stream (16-20 color-coded rows)
-   /// Returns its full occupied bounding rect so 3D spire callouts never collide with it.
-   private func drawFloatingTelemetryOverlay(
-      in ctx: CGContext,
+   /// Rasterizes the glassless ~60% floating telemetry overlay + feathered scrim at local texture origin `(padX, padY)`.
+   private func rasterizeOverlayTexture(
       input: HUDFrameInput,
+      span: DisplaySpanViewport,
       uiScale: CGFloat,
       margin: CGFloat,
       fonts: ScaledFonts
-   ) -> CGRect {
-      let width = input.viewportPoints.width
-      let height = input.viewportPoints.height
-      let span = input.displaySpan ?? DisplaySpanViewport.singleScreen(width: Float(width), height: Float(height))
+   ) -> (texture: MTLTexture?, logicalSize: CGSize, contentSize: CGSize, originOffset: CGPoint) {
       let refWidth = CGFloat(span.referenceWidth)
       let refHeight = CGFloat(span.referenceHeight)
       let roamWidth = CGFloat(span.roamWidth)
       let roamHeight = CGFloat(span.roamHeight)
       let nightFade: Double = input.isNightWatch ? Constants.nightWatchOverlayFade : 1.0
 
-      // Size ONE unified roaming overlay consistently from the primary display, constrained within the safe roaming band
       let maxOverlayW = max(Constants.minOverlayWidth * uiScale, roamWidth - margin * Constants.scrimHeightPadMultiplier)
       let overlayWidth = max(Constants.minOverlayWidth * uiScale, min(refWidth * Constants.overlayWidthFraction, maxOverlayW))
       let fleetNodes = resolveFleetNodes(input: input)
@@ -533,7 +576,6 @@ public final class TextRasterizer: @unchecked Sendable {
       let activeAgentCount = resolveActiveAgentCount(input: input)
       let opsRows = resolveOpsStreamRows(input: input)
 
-      // Vertical rhythm scaled cleanly by uiScale
       let missionHeight: CGFloat = Constants.missionHeight * uiScale
       let fleetHeaderGap: CGFloat = Constants.fleetHeaderGap * uiScale
       let fleetColumnsPerRow = (overlayWidth >= Constants.fleetWideThreshold * uiScale || fleetNodes.count <= Constants.fleetSingleRowMaxNodes)
@@ -549,7 +591,6 @@ public final class TextRasterizer: @unchecked Sendable {
       let threadsBlockHeight = headerGap + CGFloat(max(1, threadRows.count)) * threadRowHeight
       let opsRowHeight: CGFloat = Constants.opsRowHeight * uiScale
 
-      // Reserve up to ~62% of primary reference height so the upper skyline and 3D citadels remain sweeping & prominent
       let targetMaxHeight = max(
          Constants.minOverlayTargetHeight * uiScale,
          min(refHeight * Constants.overlayMaxHeightFraction - margin, roamHeight - margin * Constants.scrimHeightPadMultiplier)
@@ -562,43 +603,55 @@ public final class TextRasterizer: @unchecked Sendable {
       let opsBlockHeight = headerGap + CGFloat(max(1, visibleOpsCount)) * opsRowHeight
 
       let totalContentHeight = missionHeight + sectionGap + fleetBlockHeight + sectionGap + threadsBlockHeight + sectionGap + opsBlockHeight
-      let virtualOrigin = MetropolisSceneMath.roamingOverlayOrigin(
-         in: span,
-         overlaySize: SIMD2<Float>(Float(overlayWidth), Float(totalContentHeight)),
-         margin: Float(margin),
-         elapsedSeconds: Double(input.elapsedTime)
-      )
-      let originX = CGFloat(virtualOrigin.x - span.screenX)
-      let topY = CGFloat(virtualOrigin.y - span.screenY)
-
-      // Soft 4-sided feathered dark floating veil centered behind the roaming overlay (zero hard edges anywhere)
       let padX: CGFloat = Constants.scrimPadX * uiScale
       let padY: CGFloat = Constants.scrimPadY * uiScale
-      let rawScrimRect = CGRect(
-         x: originX - padX,
-         y: topY - padY,
-         width: overlayWidth + padX * Constants.scrimWidthPadMultiplier,
-         height: totalContentHeight + padY * Constants.scrimHeightPadMultiplier
+      let logicalWidth = overlayWidth + padX * Constants.scrimWidthPadMultiplier
+      let logicalHeight = totalContentHeight + padY * Constants.scrimHeightPadMultiplier
+
+      let rawPixelWidth = Int((logicalWidth * input.backingScale).rounded(.up))
+      let rawPixelHeight = Int((logicalHeight * input.backingScale).rounded(.up))
+      let clampScale = min(
+         1.0,
+         min(
+            Double(Constants.maxOverlayTextureEdge) / Double(max(1, rawPixelWidth)),
+            Double(Constants.maxOverlayTextureEdge) / Double(max(1, rawPixelHeight))
+         )
       )
-      let localBounds = CGRect(x: 0.0, y: 0.0, width: width, height: height)
-      guard rawScrimRect.intersects(localBounds) else {
-         return .null
+      let pixelWidth = max(1, Int((Double(rawPixelWidth) * clampScale).rounded(.up)))
+      let pixelHeight = max(1, Int((Double(rawPixelHeight) * clampScale).rounded(.up)))
+
+      ensureOverlayBackingStore(pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+      let writeIndex = (overlayActiveIndex + 1) % Constants.fpsBufferCount
+      guard let ctx = overlayContext,
+         let targetTexture = overlayTextures[writeIndex],
+         let data = ctx.data
+      else {
+         return (nil, CGSize(width: logicalWidth, height: logicalHeight), CGSize(width: overlayWidth, height: totalContentHeight), CGPoint(x: padX, y: padY))
       }
-      drawGlasslessScrim(in: ctx, rect: rawScrimRect, nightWatch: input.isNightWatch)
+
+      let scaleX = CGFloat(pixelWidth) / logicalWidth
+      let scaleY = CGFloat(pixelHeight) / logicalHeight
+      ctx.saveGState()
+      ctx.clear(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
+      ctx.translateBy(x: 0.0, y: CGFloat(pixelHeight))
+      ctx.scaleBy(x: scaleX, y: -scaleY)
+      ctx.setShouldAntialias(true)
+      ctx.setAllowsAntialiasing(true)
+      ctx.setShouldSmoothFonts(true)
+
+      let originX = padX
+      let topY = padY
+      drawGlasslessScrim(
+         in: ctx,
+         rect: CGRect(x: 0.0, y: 0.0, width: logicalWidth, height: logicalHeight),
+         nightWatch: input.isNightWatch
+      )
 
       var cursorY = topY + Constants.contentTopInset * uiScale
 
-      // 1. Prominent Mission Digest Headline
-      drawMissionHeadline(
-         in: ctx,
-         input: input,
-         at: CGPoint(x: originX, y: cursorY),
-         maxWidth: overlayWidth,
-         fonts: fonts
-      )
+      drawMissionHeadline(in: ctx, input: input, at: CGPoint(x: originX, y: cursorY), maxWidth: overlayWidth, fonts: fonts)
       cursorY += missionHeight + sectionGap * Constants.missionGapFactor
 
-      // 2. Fleet Load Strip (CPU / RAM / GPU / Agent readouts & thin bars for all fleet nodes)
       let onlineCount = fleetNodes.filter { $0.status == .online }.count
       drawAccentHeader(
          "FLEET LOAD STRIP [\(onlineCount)/\(fleetNodes.count) ONLINE] · LIVE TELEMETRY",
@@ -626,7 +679,6 @@ public final class TextRasterizer: @unchecked Sendable {
       )
       cursorY += CGFloat(fleetRowCount) * fleetRowHeight + sectionGap * Constants.sectionGapTightFactor
 
-      // 3. Active T3 Agents / Threads (up to 4 rows) OR Night Watch Last Completed Recap
       let showingRecap = input.isNightWatch && (input.snapshot?.mission.activeThreads.isEmpty ?? true)
       let agentHeaderText = showingRecap
          ? "LAST COMPLETED · NIGHT WATCH RECAP"
@@ -658,7 +710,6 @@ public final class TextRasterizer: @unchecked Sendable {
       }
       cursorY += CGFloat(max(1, threadRows.count)) * threadRowHeight + sectionGap * Constants.sectionGapTightFactor
 
-      // 4. Deep Live Scrolling Code, Log & Ops Stream (16-20 crisp timestamped rows)
       drawAccentHeader(
          "LIVE OPS // CODE, LOG & AGENT STREAM [\(visibleOpsCount) ROWS]",
          accent: input.palette.hudPrimary,
@@ -676,7 +727,6 @@ public final class TextRasterizer: @unchecked Sendable {
          guard y <= topY + totalContentHeight + Constants.opsBottomOverflowAllowance * uiScale else {
             break
          }
-         // Newest rows stay razor-bright (0.96), older rows gently fade toward 0.50
          let ageT = displayedOps.count > 1 ? Double(idx) / Double(displayedOps.count - 1) : 0.0
          let rowAlpha = (Constants.opsNewestRowAlpha - ageT * Constants.opsAgeAlphaDecay) * nightFade
          drawOpsStreamRow(
@@ -691,14 +741,20 @@ public final class TextRasterizer: @unchecked Sendable {
          )
       }
 
-      // Return exact roaming footprint clipped to local screen so 3D spire callouts dynamically dodge it
-      let rawFootprint = CGRect(
-         x: originX - Constants.footprintPadLeft * uiScale,
-         y: topY - Constants.footprintPadTop * uiScale,
-         width: overlayWidth + Constants.footprintPadWidth * uiScale,
-         height: totalContentHeight + Constants.footprintPadHeight * uiScale
+      ctx.restoreGState()
+      targetTexture.replace(
+         region: MTLRegionMake2D(0, 0, pixelWidth, pixelHeight),
+         mipmapLevel: 0,
+         withBytes: data,
+         bytesPerRow: pixelWidth * Constants.bytesPerPixel
       )
-      return rawFootprint.intersection(localBounds)
+      overlayActiveIndex = writeIndex
+      return (
+         targetTexture,
+         CGSize(width: logicalWidth, height: logicalHeight),
+         CGSize(width: overlayWidth, height: totalContentHeight),
+         CGPoint(x: padX, y: padY)
+      )
    }
 
    /// Draws the multi-column Fleet Load Strip with pulsing status dots, thin utilization bars, and CPU/GPU/RAM readouts.
@@ -1214,299 +1270,97 @@ public final class TextRasterizer: @unchecked Sendable {
       drawTruncatedAttributedLine(attributed, maxWidth: maxWidth, at: point, fallbackFont: fonts.missionTag, in: ctx, shadow: true)
    }
 
-   /// Draws the bottom-right keyboard shortcut bar when running in `VigiliaPreview` and returns its reserved screen rectangle.
-   private func drawPreviewHotkeyHint(
-      in ctx: CGContext,
+   // MARK: - Layer A2: Sprite Atlas (Diamond, Sky Columns, Hero Spire Callouts & Corner Chrome)
+
+   /// Rasterizes the diamond glyph, upper-sky code blocks, hero spire callouts, FPS readout, hotkey hint,
+   /// and daemon standby alert into a compact double-buffered premultiplied BGRA8 sprite atlas.
+   private func rasterizeSpriteAtlas(
       input: HUDFrameInput,
       uiScale: CGFloat,
-      margin: CGFloat,
       fonts: ScaledFonts
-   ) -> CGRect {
-      guard input.isPreviewApp else {
-         return CGRect(
-            x: max(0.0, input.viewportPoints.width - Constants.hintFallbackWidth * uiScale),
-            y: max(0.0, input.viewportPoints.height - Constants.hintReservedHeight * uiScale),
-            width: Constants.hintFallbackWidth * uiScale,
-            height: Constants.hintReservedHeight * uiScale
+   ) -> (
+      texture: MTLTexture?,
+      diamondUvRect: SIMD4<Float>,
+      callouts: [CachedSpireCalloutSprite],
+      skyColumns: [CachedSkyColumnSprite],
+      fpsSprite: CachedChromeSprite?,
+      hotkeySprite: CachedChromeSprite?,
+      standbySprite: CachedChromeSprite?
+   ) {
+      let logicalW = Constants.atlasLogicalWidth
+      let logicalH = Constants.atlasLogicalHeight
+      let rawPixW = Int((logicalW * input.backingScale).rounded(.up))
+      let rawPixH = Int((logicalH * input.backingScale).rounded(.up))
+      let clampScale = min(
+         1.0,
+         min(
+            Double(Constants.atlasMaxPixelEdge) / Double(max(1, rawPixW)),
+            Double(Constants.atlasMaxPixelEdge) / Double(max(1, rawPixH))
+         )
+      )
+      let pixelW = max(1, Int((Double(rawPixW) * clampScale).rounded(.up)))
+      let pixelH = max(1, Int((Double(rawPixH) * clampScale).rounded(.up)))
+
+      ensureAtlasBackingStore(pixelWidth: pixelW, pixelHeight: pixelH)
+      let writeIndex = (atlasActiveIndex + 1) % Constants.fpsBufferCount
+      guard let ctx = atlasContext,
+         let targetTexture = atlasTextures[writeIndex],
+         let data = ctx.data
+      else {
+         return (nil, .zero, [], [], nil, nil, nil)
+      }
+
+      let scaleX = CGFloat(pixelW) / logicalW
+      let scaleY = CGFloat(pixelH) / logicalH
+      ctx.saveGState()
+      ctx.clear(CGRect(x: 0, y: 0, width: pixelW, height: pixelH))
+      ctx.translateBy(x: 0.0, y: CGFloat(pixelH))
+      ctx.scaleBy(x: scaleX, y: -scaleY)
+      ctx.setShouldAntialias(true)
+      ctx.setAllowsAntialiasing(true)
+      ctx.setShouldSmoothFonts(true)
+
+      let invW = Float(1.0 / logicalW)
+      let invH = Float(1.0 / logicalH)
+
+      /// Computes normalized atlas UV bounds for a logical rectangle in the sprite atlas.
+      func makeUvRect(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> SIMD4<Float> {
+         SIMD4<Float>(
+            Float(x) * invW,
+            Float(y) * invH,
+            Float(x + width) * invW,
+            Float(y + height) * invH
          )
       }
-      let hint = "1/2/3 CAM · T THEME · S SPIKE · N NIGHT · R REDACT · D DEMO"
-      let alpha = input.isNightWatch ? Constants.hintNightAlpha : Constants.hintDayAlpha
-      let color = cgColor(input.palette.hudPrimary, alphaOverride: alpha)
-      let attributes: [NSAttributedString.Key: Any] = [
-         NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
-         NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): color
-      ]
-      let line = CTLineCreateWithAttributedString(NSAttributedString(string: hint, attributes: attributes))
-      let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      let x = max(margin, input.viewportPoints.width - margin - lineWidth)
-      let y = input.viewportPoints.height - margin + Constants.hintYOffset * uiScale
-      drawCTLine(line, at: CGPoint(x: x, y: y), in: ctx, shadow: true)
 
-      return CGRect(
-         x: max(0.0, x - Constants.hintPadX * uiScale),
-         y: max(0.0, y - Constants.hintPadTop * uiScale),
-         width: lineWidth + margin + Constants.hintPadX * uiScale,
-         height: Constants.hintReservedHeight * uiScale
-      )
-   }
+      // 1. Pre-rasterized white 45-degree diamond glyph for smooth sub-pixel bilinear tinting.
+      let dCellX = Constants.atlasGutter
+      let dCellY = Constants.atlasGutter
+      let dCx = dCellX + Constants.diamondAtlasCellSize * Constants.halfFactor
+      let dCy = dCellY + Constants.diamondAtlasCellSize * Constants.halfFactor
+      let dR = Constants.diamondAtlasRadius
+      ctx.saveGState()
+      ctx.setFillColor(CGColor.white)
+      ctx.beginPath()
+      ctx.move(to: CGPoint(x: dCx, y: dCy - dR))
+      ctx.addLine(to: CGPoint(x: dCx + dR, y: dCy))
+      ctx.addLine(to: CGPoint(x: dCx, y: dCy + dR))
+      ctx.addLine(to: CGPoint(x: dCx - dR, y: dCy))
+      ctx.closePath()
+      ctx.fillPath()
+      ctx.restoreGState()
+      let diamondUvRect = makeUvRect(x: dCellX, y: dCellY, width: Constants.diamondAtlasCellSize, height: Constants.diamondAtlasCellSize)
 
-   /// Draws a subtle burn-in-safe drifting live FPS and display-mode readout in the top-right corner of every display.
-   private func drawFpsCounter(
-      in ctx: CGContext,
-      input: HUDFrameInput,
-      uiScale: CGFloat,
-      margin: CGFloat,
-      fonts: ScaledFonts
-   ) -> CGRect {
-      let widthPoints = input.viewportPoints.width
-      guard input.measuredFps >= Constants.fpsMinVisible else {
-         return CGRect(
-            x: max(0.0, widthPoints - Constants.cornerReservedWidth * uiScale),
-            y: 0.0,
-            width: min(widthPoints, Constants.cornerReservedWidth * uiScale),
-            height: Constants.cornerReservedHeight * uiScale
-         )
-      }
+      var cursorY = dCellY + Constants.diamondAtlasCellSize + Constants.atlasGutter
+      let maxStripW = logicalW - Constants.atlasGutter * Constants.doublePadFactor
+      let padX = Constants.atlasTextPadX
+      let padY = Constants.atlasTextPadY
 
-      let roundedFps = Int(input.measuredFps.rounded())
-      let rangeTag = input.isEdrActive ? "EDR" : "SDR"
-      let resSuffix = (input.renderPixelWidth > 0 && input.renderPixelHeight > 0)
-         ? " · \(input.renderPixelWidth)×\(input.renderPixelHeight)"
-         : ""
-      let fpsText = "\(roundedFps) FPS · \(rangeTag)\(resSuffix)"
-
-      let alpha = input.isNightWatch ? Constants.fpsNightAlpha : Constants.fpsDayAlpha
-      let attributed = NSAttributedString(
-         string: fpsText,
-         attributes: [
-            NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
-            NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudAccent, alphaOverride: alpha)
-         ]
-      )
-      let line = CTLineCreateWithAttributedString(attributed)
-      let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-
-      let swayX = CGFloat(sin(input.elapsedTime * Constants.fpsSwaySpeedX)) * Constants.fpsSwayAmpX * uiScale
-      let swayY = CGFloat(cos(input.elapsedTime * Constants.fpsSwaySpeedY)) * Constants.fpsSwayAmpY * uiScale
-      let x = max(margin, min(widthPoints - margin - lineWidth, widthPoints - margin - lineWidth - Constants.fpsSwayAmpX * uiScale + swayX))
-      let y = max(margin, margin + Constants.fpsYOffset * uiScale + swayY)
-
-      drawAttributedLine(attributed, at: CGPoint(x: x, y: y), in: ctx, shadow: true)
-      return CGRect(
-         x: max(0.0, x - Constants.fpsPadX * uiScale),
-         y: 0.0,
-         width: lineWidth + Constants.fpsPadX * uiScale + margin,
-         height: Constants.fpsReservedHeight * uiScale
-      )
-   }
-
-   // MARK: - Upper-Sky Ethereal Code Columns & Collision-Free Spire Callouts
-
-   /// Projects and draws three subtle, distance-faded floating code columns in the upper night sky.
-   private func drawSkyOpsColumns(
-      in ctx: CGContext,
-      input: HUDFrameInput,
-      viewport: SIMD2<Float>,
-      uiScale: CGFloat,
-      fonts: ScaledFonts
-   ) {
-      let columns = buildSkyCodeLines(snapshot: input.snapshot, isRedacted: input.isRedacted)
-      let nightFade: Double = input.isNightWatch ? Constants.skyNightFade : 1.0
-      let lineStep: CGFloat = Constants.skyLineStep * uiScale
-
-      for idx in 0..<min(Constants.skyColumnAnchors.count, columns.count) {
-         let anchor = Constants.skyColumnAnchors[idx]
-         let driftY = sin(input.elapsedTime * Constants.skyDriftSpeed + Float(idx) * Constants.skyDriftPhaseStep) * Constants.skyDriftAmplitude
-         let worldPos = SIMD3<Float>(anchor.x, anchor.y + driftY, anchor.z)
-         guard let projected = MetropolisSceneMath.projectWorldToScreen(
-            viewProjection: input.viewProjection,
-            worldPoint: worldPos,
-            viewportSize: viewport
-         ) else {
-            continue
-         }
-         guard projected.x > Constants.skyMinScreenX * Float(uiScale),
-            projected.x < viewport.x + Constants.skyMaxScreenXPad * Float(uiScale),
-            projected.y > Constants.skyMinScreenY * Float(uiScale),
-            projected.y < viewport.y * Constants.skyMaxScreenYFraction
-         else {
-            continue
-         }
-
-         let lines = columns[idx]
-         let distFade = Double(min(1.0, max(Constants.skyMinDistFade, Constants.skyDistFadeNumerator / max(Constants.skyDistFadeMinDepth, projected.depth))))
-         for (lineIdx, lineText) in lines.enumerated() {
-            let edgeFade: Double = (lineIdx == 0 || lineIdx == lines.count - 1) ? Constants.skyEdgeLineFade : 1.0
-            let alpha = input.palette.hudCode.alpha * Constants.skyCodeAlphaBoost * distFade * edgeFade * nightFade
-            let color = cgColor(input.palette.hudCode, alphaOverride: min(Constants.skyCodeMaxAlpha, alpha))
-            drawTextLine(
-               lineText,
-               font: fonts.skyCode,
-               color: color,
-               at: CGPoint(x: CGFloat(projected.x.rounded()), y: CGFloat(projected.y.rounded()) + CGFloat(lineIdx) * lineStep),
-               in: ctx,
-               shadow: false
-            )
-         }
-      }
-   }
-
-   /// Projects every hero citadel spire tip into screen space and renders collision-free callout labels, leaders, and diamond markers.
-   private func drawHeroSpireCallouts(
-      in ctx: CGContext,
-      input: HUDFrameInput,
-      viewport: SIMD2<Float>,
-      uiScale: CGFloat,
-      margin: CGFloat,
-      fonts: ScaledFonts,
-      reservedRects: [CGRect]
-   ) {
-      let calloutHeight: CGFloat = Constants.calloutHeight * uiScale
-      let calloutGap: CGFloat = Constants.calloutGap * uiScale
-      let minY = margin + Constants.calloutMinYOffset * uiScale
-      let maxY = max(minY, input.viewportPoints.height - margin - Constants.calloutMaxYOffset * uiScale)
-      var placedRects: [CGRect] = reservedRects
-      let overlayRect = reservedRects.count > Constants.overlayReservedIndex ? reservedRects[Constants.overlayReservedIndex] : .zero
-
+      // 2. Rasterize every hero spire callout pill (bold hostname + colored metrics suffix + shadow).
+      var callouts: [CachedSpireCalloutSprite] = []
+      callouts.reserveCapacity(input.heroBindings.count)
       for node in input.heroBindings {
-         let tipWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireTipOffsetY, node.position.z)
-         let labelWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireLabelOffsetY, node.position.z)
-         guard let pTip = MetropolisSceneMath.projectWorldToScreen(
-            viewProjection: input.viewProjection,
-            worldPoint: tipWorld,
-            viewportSize: viewport
-         ),
-            let pLbl = MetropolisSceneMath.projectWorldToScreen(
-               viewProjection: input.viewProjection,
-               worldPoint: labelWorld,
-               viewportSize: viewport
-            )
-         else {
-            continue
-         }
-
-         guard pLbl.x > Float(margin),
-            pLbl.x < viewport.x - Float(margin),
-            pTip.y > Constants.spireTipMinScreenY * Float(uiScale),
-            pLbl.y < viewport.y - Float(margin) - Constants.spireLabelBottomPad * Float(uiScale)
-         else {
-            continue
-         }
-
-         let toneRGBA: PaletteRGBA
-         switch node.tone {
-         case .crimson:
-            toneRGBA = input.palette.hudCrimson
-         case .secondary:
-            toneRGBA = input.palette.hudSecondary
-         case .amber:
-            toneRGBA = input.palette.hudAmber
-         case .offline:
-            toneRGBA = input.palette.hudOffline
-         case .accent:
-            toneRGBA = input.palette.hudAccent
-         }
-
-         let nameText = node.displayName
-         let metricSuffix = " · " + node.metricsSummary
-         let nameColor = (node.isBottlenecked && input.isSpikeActive)
-            ? cgColor(Constants.spikeBottleneckNameColor)
-            : cgColor(input.palette.hudPrimary)
-         let metricColor = cgColor(toneRGBA)
-
-         let attributed = NSMutableAttributedString()
-         attributed.append(
-            NSAttributedString(
-               string: nameText,
-               attributes: [
-                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireBold,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): nameColor
-               ]
-            )
-         )
-         attributed.append(
-            NSAttributedString(
-               string: metricSuffix,
-               attributes: [
-                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireMedium,
-                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): metricColor
-               ]
-            )
-         )
-
-         let ctLine = CTLineCreateWithAttributedString(attributed)
-         let lineWidth = CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil))
-
-         // Clamp strictly inside 24pt*uiScale screen margins on all sides
-         let lx = max(
-            margin + Constants.calloutEdgeInset * uiScale,
-            min(input.viewportPoints.width - margin - Constants.calloutEdgeInset * uiScale, CGFloat(pLbl.x.rounded()))
-         )
-         var startX = max(margin, min(max(margin, input.viewportPoints.width - lineWidth - margin), lx - lineWidth * Constants.halfFactor))
-         var ly = max(minY, min(maxY, CGFloat(pLbl.y.rounded())))
-
-         /// Computes the padded collision bounding box for a spire callout anchored at `(x, yPos)`.
-         func calloutBounds(x: CGFloat, yPos: CGFloat) -> CGRect {
-            CGRect(
-               x: x - Constants.calloutBoundsPadX * uiScale,
-               y: yPos - calloutHeight,
-               width: lineWidth + Constants.calloutBoundsPadWidth * uiScale,
-               height: calloutHeight + Constants.calloutBoundsPadHeight * uiScale
-            )
-         }
-
-         var resolvedRect = calloutBounds(x: startX, yPos: ly)
-
-         // Immediately hoist callouts above the ~62% lower-left overlay footprint if they land inside it
-         if !overlayRect.isEmpty && resolvedRect.intersects(overlayRect) {
-            let aboveOverlayY = overlayRect.minY - calloutGap - Constants.calloutOverlayHoistPad * uiScale
-            if aboveOverlayY >= minY {
-               ly = aboveOverlayY
-               resolvedRect = calloutBounds(x: startX, yPos: ly)
-            } else {
-               let rightOfOverlayX = overlayRect.maxX + Constants.calloutOverlayRightPad * uiScale
-               if rightOfOverlayX + lineWidth <= input.viewportPoints.width - margin {
-                  startX = rightOfOverlayX
-                  resolvedRect = calloutBounds(x: startX, yPos: ly)
-               }
-            }
-         }
-
-         // Resolve any remaining collisions against corner notices, overlay footprint, and sibling spire callouts
-         var attempts = 0
-         while attempts < Constants.calloutMaxResolveAttempts && placedRects.contains(where: { $0.intersects(resolvedRect) }) {
-            let upwardCandidate = ly - (calloutHeight + calloutGap)
-            let downwardCandidate = ly + (calloutHeight + calloutGap)
-            if upwardCandidate >= minY && !placedRects.contains(where: { $0.intersects(calloutBounds(x: startX, yPos: upwardCandidate)) }) {
-               ly = upwardCandidate
-               resolvedRect = calloutBounds(x: startX, yPos: ly)
-               break
-            } else if downwardCandidate <= maxY && !placedRects.contains(where: { $0.intersects(calloutBounds(x: startX, yPos: downwardCandidate)) }) {
-               ly = downwardCandidate
-               resolvedRect = calloutBounds(x: startX, yPos: ly)
-               break
-            }
-            if upwardCandidate >= minY {
-               ly = upwardCandidate
-            } else if downwardCandidate <= maxY {
-               ly = downwardCandidate
-            } else {
-               break
-            }
-            resolvedRect = calloutBounds(x: startX, yPos: ly)
-            attempts += 1
-         }
-
-         if placedRects.contains(where: { $0.intersects(resolvedRect) }) {
-            continue
-         }
-         placedRects.append(resolvedRect)
-
-         let anchorX = max(startX, min(startX + lineWidth, lx))
-         let tx = max(margin, min(input.viewportPoints.width - margin, CGFloat(pTip.x.rounded())))
-         let ty = max(ly + Constants.leaderMinYOffset * uiScale, min(input.viewportPoints.height - margin, CGFloat(pTip.y.rounded())))
-
+         let toneRGBA = resolveToneRGBA(node.tone, palette: input.palette)
          let leaderRGBA: PaletteRGBA
          if node.isBottlenecked || node.tone == .crimson {
             leaderRGBA = Constants.leaderCrimsonColor
@@ -1516,51 +1370,297 @@ public final class TextRasterizer: @unchecked Sendable {
             leaderRGBA = input.palette.hudLine
          }
 
-         let leaderEndY = min(ty, ly + Constants.leaderMaxLengthY * uiScale)
-         let diamondR: CGFloat = Constants.diamondMarkerRadius * uiScale
-         let anchorY = ly + Constants.leaderAnchorYOffset * uiScale
+         let nameColor = (node.isBottlenecked && input.isSpikeActive)
+            ? cgColor(Constants.spikeBottleneckNameColor)
+            : cgColor(input.palette.hudPrimary)
+         let attributed = NSMutableAttributedString()
+         attributed.append(
+            NSAttributedString(
+               string: node.displayName,
+               attributes: [
+                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireBold,
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): nameColor
+               ]
+            )
+         )
+         attributed.append(
+            NSAttributedString(
+               string: " · " + node.metricsSummary,
+               attributes: [
+                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.spireMedium,
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(toneRGBA)
+               ]
+            )
+         )
 
-         ctx.saveGState()
-         ctx.setStrokeColor(cgColor(leaderRGBA))
-         ctx.setLineWidth(max(1.0, Constants.leaderLineWidthScale * uiScale))
-         ctx.move(to: CGPoint(x: tx, y: leaderEndY))
-         ctx.addLine(to: CGPoint(x: anchorX, y: anchorY))
-         ctx.strokePath()
+         if let packed = packAttributedLine(
+            attributed,
+            shadow: true,
+            cursorY: &cursorY,
+            maxStripW: maxStripW,
+            maxAtlasH: logicalH,
+            padX: padX,
+            padY: padY,
+            makeUvRect: makeUvRect,
+            in: ctx
+         ) {
+            callouts.append(
+               CachedSpireCalloutSprite(
+                  slotIndex: node.slotIndex,
+                  lineWidth: packed.contentWidth,
+                  spriteWidth: packed.spriteWidth,
+                  spriteHeight: packed.spriteHeight,
+                  baselineOffsetY: packed.baselineOffsetY,
+                  padX: padX,
+                  uvRect: packed.uvRect,
+                  toneColor: toneRGBA,
+                  leaderColor: leaderRGBA
+               )
+            )
+         }
+      }
 
-         // Crisp scaled diamond node marker
-         ctx.setFillColor(cgColor(toneRGBA))
-         ctx.beginPath()
-         ctx.move(to: CGPoint(x: anchorX, y: anchorY - diamondR))
-         ctx.addLine(to: CGPoint(x: anchorX + diamondR, y: anchorY))
-         ctx.addLine(to: CGPoint(x: anchorX, y: anchorY + diamondR))
-         ctx.addLine(to: CGPoint(x: anchorX - diamondR, y: anchorY))
-         ctx.closePath()
-         ctx.fillPath()
-         ctx.restoreGState()
+      // 3. Rasterize top-right FPS readout strip.
+      var fpsSprite: CachedChromeSprite?
+      if input.measuredFps >= Constants.fpsMinVisible {
+         let roundedFps = Int(input.measuredFps.rounded())
+         let rangeTag = input.isEdrActive ? "EDR" : "SDR"
+         let resSuffix = (input.renderPixelWidth > 0 && input.renderPixelHeight > 0)
+            ? " · \(input.renderPixelWidth)×\(input.renderPixelHeight)"
+            : ""
+         let fpsText = "\(roundedFps) FPS · \(rangeTag)\(resSuffix)"
+         let alpha = input.isNightWatch ? Constants.fpsNightAlpha : Constants.fpsDayAlpha
+         let attr = NSAttributedString(
+            string: fpsText,
+            attributes: [
+               NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudAccent, alphaOverride: alpha)
+            ]
+         )
+         fpsSprite = packAttributedLine(
+            attr,
+            shadow: true,
+            cursorY: &cursorY,
+            maxStripW: maxStripW,
+            maxAtlasH: logicalH,
+            padX: padX,
+            padY: padY,
+            makeUvRect: makeUvRect,
+            in: ctx
+         )
+      }
 
-         drawCTLine(ctLine, at: CGPoint(x: startX, y: ly - Constants.calloutTextYOffset * uiScale), in: ctx, shadow: true)
+      // 4. Rasterize bottom-right VigiliaPreview hotkey hint strip.
+      var hotkeySprite: CachedChromeSprite?
+      if input.isPreviewApp {
+         let hint = "1/2/3 CAM · T THEME · S SPIKE · N NIGHT · R REDACT · D DEMO"
+         let alpha = input.isNightWatch ? Constants.hintNightAlpha : Constants.hintDayAlpha
+         let attr = NSAttributedString(
+            string: hint,
+            attributes: [
+               NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.hint,
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudPrimary, alphaOverride: alpha)
+            ]
+         )
+         hotkeySprite = packAttributedLine(
+            attr,
+            shadow: true,
+            cursorY: &cursorY,
+            maxStripW: maxStripW,
+            maxAtlasH: logicalH,
+            padX: padX,
+            padY: padY,
+            makeUvRect: makeUvRect,
+            in: ctx
+         )
+      }
+
+      // 5. Rasterize top-left daemon standby alert strip when disconnected outside Demo Mode.
+      var standbySprite: CachedChromeSprite?
+      if input.connectionState == .disconnected && !input.isDemoMode {
+         let pulse = Constants.standbyPulseBase + Constants.standbyPulseAmplitude * Double(sin(input.elapsedTime * Constants.standbyPulseFrequency))
+         let attr = NSAttributedString(
+            string: "● DAEMON LINK LOST — RECONNECTING",
+            attributes: [
+               NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.standby,
+               NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): cgColor(input.palette.hudCrimson, alphaOverride: Constants.standbyAlpha * pulse)
+            ]
+         )
+         standbySprite = packAttributedLine(
+            attr,
+            shadow: true,
+            cursorY: &cursorY,
+            maxStripW: maxStripW,
+            maxAtlasH: logicalH,
+            padX: padX,
+            padY: padY,
+            makeUvRect: makeUvRect,
+            in: ctx
+         )
+      }
+
+      // 6. Rasterize the three upper-sky ethereal code columns into compact blocks for smooth per-frame 3D projection.
+      let skyColumns = packSkyColumnSprites(
+         input: input,
+         uiScale: uiScale,
+         fonts: fonts,
+         cursorY: &cursorY,
+         maxStripW: maxStripW,
+         maxAtlasH: logicalH,
+         padX: padX,
+         padY: padY,
+         makeUvRect: makeUvRect,
+         in: ctx
+      )
+
+      ctx.restoreGState()
+      targetTexture.replace(
+         region: MTLRegionMake2D(0, 0, pixelW, pixelH),
+         mipmapLevel: 0,
+         withBytes: data,
+         bytesPerRow: pixelW * Constants.bytesPerPixel
+      )
+      atlasActiveIndex = writeIndex
+      return (targetTexture, diamondUvRect, callouts, skyColumns, fpsSprite, hotkeySprite, standbySprite)
+   }
+
+   /// Resolves the palette RGBA accent corresponding to a hero citadel's semantic tone.
+   private func resolveToneRGBA(_ tone: HeroTone, palette: MetropolisPalette) -> PaletteRGBA {
+      switch tone {
+      case .crimson:
+         return palette.hudCrimson
+      case .secondary:
+         return palette.hudSecondary
+      case .amber:
+         return palette.hudAmber
+      case .offline:
+         return palette.hudOffline
+      case .accent:
+         return palette.hudAccent
       }
    }
 
-   /// Draws a pulsing crimson top-left standby alert when the local Vigilia daemon is disconnected outside Demo Mode.
-   private func drawStandbyNotice(
-      in ctx: CGContext,
+   /// Measures and draws one single-line attributed string into the sprite atlas, advancing `cursorY`.
+   private func packAttributedLine(
+      _ attributed: NSAttributedString,
+      shadow: Bool,
+      cursorY: inout CGFloat,
+      maxStripW: CGFloat,
+      maxAtlasH: CGFloat,
+      padX: CGFloat,
+      padY: CGFloat,
+      makeUvRect: (CGFloat, CGFloat, CGFloat, CGFloat) -> SIMD4<Float>,
+      in ctx: CGContext
+   ) -> CachedChromeSprite? {
+      let line = CTLineCreateWithAttributedString(attributed)
+      var ascent: CGFloat = 0.0
+      var descent: CGFloat = 0.0
+      var leading: CGFloat = 0.0
+      let lineWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+      let baselineOffsetY = ceil(ascent) + padY
+      let stripW = min(maxStripW, ceil(lineWidth) + padX * Constants.doublePadFactor + (shadow ? Constants.shadowOffsetX : 0.0))
+      let stripH = ceil(ascent + descent) + padY * Constants.doublePadFactor + (shadow ? Constants.shadowOffsetY : 0.0)
+      guard cursorY + stripH + Constants.atlasGutter <= maxAtlasH else {
+         return nil
+      }
+
+      let x = Constants.atlasGutter
+      drawAttributedLine(attributed, at: CGPoint(x: x + padX, y: cursorY + baselineOffsetY), in: ctx, shadow: shadow)
+      let uvRect = makeUvRect(x, cursorY, stripW, stripH)
+      cursorY += stripH + Constants.atlasGutter
+      return CachedChromeSprite(
+         contentWidth: lineWidth,
+         spriteWidth: stripW,
+         spriteHeight: stripH,
+         baselineOffsetY: baselineOffsetY,
+         padX: padX,
+         uvRect: uvRect
+      )
+   }
+
+   /// Rasterizes up to three multi-line upper-sky code column blocks into the sprite atlas for smooth 120 Hz 3D tracking.
+   private func packSkyColumnSprites(
       input: HUDFrameInput,
       uiScale: CGFloat,
-      margin: CGFloat,
-      fonts: ScaledFonts
-   ) {
-      let pulse = Constants.standbyPulseBase + Constants.standbyPulseAmplitude * Double(sin(input.elapsedTime * Constants.standbyPulseFrequency))
-      let color = cgColor(input.palette.hudCrimson, alphaOverride: Constants.standbyAlpha * pulse)
-      let label = "● DAEMON LINK LOST — RECONNECTING"
-      drawTextLine(
-         label,
-         font: fonts.standby,
-         color: color,
-         at: CGPoint(x: margin, y: margin + Constants.standbyYOffset * uiScale),
-         in: ctx,
-         shadow: true
-      )
+      fonts: ScaledFonts,
+      cursorY: inout CGFloat,
+      maxStripW: CGFloat,
+      maxAtlasH: CGFloat,
+      padX: CGFloat,
+      padY: CGFloat,
+      makeUvRect: (CGFloat, CGFloat, CGFloat, CGFloat) -> SIMD4<Float>,
+      in ctx: CGContext
+   ) -> [CachedSkyColumnSprite] {
+      let columns = buildSkyCodeLines(snapshot: input.snapshot, isRedacted: input.isRedacted)
+      let nightFade: Float = input.isNightWatch ? Float(Constants.skyNightFade) : 1.0
+      let lineStep = Constants.skyLineStep * uiScale
+      let baseAlpha = min(Constants.skyCodeMaxAlpha, input.palette.hudCode.alpha * Constants.skyCodeAlphaBoost)
+      var sprites: [CachedSkyColumnSprite] = []
+
+      for idx in 0..<min(Constants.skyColumnAnchors.count, columns.count) {
+         let lines = columns[idx]
+         guard !lines.isEmpty else {
+            continue
+         }
+
+         var maxLineW = Constants.skyColumnMinWidth
+         var firstAscent: CGFloat = 0.0
+         var lastDescent: CGFloat = 0.0
+         var ctLines: [(CTLine, CGColor)] = []
+         ctLines.reserveCapacity(lines.count)
+
+         for (lineIdx, text) in lines.enumerated() {
+            let edgeFade: Double = (lineIdx == 0 || lineIdx == lines.count - 1) ? Constants.skyEdgeLineFade : 1.0
+            let color = cgColor(input.palette.hudCode, alphaOverride: baseAlpha * edgeFade)
+            let attr = NSAttributedString(
+               string: text,
+               attributes: [
+                  NSAttributedString.Key(rawValue: kCTFontAttributeName as String): fonts.skyCode,
+                  NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): color
+               ]
+            )
+            let ctLine = CTLineCreateWithAttributedString(attr)
+            var asc: CGFloat = 0.0
+            var desc: CGFloat = 0.0
+            let w = CGFloat(CTLineGetTypographicBounds(ctLine, &asc, &desc, nil))
+            maxLineW = max(maxLineW, w)
+            if lineIdx == 0 {
+               firstAscent = asc
+            }
+            if lineIdx == lines.count - 1 {
+               lastDescent = desc
+            }
+            ctLines.append((ctLine, color))
+         }
+
+         let baselineOffsetY = ceil(firstAscent) + padY
+         let blockW = min(maxStripW, ceil(maxLineW) + padX * Constants.doublePadFactor)
+         let blockH = baselineOffsetY + CGFloat(max(0, lines.count - 1)) * lineStep + ceil(lastDescent) + padY
+         guard cursorY + blockH + Constants.atlasGutter <= maxAtlasH else {
+            break
+         }
+
+         let x = Constants.atlasGutter
+         for (lineIdx, pair) in ctLines.enumerated() {
+            drawCTLineRaw(pair.0, at: CGPoint(x: x + padX, y: cursorY + baselineOffsetY + CGFloat(lineIdx) * lineStep), in: ctx)
+         }
+
+         sprites.append(
+            CachedSkyColumnSprite(
+               anchorIndex: idx,
+               anchorWorld: Constants.skyColumnAnchors[idx],
+               spriteWidth: blockW,
+               spriteHeight: blockH,
+               baselineOffsetY: baselineOffsetY,
+               padX: padX,
+               uvRect: makeUvRect(x, cursorY, blockW, blockH),
+               nightFade: nightFade
+            )
+         )
+         cursorY += blockH + Constants.atlasGutter
+      }
+
+      return sprites
    }
 
    // MARK: - Telemetry Stream Data Builders
@@ -1942,15 +2042,44 @@ public final class TextRasterizer: @unchecked Sendable {
       ]
    }
 
-   /// Lazily allocates or resizes the premultiplied BGRA8 `CGContext` and double-buffered `.shared` `MTLTexture` pair.
-   private func ensureBackingStore(pixelWidth: Int, pixelHeight: Int) {
-      if textures[0] != nil && textures[1] != nil && bitmapContext != nil
-         && texturePixelSize.width == pixelWidth
-         && texturePixelSize.height == pixelHeight
+   /// Lazily allocates or resizes the double-buffered premultiplied BGRA8 backing store for the roaming overlay cache.
+   private func ensureOverlayBackingStore(pixelWidth: Int, pixelHeight: Int) {
+      if overlayTextures[0] != nil && overlayTextures[1] != nil && overlayContext != nil
+         && overlayPixelSize.width == pixelWidth
+         && overlayPixelSize.height == pixelHeight
       {
          return
       }
 
+      guard let (context, texA, texB) = createBackingStorePair(pixelWidth: pixelWidth, pixelHeight: pixelHeight, label: "overlay") else {
+         return
+      }
+      self.overlayContext = context
+      self.overlayTextures = [texA, texB]
+      self.overlayActiveIndex = 0
+      self.overlayPixelSize = (pixelWidth, pixelHeight)
+   }
+
+   /// Lazily allocates or resizes the double-buffered premultiplied BGRA8 backing store for the HUD sprite atlas.
+   private func ensureAtlasBackingStore(pixelWidth: Int, pixelHeight: Int) {
+      if atlasTextures[0] != nil && atlasTextures[1] != nil && atlasContext != nil
+         && atlasPixelSize.width == pixelWidth
+         && atlasPixelSize.height == pixelHeight
+      {
+         return
+      }
+
+      guard let (context, texA, texB) = createBackingStorePair(pixelWidth: pixelWidth, pixelHeight: pixelHeight, label: "sprite atlas") else {
+         return
+      }
+      self.atlasContext = context
+      self.atlasTextures = [texA, texB]
+      self.atlasActiveIndex = 0
+      self.atlasPixelSize = (pixelWidth, pixelHeight)
+   }
+
+   /// Allocates one CPU `CGContext` and a pair of `.shared` premultiplied BGRA8 `MTLTexture`s for lock-free double buffering.
+   private func createBackingStorePair(pixelWidth: Int, pixelHeight: Int, label: String) -> (CGContext, MTLTexture, MTLTexture)? {
       let bytesPerRow = pixelWidth * Constants.bytesPerPixel
       let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
       guard let context = CGContext(
@@ -1962,8 +2091,8 @@ public final class TextRasterizer: @unchecked Sendable {
          space: colorSpace,
          bitmapInfo: bitmapInfo
       ) else {
-         logger.error("Failed to create CGContext for HUD overlay (\(pixelWidth)x\(pixelHeight))")
-         return
+         logger.error("Failed to create CGContext for HUD \(label, privacy: .public) (\(pixelWidth)x\(pixelHeight))")
+         return nil
       }
 
       let desc = MTLTextureDescriptor.texture2DDescriptor(
@@ -1978,14 +2107,11 @@ public final class TextRasterizer: @unchecked Sendable {
       guard let texA = device.makeTexture(descriptor: desc),
          let texB = device.makeTexture(descriptor: desc)
       else {
-         logger.error("Failed to allocate double-buffered HUD MTLTextures (\(pixelWidth)x\(pixelHeight))")
-         return
+         logger.error("Failed to allocate double-buffered HUD \(label, privacy: .public) MTLTextures (\(pixelWidth)x\(pixelHeight))")
+         return nil
       }
 
-      self.bitmapContext = context
-      self.textures = [texA, texB]
-      self.activeTextureIndex = 0
-      self.texturePixelSize = (pixelWidth, pixelHeight)
+      return (context, texA, texB)
    }
 
    /// Converts a `PaletteRGBA` color to a `CGColor` in `colorSpace`, optionally overriding its alpha channel.
