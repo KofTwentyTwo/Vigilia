@@ -326,4 +326,244 @@ public sealed class Metropolis3DTests
 
       Assert.True(visitsLeft && visitsCenter && visitsRight);
    }
+
+   [Fact]
+   public void ComputeAggregateFleetLoadAggregatesAllUniqueOnlinePeersBeyondSlotCap()
+   {
+      VigiliaSnapshot snapshot = new()
+      {
+         LocalNode = new NodeTelemetry { Id = "local", Label = "LOCAL", Status = "online", CpuPercent = 10f, GpuPercent = 10f },
+         Peers =
+         [
+            new NodeTelemetry { Id = "p1", Label = "P1", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p2", Label = "P2", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p3", Label = "P3", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p4", Label = "P4", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p5", Label = "P5", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p6", Label = "P6", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p7", Label = "P7", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p8", Label = "P8", Status = "online", CpuPercent = 10f },
+            new NodeTelemetry { Id = "p9", Label = "P9", Status = "online", CpuPercent = 98f, GpuPercent = 98f },
+            new NodeTelemetry { Id = "p9", Label = "P9-DUP", Status = "online", CpuPercent = 98f, GpuPercent = 98f },
+            new NodeTelemetry { Id = "p10", Label = "OFFLINE", Status = "offline", CpuPercent = 100f },
+            new NodeTelemetry { Id = "p11", Label = "STANDBY", Status = "t3_linked_no_telemetry", CpuPercent = 100f },
+         ],
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
+      float fullFleetLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(snapshot, spikeAmp: 0f);
+      float bindingOnlyLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp: 0f);
+
+      // Slot cap (8 towers) hides p9 from bindings, so bindingOnlyLoad stays at 0.10 while fullFleetLoad captures p9's 0.98 peak and average.
+      Assert.InRange(bindingOnlyLoad, 0.09f, 0.11f);
+      Assert.True(fullFleetLoad > bindingOnlyLoad + 0.25f);
+
+      // Expected across 10 unique online nodes (nine at 0.10 + one at 0.98): avg=0.188, peak=0.98 => 0.72*avg + 0.28*peak ~= 0.4098.
+      Assert.InRange(fullFleetLoad, 0.40f, 0.42f);
+   }
+
+   [Fact]
+   public void BindHeroNodesAndMeshRespectHonestHardwareWithoutFabricatedWings()
+   {
+      VigiliaSnapshot snapshot = new()
+      {
+         LocalNode = new NodeTelemetry
+         {
+            Id = "legacy-hdd",
+            Label = "ARCHIVE",
+            Status = "online",
+            CpuPercent = 24f,
+            RamTotalGb = 32f,
+            RamPercent = 40f,
+            NetLinkGbps = null,
+            NetRxMbps = null,
+            NetTxMbps = null,
+            SsdTotalGb = null,
+            HddTotalGb = 4096f,
+            HddUsedPercent = 55f,
+         },
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
+      MetropolisHeroBinding host = bindings[0];
+      Assert.Equal(0f, host.SsdTotalGb);
+      Assert.Equal(0f, host.NetLinkGbps);
+      Assert.Equal(4096f, host.HddTotalGb);
+
+      MetropolisDynamicWorld world = MetropolisSceneBuilder.BuildDynamicWorld(bindings);
+      bool hasNetwork = false;
+      bool hasRam = false;
+      bool hasSsd = false;
+      bool hasHdd = false;
+      foreach(MetropolisVertex v in world.BuildingsMesh.Vertices.Span)
+      {
+         int part = (int)MathF.Round(v.Meta.W);
+         hasNetwork |= part == 6;
+         hasRam |= part == 7;
+         hasSsd |= part == 8;
+         hasHdd |= part == 9;
+      }
+
+      Assert.False(hasNetwork);
+      Assert.True(hasRam);
+      Assert.False(hasSsd);
+      Assert.True(hasHdd);
+
+      Span<Vector4> footprints = stackalloc Vector4[32];
+      int count = MetropolisSceneBuilder.PackBuildingFootprints(bindings, footprints);
+      Assert.Equal(3, count); // Core box + RAM (+X) box + 1 circular HDD silo (-Z); no SSD box
+      Assert.True(footprints[1].X > host.Slot.Position.X);
+      Assert.Equal(-1.0f, footprints[2].W);
+   }
+
+   [Fact]
+   public void PackBuildingFootprintsEmitsAsymmetricWingBoxesAndTwinCircularHddSilos()
+   {
+      VigiliaSnapshot snapshot = new()
+      {
+         LocalNode = new NodeTelemetry
+         {
+            Id = "workstation",
+            Label = "LORE",
+            Status = "online",
+            CpuPercent = 45f,
+            RamTotalGb = 128f,
+            RamPercent = 50f,
+            NetLinkGbps = 10f,
+            SsdTotalGb = 4096f,
+            SsdUsedPercent = 60f,
+            HddTotalGb = 16384f,
+            HddUsedPercent = 70f,
+         },
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
+      Span<Vector4> footprints = stackalloc Vector4[32];
+      int count = MetropolisSceneBuilder.PackBuildingFootprints(bindings, footprints);
+
+      Assert.Equal(5, count); // Core box + RAM (+X) + SSD (-X) + Twin HDD (-Z circles)
+      Assert.True(footprints[0].W > 0f);
+      Assert.True(footprints[1].X > bindings[0].Slot.Position.X && footprints[1].W > 0f);
+      Assert.True(footprints[2].X < bindings[0].Slot.Position.X && footprints[2].W > 0f);
+      Assert.Equal(-1.0f, footprints[3].W);
+      Assert.Equal(-1.0f, footprints[4].W);
+      Assert.True(footprints[3].Y < bindings[0].Slot.Position.Z);
+      Assert.True(footprints[4].Y < bindings[0].Slot.Position.Z);
+   }
+
+   [Fact]
+   public void ComputeTopologyKeyDetectsExactHddTwinThresholdAndHardwareWingChanges()
+   {
+      static string KeyFor(float netGbps, float ssdGb, float hddGb)
+      {
+         VigiliaSnapshot snap = new()
+         {
+            LocalNode = new NodeTelemetry
+            {
+               Id = "n1",
+               Label = "HOST",
+               Status = "online",
+               CpuPercent = 20f,
+               RamTotalGb = 64f,
+               NetLinkGbps = netGbps,
+               SsdTotalGb = ssdGb,
+               HddTotalGb = hddGb,
+            },
+         };
+         return MetropolisSceneBuilder.ComputeTopologyKey(
+            MetropolisSceneBuilder.BindHeroNodes(snap, redacted: false, forceBottleneckSpike: false));
+      }
+
+      string keyZeroHdd = KeyFor(1f, 0f, 0f);
+      string keyOneGbHdd = KeyFor(1f, 0f, 1f);
+      string keyPreTwinHdd = KeyFor(1f, 0f, 8191f);
+      string keyTwinHdd = KeyFor(1f, 0f, 8192f);
+      string keyWithSsd = KeyFor(1f, 512f, 0f);
+      string keyTenGig = KeyFor(10f, 0f, 0f);
+
+      Assert.NotEqual(keyZeroHdd, keyOneGbHdd);
+      Assert.NotEqual(keyPreTwinHdd, keyTwinHdd);
+      Assert.NotEqual(keyZeroHdd, keyWithSsd);
+      Assert.NotEqual(keyZeroHdd, keyTenGig);
+   }
+
+   [Fact]
+   public void BindingsPreserveSeparateNetworkRxTxRamActivityAndIdleVsStandby()
+   {
+      VigiliaSnapshot snapshot = new()
+      {
+         LocalNode = new NodeTelemetry
+         {
+            Id = "idle-host",
+            Label = "IDLE",
+            Status = "online",
+            CpuPercent = 0f,
+            GpuPercent = 0f,
+            RamPercent = 10f,
+            RamTotalGb = 64f,
+            RamActivityMbps = 400f,
+            NetLinkGbps = 10f,
+            NetRxMbps = 500f,
+            NetTxMbps = 0f,
+         },
+         Peers =
+         [
+            new NodeTelemetry { Id = "standby-peer", Label = "GROGU", Status = "t3_linked_no_telemetry" },
+         ],
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
+
+      Assert.False(bindings[0].IsStandby);
+      Assert.False(bindings[0].IsOffline);
+      Assert.True(bindings[0].NetRxActivity > 0.8f);
+      Assert.Equal(0f, bindings[0].NetTxActivity);
+      Assert.True(bindings[0].RamActivity > 0.5f);
+
+      Assert.True(bindings[1].IsStandby);
+      Assert.False(bindings[1].IsOffline);
+   }
+
+   [Fact]
+   public void HddSiloBandsRemainStrictlyBelowMainSiloRoofToPreventZFighting()
+   {
+      VigiliaSnapshot snapshot = new()
+      {
+         LocalNode = new NodeTelemetry
+         {
+            Id = "silo-host",
+            Label = "SILO",
+            Status = "online",
+            CpuPercent = 30f,
+            RamTotalGb = 64f,
+            HddTotalGb = 4096f,
+            HddUsedPercent = 50f,
+         },
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
+      MetropolisDynamicWorld world = MetropolisSceneBuilder.BuildDynamicWorld(bindings);
+
+      float maxSiloWallY = 0f;
+      float minSiloZ = float.MaxValue;
+      foreach(MetropolisVertex v in world.BuildingsMesh.Vertices.Span)
+      {
+         if((int)MathF.Round(v.Meta.W) == 9)
+         {
+            maxSiloWallY = MathF.Max(maxSiloWallY, v.Position.Y);
+            minSiloZ = MathF.Min(minSiloZ, v.Position.Z);
+         }
+      }
+
+      Assert.True(maxSiloWallY > 10f);
+      foreach(MetropolisVertex v in world.BuildingsMesh.Vertices.Span)
+      {
+         if((int)MathF.Round(v.Meta.W) == 1 && v.Position.Z < minSiloZ + 4.5f && v.Normal.Y > 0.9f)
+         {
+            bool isMainRoof = MathF.Abs(v.Position.Y - maxSiloWallY) < 0.001f;
+            bool isClearBelowRoof = v.Position.Y <= maxSiloWallY - 0.10f;
+            Assert.True(isMainRoof || isClearBelowRoof);
+         }
+      }
+   }
 }

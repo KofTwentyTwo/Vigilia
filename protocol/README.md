@@ -25,3 +25,4 @@ Older daemons omitting `cpuCores` or `gpuVramGb` remain 100% forward/backward co
 
 - [`snapshot.v1.schema.json`](snapshot.v1.schema.json) — JSON Schema (Draft 2020-12) for `VigiliaSnapshot`.
 - [`palettes.json`](palettes.json) — Canonical hardware themes (`IBM Cobalt`, `S/360 Green`, `3279 Amber`) shared identically by Windows Direct3D 11 and macOS Metal 3.
+- [`rendering-contract.md`](rendering-contract.md) — Cross-platform 3D GPU layout, part type IDs (`0..9`), telemetry uniform channels, monotonic ocean clocks, and 32-primitive footprint SDF specification.

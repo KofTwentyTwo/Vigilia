@@ -26,11 +26,26 @@ public enum DemoSnapshotGenerator {
       static let wsRamAmp: Double = 2.5
       static let wsRamUsedGb: Double = 39.3
       static let wsRamTotalGb: Double = 64.0
+      static let wsRamActivityBase: Double = 145.0
+      static let wsRamActivityAmp: Double = 85.0
       static let wsCpuCores = 16
       static let wsGpuVramGb: Double = 16.0
       static let wsNormalAgents = 3
       static let wsSpikeAgents = 5
       static let wsSparklineFreq: Double = 0.5
+      static let wsNetLinkGbps: Double = 10.0
+      static let wsNetRxBase: Double = 42.0
+      static let wsNetRxAmp: Double = 28.0
+      static let wsNetTxBase: Double = 24.0
+      static let wsNetTxAmp: Double = 16.0
+      static let wsSsdTotalGb: Double = 4_096.0
+      static let wsSsdUsedPercent: Double = 64.2
+      static let wsSsdIoBase: Double = 340.0
+      static let wsSsdIoAmp: Double = 220.0
+      static let wsHddTotalGb: Double = 16_384.0
+      static let wsHddUsedPercent: Double = 71.5
+      static let wsHddIoBase: Double = 48.0
+      static let wsHddIoAmp: Double = 32.0
 
       // Dark Horse synthetic telemetry parameters
       static let dhCpuBase: Double = 74.0
@@ -46,6 +61,8 @@ public enum DemoSnapshotGenerator {
       static let dhRamAmp: Double = 3.0
       static let dhRamUsedGb: Double = 87.3
       static let dhRamTotalGb: Double = 128.0
+      static let dhRamActivityBase: Double = 260.0
+      static let dhRamActivityAmp: Double = 140.0
       static let dhCpuCores = 32
       static let dhGpuVramGb: Double = 96.0
       static let dhNormalAgents = 2
@@ -54,6 +71,15 @@ public enum DemoSnapshotGenerator {
       static let dhSpikeLatencyMs = 14
       static let dhSparklineFreq: Double = 0.7
       static let dhSparklinePhaseOffset: Double = 1.0
+      static let dhNetLinkGbps: Double = 10.0
+      static let dhNetRxBase: Double = 115.0
+      static let dhNetRxAmp: Double = 64.0
+      static let dhNetTxBase: Double = 82.0
+      static let dhNetTxAmp: Double = 48.0
+      static let dhSsdTotalGb: Double = 4_096.0
+      static let dhSsdUsedPercent: Double = 58.4
+      static let dhSsdIoBase: Double = 520.0
+      static let dhSsdIoAmp: Double = 310.0
 
       // Grogu synthetic telemetry parameters
       static let grCpuBase: Double = 31.0
@@ -69,12 +95,23 @@ public enum DemoSnapshotGenerator {
       static let grRamAmp: Double = 2.0
       static let grRamUsedGb: Double = 16.3
       static let grRamTotalGb: Double = 32.0
+      static let grRamActivityBase: Double = 72.0
+      static let grRamActivityAmp: Double = 44.0
       static let grCpuCores = 12
       static let grGpuVramGb: Double = 24.0
       static let grActiveAgents = 1
       static let grLatencyMs = 6
       static let grSparklineFreq: Double = 0.4
       static let grSparklinePhaseOffset: Double = 2.2
+      static let grNetLinkGbps: Double = 2.5
+      static let grNetRxBase: Double = 18.0
+      static let grNetRxAmp: Double = 12.0
+      static let grNetTxBase: Double = 14.0
+      static let grNetTxAmp: Double = 9.0
+      static let grSsdTotalGb: Double = 2_048.0
+      static let grSsdUsedPercent: Double = 47.0
+      static let grSsdIoBase: Double = 160.0
+      static let grSsdIoAmp: Double = 110.0
 
       // Lore synthetic telemetry parameters
       static let lrCpuBase: Double = 48.0
@@ -92,12 +129,31 @@ public enum DemoSnapshotGenerator {
       static let lrRamAmp: Double = 2.5
       static let lrRamUsedGb: Double = 92.8
       static let lrRamTotalGb: Double = 128.0
+      static let lrRamActivityBase: Double = 190.0
+      static let lrRamActivityAmp: Double = 110.0
       static let lrCpuCores = 24
       static let lrGpuVramGb: Double = 24.0
       static let lrActiveAgents = 2
       static let lrLatencyMs = 9
       static let lrSparklineFreq: Double = 0.6
       static let lrSparklinePhaseOffset: Double = 3.4
+      static let lrNetLinkGbps: Double = 10.0
+      static let lrNetRxBase: Double = 88.0
+      static let lrNetRxAmp: Double = 52.0
+      static let lrNetTxBase: Double = 96.0
+      static let lrNetTxAmp: Double = 58.0
+      static let lrSsdTotalGb: Double = 2_048.0
+      static let lrSsdUsedPercent: Double = 76.8
+      static let lrSsdIoBase: Double = 410.0
+      static let lrSsdIoAmp: Double = 240.0
+      static let lrHddTotalGb: Double = 24_576.0
+      static let lrHddUsedPercent: Double = 82.0
+      static let lrHddIoBase: Double = 74.0
+      static let lrHddIoAmp: Double = 46.0
+      static let ioFreqA: Double = 0.9
+      static let ioFreqB: Double = 1.25
+      static let ioFreqC: Double = 0.65
+      static let spikeIoMultiplier: Double = 2.2
 
       // Demo mission thread subagent counts
       static let metalThreadSubagents = 3
@@ -173,6 +229,7 @@ public enum DemoSnapshotGenerator {
 
       let timestamp = ISO8601DateFormatter().string(from: Date())
 
+      let ioScale: Double = spike ? Constants.spikeIoMultiplier : 1.0
       let workstation = NodeTelemetry(
          id: "workstation",
          label: "WORKSTATION",
@@ -185,9 +242,19 @@ public enum DemoSnapshotGenerator {
          ramPercent: wsRam,
          ramUsedGb: Constants.wsRamUsedGb,
          ramTotalGb: Constants.wsRamTotalGb,
+         ramActivityMbps: max(0.0, Constants.wsRamActivityBase + sin(elapsedSeconds * Constants.ioFreqC) * Constants.wsRamActivityAmp) * ioScale,
          cpuCores: Constants.wsCpuCores,
          gpuPercent: wsGpu,
          gpuVramGb: Constants.wsGpuVramGb,
+         netRxMbps: max(0.0, Constants.wsNetRxBase + sin(elapsedSeconds * Constants.ioFreqA) * Constants.wsNetRxAmp) * ioScale,
+         netTxMbps: max(0.0, Constants.wsNetTxBase + cos(elapsedSeconds * Constants.ioFreqB) * Constants.wsNetTxAmp) * ioScale,
+         netLinkGbps: Constants.wsNetLinkGbps,
+         ssdTotalGb: Constants.wsSsdTotalGb,
+         ssdUsedPercent: Constants.wsSsdUsedPercent,
+         ssdIoMbps: max(0.0, Constants.wsSsdIoBase + sin(elapsedSeconds * Constants.ioFreqB) * Constants.wsSsdIoAmp) * ioScale,
+         hddTotalGb: Constants.wsHddTotalGb,
+         hddUsedPercent: Constants.wsHddUsedPercent,
+         hddIoMbps: max(0.0, Constants.wsHddIoBase + cos(elapsedSeconds * Constants.ioFreqC) * Constants.wsHddIoAmp) * ioScale,
          activeAgents: spike ? Constants.wsSpikeAgents : Constants.wsNormalAgents,
          latencyMs: 0,
          sparkline: makeSparkline(base: wsCpu, phase: elapsedSeconds * Constants.wsSparklineFreq),
@@ -209,9 +276,16 @@ public enum DemoSnapshotGenerator {
          ramPercent: dhRam,
          ramUsedGb: Constants.dhRamUsedGb,
          ramTotalGb: Constants.dhRamTotalGb,
+         ramActivityMbps: max(0.0, Constants.dhRamActivityBase + cos(elapsedSeconds * Constants.ioFreqC + Constants.dhSparklinePhaseOffset) * Constants.dhRamActivityAmp) * ioScale,
          cpuCores: Constants.dhCpuCores,
          gpuPercent: dhGpu,
          gpuVramGb: Constants.dhGpuVramGb,
+         netRxMbps: max(0.0, Constants.dhNetRxBase + sin(elapsedSeconds * Constants.ioFreqA + Constants.dhSparklinePhaseOffset) * Constants.dhNetRxAmp) * ioScale,
+         netTxMbps: max(0.0, Constants.dhNetTxBase + cos(elapsedSeconds * Constants.ioFreqB + Constants.dhSparklinePhaseOffset) * Constants.dhNetTxAmp) * ioScale,
+         netLinkGbps: Constants.dhNetLinkGbps,
+         ssdTotalGb: Constants.dhSsdTotalGb,
+         ssdUsedPercent: Constants.dhSsdUsedPercent,
+         ssdIoMbps: max(0.0, Constants.dhSsdIoBase + sin(elapsedSeconds * Constants.ioFreqB + Constants.dhSparklinePhaseOffset) * Constants.dhSsdIoAmp) * ioScale,
          activeAgents: spike ? Constants.dhSpikeAgents : Constants.dhNormalAgents,
          latencyMs: spike ? Constants.dhSpikeLatencyMs : Constants.dhNormalLatencyMs,
          sparkline: makeSparkline(
@@ -236,9 +310,16 @@ public enum DemoSnapshotGenerator {
          ramPercent: grRam,
          ramUsedGb: Constants.grRamUsedGb,
          ramTotalGb: Constants.grRamTotalGb,
+         ramActivityMbps: max(0.0, Constants.grRamActivityBase + sin(elapsedSeconds * Constants.ioFreqC + Constants.grSparklinePhaseOffset) * Constants.grRamActivityAmp),
          cpuCores: Constants.grCpuCores,
          gpuPercent: grGpu,
          gpuVramGb: Constants.grGpuVramGb,
+         netRxMbps: max(0.0, Constants.grNetRxBase + cos(elapsedSeconds * Constants.ioFreqA + Constants.grSparklinePhaseOffset) * Constants.grNetRxAmp),
+         netTxMbps: max(0.0, Constants.grNetTxBase + sin(elapsedSeconds * Constants.ioFreqB + Constants.grSparklinePhaseOffset) * Constants.grNetTxAmp),
+         netLinkGbps: Constants.grNetLinkGbps,
+         ssdTotalGb: Constants.grSsdTotalGb,
+         ssdUsedPercent: Constants.grSsdUsedPercent,
+         ssdIoMbps: max(0.0, Constants.grSsdIoBase + cos(elapsedSeconds * Constants.ioFreqB + Constants.grSparklinePhaseOffset) * Constants.grSsdIoAmp),
          activeAgents: Constants.grActiveAgents,
          latencyMs: Constants.grLatencyMs,
          sparkline: makeSparkline(
@@ -263,9 +344,19 @@ public enum DemoSnapshotGenerator {
          ramPercent: lrRam,
          ramUsedGb: Constants.lrRamUsedGb,
          ramTotalGb: Constants.lrRamTotalGb,
+         ramActivityMbps: max(0.0, Constants.lrRamActivityBase + cos(elapsedSeconds * Constants.ioFreqC + Constants.lrSparklinePhaseOffset) * Constants.lrRamActivityAmp) * ioScale,
          cpuCores: Constants.lrCpuCores,
          gpuPercent: lrGpu,
          gpuVramGb: Constants.lrGpuVramGb,
+         netRxMbps: max(0.0, Constants.lrNetRxBase + sin(elapsedSeconds * Constants.ioFreqA + Constants.lrSparklinePhaseOffset) * Constants.lrNetRxAmp) * ioScale,
+         netTxMbps: max(0.0, Constants.lrNetTxBase + cos(elapsedSeconds * Constants.ioFreqB + Constants.lrSparklinePhaseOffset) * Constants.lrNetTxAmp) * ioScale,
+         netLinkGbps: Constants.lrNetLinkGbps,
+         ssdTotalGb: Constants.lrSsdTotalGb,
+         ssdUsedPercent: Constants.lrSsdUsedPercent,
+         ssdIoMbps: max(0.0, Constants.lrSsdIoBase + sin(elapsedSeconds * Constants.ioFreqB + Constants.lrSparklinePhaseOffset) * Constants.lrSsdIoAmp) * ioScale,
+         hddTotalGb: Constants.lrHddTotalGb,
+         hddUsedPercent: Constants.lrHddUsedPercent,
+         hddIoMbps: max(0.0, Constants.lrHddIoBase + cos(elapsedSeconds * Constants.ioFreqC + Constants.lrSparklinePhaseOffset) * Constants.lrHddIoAmp) * ioScale,
          activeAgents: Constants.lrActiveAgents,
          latencyMs: Constants.lrLatencyMs,
          sparkline: makeSparkline(

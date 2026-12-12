@@ -105,12 +105,32 @@ public struct NodeTelemetry: Codable, Sendable, Equatable {
    public let ramUsedGb: Double
    /// Total physical RAM in gigabytes.
    public let ramTotalGb: Double
+   /// Optional live RAM working-set churn proxy in MB/s.
+   public let ramActivityMbps: Double?
    /// Optional logical CPU core count.
    public let cpuCores: Int?
    /// Optional GPU utilization percentage in `[0, 100]`.
    public let gpuPercent: Double?
    /// Optional GPU VRAM (or unified memory budget) in gigabytes.
    public let gpuVramGb: Double?
+   /// Optional live network receive throughput in MB/s.
+   public let netRxMbps: Double?
+   /// Optional live network transmit throughput in MB/s.
+   public let netTxMbps: Double?
+   /// Optional estimated aggregate network link capability in Gbps.
+   public let netLinkGbps: Double?
+   /// Optional total SSD/NVMe capacity in GiB.
+   public let ssdTotalGb: Double?
+   /// Optional SSD/NVMe utilization percentage in `[0, 100]`.
+   public let ssdUsedPercent: Double?
+   /// Optional live SSD/NVMe I/O throughput in MB/s.
+   public let ssdIoMbps: Double?
+   /// Optional total spinning HDD capacity in GiB.
+   public let hddTotalGb: Double?
+   /// Optional spinning HDD utilization percentage in `[0, 100]`.
+   public let hddUsedPercent: Double?
+   /// Optional live spinning HDD I/O throughput in MB/s.
+   public let hddIoMbps: Double?
    /// Count of active T3 Code agents running on this node.
    public let activeAgents: Int
    /// Optional round-trip network latency in milliseconds.
@@ -139,9 +159,19 @@ public struct NodeTelemetry: Codable, Sendable, Equatable {
       ramPercent: Double,
       ramUsedGb: Double,
       ramTotalGb: Double,
+      ramActivityMbps: Double? = nil,
       cpuCores: Int? = nil,
       gpuPercent: Double? = nil,
       gpuVramGb: Double? = nil,
+      netRxMbps: Double? = nil,
+      netTxMbps: Double? = nil,
+      netLinkGbps: Double? = nil,
+      ssdTotalGb: Double? = nil,
+      ssdUsedPercent: Double? = nil,
+      ssdIoMbps: Double? = nil,
+      hddTotalGb: Double? = nil,
+      hddUsedPercent: Double? = nil,
+      hddIoMbps: Double? = nil,
       activeAgents: Int,
       latencyMs: Int? = nil,
       sparkline: [Double],
@@ -161,9 +191,19 @@ public struct NodeTelemetry: Codable, Sendable, Equatable {
       self.ramPercent = ramPercent
       self.ramUsedGb = ramUsedGb
       self.ramTotalGb = ramTotalGb
+      self.ramActivityMbps = ramActivityMbps
       self.cpuCores = cpuCores
       self.gpuPercent = gpuPercent
       self.gpuVramGb = gpuVramGb
+      self.netRxMbps = netRxMbps
+      self.netTxMbps = netTxMbps
+      self.netLinkGbps = netLinkGbps
+      self.ssdTotalGb = ssdTotalGb
+      self.ssdUsedPercent = ssdUsedPercent
+      self.ssdIoMbps = ssdIoMbps
+      self.hddTotalGb = hddTotalGb
+      self.hddUsedPercent = hddUsedPercent
+      self.hddIoMbps = hddIoMbps
       self.activeAgents = activeAgents
       self.latencyMs = latencyMs
       self.sparkline = sparkline
@@ -198,9 +238,19 @@ public struct NodeTelemetry: Codable, Sendable, Equatable {
          ramPercent: ramPercent,
          ramUsedGb: ramUsedGb,
          ramTotalGb: ramTotalGb,
+         ramActivityMbps: ramActivityMbps,
          cpuCores: cpuCores,
          gpuPercent: gpuPercent,
          gpuVramGb: gpuVramGb,
+         netRxMbps: netRxMbps,
+         netTxMbps: netTxMbps,
+         netLinkGbps: netLinkGbps,
+         ssdTotalGb: ssdTotalGb,
+         ssdUsedPercent: ssdUsedPercent,
+         ssdIoMbps: ssdIoMbps,
+         hddTotalGb: hddTotalGb,
+         hddUsedPercent: hddUsedPercent,
+         hddIoMbps: hddIoMbps,
          activeAgents: activeAgents,
          latencyMs: latencyMs,
          sparkline: sparkline,

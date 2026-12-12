@@ -20,12 +20,12 @@ use tracing_subscriber::EnvFilter;
 use vigilia_daemon::config::VigiliaConfig;
 use vigilia_daemon::demo::generate_demo_snapshot;
 use vigilia_daemon::llm::MissionDigestEngine;
-use vigilia_daemon::metrics::HardwareCollector;
+use vigilia_daemon::metrics::{HardwareCollector, HardwareSample};
 use vigilia_daemon::peers::PeerPoller;
 use vigilia_daemon::protocol::{DisplayMode, HeadlineSource, MissionSpotlight, NodeSource, NodeStatus, NodeTelemetry, SCHEMA_VERSION, VigiliaSnapshot, current_host_os};
 use vigilia_daemon::server::{AppState, build_local_router, build_tailscale_router, write_atomic_snapshot};
-use vigilia_daemon::t3_reader::T3Reader;
-use vigilia_daemon::tailscale::{query_tailscale_status, resolve_fleet_peers};
+use vigilia_daemon::t3_reader::{T3PeerLink, T3Reader, T3StateSnapshot};
+use vigilia_daemon::tailscale::{TailscaleStatus, query_tailscale_status, resolve_fleet_peers};
 
 /// Bounded broadcast channel capacity for live SSE snapshot subscribers.
 const SNAPSHOT_BROADCAST_CAPACITY: usize = 32;
@@ -36,8 +36,8 @@ const TELEMETRY_POLL_INTERVAL_MS: u64 = 1_500;
 /// Number of telemetry ticks between `tailscale status --json` refreshes.
 const TAILSCALE_REFRESH_INTERVAL_TICKS: u64 = 20;
 
-/// Number of telemetry ticks between remote Tailscale peer polls.
-const PEER_POLL_INTERVAL_TICKS: u64 = 3;
+/// Independent background interval in seconds between remote Tailscale peer polls.
+const PEER_POLL_INTERVAL_SECS: u64 = 4;
 
 /// Vigilia read-only fleet hardware & T3 Code telemetry daemon.
 #[derive(Debug, Parser)]
@@ -149,19 +149,130 @@ async fn main() -> Result<()> {
    Ok(())
 }
 
+/// Spawns the decoupled background peer-polling task that refreshes `shared_peers` every
+/// [`PEER_POLL_INTERVAL_SECS`] without stalling the local telemetry cadence.
+fn spawn_peer_poll_task(
+   shared_ts: Arc<RwLock<TailscaleStatus>>,
+   shared_peer_links: Arc<RwLock<Vec<T3PeerLink>>>,
+   shared_peers: Arc<RwLock<Vec<NodeTelemetry>>>,
+   cfg: VigiliaConfig,
+) -> tokio::task::JoinHandle<()> {
+   tokio::spawn(async move {
+      let peer_poller = PeerPoller::new();
+      let mut peer_interval = tokio::time::interval(Duration::from_secs(PEER_POLL_INTERVAL_SECS));
+      loop {
+         peer_interval.tick().await;
+         let links = shared_peer_links.read().await.clone();
+         let ts = shared_ts.read().await.clone();
+         let targets = resolve_fleet_peers(&links, &cfg.peers, &ts);
+         let polled = peer_poller.poll_all(&targets, cfg.peer_bearer_token.as_deref()).await;
+         let mut guard = shared_peers.write().await;
+         *guard = polled;
+      }
+   })
+}
+
+/// Builds a live [`VigiliaSnapshot`] from the latest local hardware sample, T3 SQLite poll,
+/// cached remote peer telemetry, and synthesized mission digest.
+#[allow(clippy::too_many_arguments)]
+fn assemble_live_snapshot(
+   host_label: &str,
+   self_ip: Option<String>,
+   hw_sample: HardwareSample,
+   t3: T3StateSnapshot,
+   cached_peers: Vec<NodeTelemetry>,
+   headline: String,
+   headline_source: HeadlineSource,
+   night_watch_idle_seconds: u64,
+) -> VigiliaSnapshot {
+   let now = Utc::now();
+   let idle_seconds = if t3.active_threads.is_empty() {
+      t3.last_activity_at
+         .map_or(night_watch_idle_seconds, |last| u64::try_from((now - last).num_seconds().max(0)).unwrap_or(0))
+   } else {
+      0
+   };
+
+   let mode = if idle_seconds >= night_watch_idle_seconds {
+      DisplayMode::NightWatch
+   } else {
+      DisplayMode::ActiveOps
+   };
+
+   let active_project = t3.active_threads.first().map(|t| t.project.clone());
+   let now_rfc3339 = now.to_rfc3339();
+
+   VigiliaSnapshot {
+      schema_version: SCHEMA_VERSION,
+      generated_at: now_rfc3339.clone(),
+      mode,
+      redacted: false,
+      demo: false,
+      local_node: NodeTelemetry {
+         id: "local".to_owned(),
+         label: host_label.to_owned(),
+         tailscale_ip: self_ip,
+         os: current_host_os(),
+         is_local: true,
+         source: NodeSource::Local,
+         status: NodeStatus::Online,
+         cpu_percent: hw_sample.cpu_percent,
+         ram_percent: hw_sample.ram_percent,
+         ram_used_gb: hw_sample.ram_used_gb,
+         ram_total_gb: hw_sample.ram_total_gb,
+         ram_activity_mbps: hw_sample.ram_activity_mbps,
+         cpu_cores: hw_sample.cpu_cores,
+         gpu_percent: hw_sample.gpu_percent,
+         gpu_vram_gb: hw_sample.gpu_vram_gb,
+         net_rx_mbps: hw_sample.net_rx_mbps,
+         net_tx_mbps: hw_sample.net_tx_mbps,
+         net_link_gbps: hw_sample.net_link_gbps,
+         ssd_total_gb: hw_sample.ssd_total_gb,
+         ssd_used_percent: hw_sample.ssd_used_percent,
+         ssd_io_mbps: hw_sample.ssd_io_mbps,
+         hdd_total_gb: hw_sample.hdd_total_gb,
+         hdd_used_percent: hw_sample.hdd_used_percent,
+         hdd_io_mbps: hw_sample.hdd_io_mbps,
+         active_agents: t3.active_agent_count,
+         latency_ms: Some(0),
+         sparkline: hw_sample.sparkline,
+         warning: hw_sample.warning,
+         headline: Some(headline.clone()),
+         active_project,
+         last_seen_at: Some(now_rfc3339),
+      },
+      peers: cached_peers,
+      mission: MissionSpotlight {
+         headline,
+         headline_source,
+         idle_seconds,
+         active_threads: t3.active_threads,
+         recent_completed: t3.recent_completed,
+      },
+      ops_stream: t3.ops_events,
+   }
+}
+
 /// Continuously collects hardware, T3 Code `SQLite`, Tailscale peer, and LLM digest telemetry
 /// (or synthetic demo frames when `demo_mode` is `true`) every [`TELEMETRY_POLL_INTERVAL_MS`],
 /// persisting optional atomic snapshots and broadcasting updates to `state`.
 async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label: String, demo_mode: bool) {
    let mut hw = HardwareCollector::new();
    let mut t3_reader = T3Reader::new();
-   let peer_poller = PeerPoller::new();
    let mut llm_engine = MissionDigestEngine::new(cfg.llm.clone());
    let sqlite_path = cfg.t3_sqlite_path();
 
    let mut tick: u64 = 0;
-   let mut cached_ts = query_tailscale_status();
-   let mut cached_peers = Vec::new();
+   let shared_ts = Arc::new(RwLock::new(query_tailscale_status()));
+   let shared_peer_links = Arc::new(RwLock::new(Vec::new()));
+   let shared_peers = Arc::new(RwLock::new(Vec::new()));
+
+   let peer_task = if demo_mode {
+      None
+   } else {
+      Some(spawn_peer_poll_task(Arc::clone(&shared_ts), Arc::clone(&shared_peer_links), Arc::clone(&shared_peers), cfg.clone()))
+   };
+
    let mut interval = tokio::time::interval(Duration::from_millis(TELEMETRY_POLL_INTERVAL_MS));
 
    loop {
@@ -172,76 +283,25 @@ async fn run_telemetry_loop(state: Arc<AppState>, cfg: VigiliaConfig, host_label
          generate_demo_snapshot(tick)
       } else {
          if tick % TAILSCALE_REFRESH_INTERVAL_TICKS == 0 {
-            cached_ts = query_tailscale_status();
+            let fresh_ts = query_tailscale_status();
+            let mut ts_guard = shared_ts.write().await;
+            *ts_guard = fresh_ts;
          }
          let hw_sample = hw.sample();
          let t3 = t3_reader.poll(&sqlite_path);
-
-         if tick == 1 || tick % PEER_POLL_INTERVAL_TICKS == 0 {
-            let targets = resolve_fleet_peers(&t3.peer_links, &cfg.peers, &cached_ts);
-            cached_peers = peer_poller.poll_all(&targets, cfg.peer_bearer_token.as_deref()).await;
+         {
+            let mut links_guard = shared_peer_links.write().await;
+            links_guard.clone_from(&t3.peer_links);
          }
 
+         let self_ip = shared_ts.read().await.self_ip.clone();
+         let cached_peers = shared_peers.read().await.clone();
          let (headline, headline_source) = llm_engine.synthesize(&t3.active_threads, &t3.ops_events, t3.active_agent_count).await;
 
-         let now = Utc::now();
-         let idle_seconds = if t3.active_threads.is_empty() {
-            t3.last_activity_at
-               .map_or(cfg.night_watch_idle_seconds, |last| u64::try_from((now - last).num_seconds().max(0)).unwrap_or(0))
-         } else {
-            0
-         };
-
-         let mode = if idle_seconds >= cfg.night_watch_idle_seconds {
-            DisplayMode::NightWatch
-         } else {
-            DisplayMode::ActiveOps
-         };
-
-         let active_project = t3.active_threads.first().map(|t| t.project.clone());
-         let now_rfc3339 = now.to_rfc3339();
-
-         VigiliaSnapshot {
-            schema_version: SCHEMA_VERSION,
-            generated_at: now_rfc3339.clone(),
-            mode,
-            redacted: false,
-            demo: false,
-            local_node: NodeTelemetry {
-               id: "local".to_owned(),
-               label: host_label.clone(),
-               tailscale_ip: cached_ts.self_ip.clone(),
-               os: current_host_os(),
-               is_local: true,
-               source: NodeSource::Local,
-               status: NodeStatus::Online,
-               cpu_percent: hw_sample.cpu_percent,
-               ram_percent: hw_sample.ram_percent,
-               ram_used_gb: hw_sample.ram_used_gb,
-               ram_total_gb: hw_sample.ram_total_gb,
-               cpu_cores: hw_sample.cpu_cores,
-               gpu_percent: hw_sample.gpu_percent,
-               gpu_vram_gb: hw_sample.gpu_vram_gb,
-               active_agents: t3.active_agent_count,
-               latency_ms: Some(0),
-               sparkline: hw_sample.sparkline,
-               warning: hw_sample.warning,
-               headline: Some(headline.clone()),
-               active_project,
-               last_seen_at: Some(now_rfc3339),
-            },
-            peers: cached_peers.clone(),
-            mission: MissionSpotlight {
-               headline,
-               headline_source,
-               idle_seconds,
-               active_threads: t3.active_threads,
-               recent_completed: t3.recent_completed,
-            },
-            ops_stream: t3.ops_events,
-         }
+         assemble_live_snapshot(&host_label, self_ip, hw_sample, t3, cached_peers, headline, headline_source, cfg.night_watch_idle_seconds)
       };
 
+      let _ = &peer_task;
       if let Some(snap_path) = &cfg.snapshot_file {
          write_atomic_snapshot(snap_path, &snapshot).await;
       }
@@ -276,9 +336,19 @@ fn empty_snapshot(label: &str, self_ip: Option<String>) -> VigiliaSnapshot {
          ram_percent: 0.0,
          ram_used_gb: 0.0,
          ram_total_gb: 0.0,
+         ram_activity_mbps: None,
          cpu_cores: None,
          gpu_percent: None,
          gpu_vram_gb: None,
+         net_rx_mbps: None,
+         net_tx_mbps: None,
+         net_link_gbps: None,
+         ssd_total_gb: None,
+         ssd_used_percent: None,
+         ssd_io_mbps: None,
+         hdd_total_gb: None,
+         hdd_used_percent: None,
+         hdd_io_mbps: None,
          active_agents: 0,
          latency_ms: Some(0),
          sparkline: Vec::new(),

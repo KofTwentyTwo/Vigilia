@@ -504,9 +504,20 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let oceanGridCells = 160
       static let oceanGridLinearWeight: Float = 0.34
       static let oceanGridCubicWeight: Float = 0.66
-      static let maxBuildingFootprints = 16
+      static let maxBuildingFootprints = 32
+      static let maxHeroTelemetrySlots = 8
+      static let noGpuSentinel: Float = -1.0
+      static let buildingTelemetryAFragmentIndex = 1
+      static let buildingTelemetryBFragmentIndex = 2
+      static let buildingTelemetryCFragmentIndex = 3
       static let fleetLoadRiseRate: Float = 1.25
       static let fleetLoadDecayRate: Float = 0.65
+      static let oceanWaveSpeedCalm: Float = 0.52
+      static let oceanWaveSpeedStorm: Float = 1.95
+      static let oceanSurfSpeedCalm: Float = 0.65
+      static let oceanSurfSpeedStorm: Float = 1.85
+      static let oceanFogSpeedCalm: Float = 0.55
+      static let oceanFogSpeedStorm: Float = 1.65
       static let floorFootprintsVertexIndex = 2
       static let floorFootprintsFragmentIndex = 1
       static let maxOffscreenEdge = 2_560
@@ -729,6 +740,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var simulationTime: Float = 0.0
    private var smoothedHeroHot: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
    private var smoothedFleetLoad: Float = 0.0
+   private var oceanWaveClock: Float = 0.0
+   private var oceanSurfClock: Float = 0.0
+   private var oceanFogClock: Float = 0.0
+   private var lastThermalSimTime: Float = -1.0
    private var calloutOpacity: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
    private var lastCalloutFadeTime: Float = -10.0
    private var hasInitializedThermalEnvelopes: Bool = false
@@ -1282,7 +1297,13 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          redacted: config.settings.redactedMode
       )
 
-      updateSmoothedThermalEnvelopes(heroBindings: heroBindings, spikeOverride: config.spikeOverride, dt: dt)
+      updateSmoothedThermalEnvelopes(
+         snapshot: effectiveSnapshot,
+         heroBindings: heroBindings,
+         spikeOverride: config.spikeOverride,
+         simulationTime: simulationTime,
+         dt: dt
+      )
       let bottleneckActive = smoothedHeroHot[Constants.heroSlotBottleneck]
       let spikeAmp: Float = config.spikeOverride ? 1.0 : 0.0
 
@@ -1339,6 +1360,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let oledDrift = MetropolisSceneMath.oledPixelDriftOffset(elapsedSeconds: driftClock)
 
       let heroUniformLoads = packHeroLoadUniforms(heroBindings: heroBindings)
+      let heroTelemetry = packHeroTelemetryArrays(heroBindings: heroBindings)
       let (buildingFootprints, activeFootprintCount) = MetropolisSceneMath.packBuildingFootprints(
          bindings: heroBindings,
          maxCount: Constants.maxBuildingFootprints
@@ -1379,6 +1401,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             reflectionTexture: nil,
             uniforms: &reflUniforms,
             buildingFootprints: buildingFootprints,
+            heroTelemetryA: heroTelemetry.telemetryA,
+            heroTelemetryB: heroTelemetry.telemetryB,
+            heroTelemetryC: heroTelemetry.telemetryC,
             packetBuffer: activePacketBuffer,
             cameraPosition: pose.eye,
             palette: basePalette,
@@ -1406,6 +1431,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             reflectionTexture: reflColor,
             uniforms: &mainUniforms,
             buildingFootprints: buildingFootprints,
+            heroTelemetryA: heroTelemetry.telemetryA,
+            heroTelemetryB: heroTelemetry.telemetryB,
+            heroTelemetryC: heroTelemetry.telemetryC,
             packetBuffer: activePacketBuffer,
             cameraPosition: pose.eye,
             palette: basePalette,
@@ -1973,18 +2001,37 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return currentAtlas
    }
 
-   /// Smooths per-hero thermal bottleneck envelopes and aggregate fleet sea-load across frames without popping.
-   private func updateSmoothedThermalEnvelopes(heroBindings: [HeroCitadelBinding], spikeOverride: Bool, dt: Float) {
-      let targetFleetLoad = MetropolisSceneMath.computeAggregateFleetLoad(bindings: heroBindings, spikeAmp: spikeOverride ? 1.0 : 0.0)
-      if !hasInitializedThermalEnvelopes {
+   /// Smooths per-hero thermal envelopes, full-fleet ocean roughness, and monotonic wave/surf/fog phase clocks.
+   private func updateSmoothedThermalEnvelopes(
+      snapshot: VigiliaSnapshot?,
+      heroBindings: [HeroCitadelBinding],
+      spikeOverride: Bool,
+      simulationTime: Float,
+      dt: Float
+   ) {
+      let spikeAmp: Float = spikeOverride ? 1.0 : 0.0
+      let targetFleetLoad = snapshot != nil
+         ? MetropolisSceneMath.computeAggregateFleetLoad(snapshot: snapshot, spikeAmp: spikeAmp)
+         : MetropolisSceneMath.computeAggregateFleetLoad(bindings: heroBindings, spikeAmp: spikeAmp)
+      let isReset = !hasInitializedThermalEnvelopes || simulationTime < lastThermalSimTime
+      let stepDt = isReset ? 0.0 : max(0.0, min(Float(Constants.maxDeltaTimeSeconds), dt > 0.0 ? dt : (simulationTime - lastThermalSimTime)))
+      lastThermalSimTime = simulationTime
+
+      if isReset {
          smoothedFleetLoad = targetFleetLoad
+         oceanWaveClock = simulationTime * (Constants.oceanWaveSpeedCalm + (Constants.oceanWaveSpeedStorm - Constants.oceanWaveSpeedCalm) * smoothedFleetLoad)
+         oceanSurfClock = simulationTime * (Constants.oceanSurfSpeedCalm + (Constants.oceanSurfSpeedStorm - Constants.oceanSurfSpeedCalm) * smoothedFleetLoad)
+         oceanFogClock = simulationTime * (Constants.oceanFogSpeedCalm + (Constants.oceanFogSpeedStorm - Constants.oceanFogSpeedCalm) * smoothedFleetLoad)
       } else {
          let seaRate = targetFleetLoad > smoothedFleetLoad ? Constants.fleetLoadRiseRate : Constants.fleetLoadDecayRate
-         smoothedFleetLoad += (targetFleetLoad - smoothedFleetLoad) * (1.0 - exp(-dt * seaRate))
+         smoothedFleetLoad += (targetFleetLoad - smoothedFleetLoad) * (1.0 - exp(-stepDt * seaRate))
+         oceanWaveClock += stepDt * (Constants.oceanWaveSpeedCalm + (Constants.oceanWaveSpeedStorm - Constants.oceanWaveSpeedCalm) * smoothedFleetLoad)
+         oceanSurfClock += stepDt * (Constants.oceanSurfSpeedCalm + (Constants.oceanSurfSpeedStorm - Constants.oceanSurfSpeedCalm) * smoothedFleetLoad)
+         oceanFogClock += stepDt * (Constants.oceanFogSpeedCalm + (Constants.oceanFogSpeedStorm - Constants.oceanFogSpeedCalm) * smoothedFleetLoad)
       }
 
-      let riseAlpha = 1.0 - exp(-dt * Constants.thermalRiseRate)
-      let decayAlpha = 1.0 - exp(-dt * Constants.thermalDecayRate)
+      let riseAlpha = 1.0 - exp(-stepDt * Constants.thermalRiseRate)
+      let decayAlpha = 1.0 - exp(-stepDt * Constants.thermalDecayRate)
 
       for slotIdx in 0..<Constants.maxTrackedHeroSlots {
          let binding = heroBindings.first(where: { $0.slotIndex == slotIdx })
@@ -2052,6 +2099,42 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return (loads0, loads1, bottleneckB)
    }
 
+   /// Packs per-host CPU, GPU, memory, directional network RX/TX, standby state, SSD, and HDD normalized telemetry vectors for up to 8 fleet slots.
+   private func packHeroTelemetryArrays(heroBindings: [HeroCitadelBinding]) -> (
+      telemetryA: [SIMD4<Float>],
+      telemetryB: [SIMD4<Float>],
+      telemetryC: [SIMD4<Float>]
+   ) {
+      var telA = Array(repeating: SIMD4<Float>(0.0, Constants.noGpuSentinel, 0.0, 0.0), count: Constants.maxHeroTelemetrySlots)
+      var telB = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: Constants.maxHeroTelemetrySlots)
+      var telC = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: Constants.maxHeroTelemetrySlots)
+      for binding in heroBindings {
+         let slotIdx = binding.slotIndex
+         if slotIdx < 0 || slotIdx >= Constants.maxHeroTelemetrySlots {
+            continue
+         }
+         telA[slotIdx] = SIMD4<Float>(
+            binding.cpuLoad,
+            binding.hasGpu ? binding.gpuLoad : Constants.noGpuSentinel,
+            binding.ramLoad,
+            binding.ramActivity
+         )
+         telB[slotIdx] = SIMD4<Float>(
+            binding.netRxActivity,
+            binding.netTxActivity,
+            binding.isStandby ? 1.0 : 0.0,
+            0.0
+         )
+         telC[slotIdx] = SIMD4<Float>(
+            binding.ssdUsedLoad,
+            binding.ssdActivity,
+            binding.hddUsedLoad,
+            binding.hddActivity
+         )
+      }
+      return (telA, telB, telC)
+   }
+
    // MARK: - Render Passes
 
    /// Encodes one full 3D world pass (sky dome, real-entity citadels, wet reflective floor, gossamer links, data motes, and holographic FX) into `colorTarget`.
@@ -2064,6 +2147,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       reflectionTexture: MTLTexture?,
       uniforms: inout MetropolisFrameUniforms,
       buildingFootprints: [SIMD4<Float>],
+      heroTelemetryA: [SIMD4<Float>],
+      heroTelemetryB: [SIMD4<Float>],
+      heroTelemetryC: [SIMD4<Float>],
       packetBuffer: MTLBuffer,
       cameraPosition: SIMD3<Float>,
       palette: MetropolisPalette,
@@ -2103,6 +2189,21 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       encoder.setCullMode(isMainPass ? .back : .front)
       encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+      heroTelemetryA.withUnsafeBytes { rawA in
+         if let base = rawA.baseAddress {
+            encoder.setFragmentBytes(base, length: rawA.count, index: Constants.buildingTelemetryAFragmentIndex)
+         }
+      }
+      heroTelemetryB.withUnsafeBytes { rawB in
+         if let base = rawB.baseAddress {
+            encoder.setFragmentBytes(base, length: rawB.count, index: Constants.buildingTelemetryBFragmentIndex)
+         }
+      }
+      heroTelemetryC.withUnsafeBytes { rawC in
+         if let base = rawC.baseAddress {
+            encoder.setFragmentBytes(base, length: rawC.count, index: Constants.buildingTelemetryCFragmentIndex)
+         }
+      }
       encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
       encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
 
@@ -2447,7 +2548,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          viewportAndDrift: SIMD4<Float>(viewportPx.x, viewportPx.y, driftPx.x, driftPx.y),
          heroLoads0: heroLoads0,
          heroLoads1: heroLoads1,
-         heroBottleneckB: heroBottleneckB
+         heroBottleneckB: heroBottleneckB,
+         oceanClocks: SIMD4<Float>(oceanWaveClock, oceanSurfClock, oceanFogClock, simulationTime)
       )
    }
 

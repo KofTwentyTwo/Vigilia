@@ -1,0 +1,100 @@
+# Vigilia Cross-Platform 3D Rendering Contract
+
+Canonical GPU data layout, shader material ID, ocean physics, and telemetry-mapping specification shared 1:1 between the **Windows Direct3D 11** (`windows/`) and **macOS Metal 3** (`macos/`) renderers.
+
+Any change to part IDs, uniform channel packing, footprint primitive encoding, or telemetry normalization **must** be mirrored identically on both platforms and covered by unit tests in `windows/tests/Vigilia.Core.Tests/Metropolis3DTests.cs` and `macos/Tests/VigiliaCoreTests/VigiliaCoreTests.swift`.
+
+---
+
+## 1. Architectural Part Type IDs (`partType`)
+
+Encoded in `MetropolisVertex.Meta.W` (Windows HLSL) and `CityVertex.uvAndTowerMeta.w` (macOS MSL):
+
+| ID | Name | Architectural Element & Visual Mapping |
+| --: | --- | --- |
+| `0` | Glass Facade | Smoked curtain-wall glass with 3D parallax interior rooms. Lower/mid floors map `cpuLoad` (% lit + internal room activity); upper compute crown maps `gpuLoad` when `hasGpu` (`telA.y >= 0`). |
+| `1` | Structural Trim / Roof | Anodized titanium spandrels, pilasters, parapets, and flat roof decks. |
+| `2` | Spire Antenna | Rooftop aviation masts and lightning needles. |
+| `3` | Accent Cove | Subtle recessed facade lighting coves and docking-port optical apertures. |
+| `4` | Steel Lattice | Unlit structural truss skeleton reserved strictly for genuinely `offline` peers (`role >= 4.5`). |
+| `5` | Mechanical Core | Anodized horizontal HVAC/mechanical louver bands. |
+| `6` | Network Comms Array | Rooftop phased-array transceiver mast & stacked dishes (emitted **only** when `netLinkGbps > 0` or live RX/TX traffic is non-zero). Upward cyan waves driven by `netTxActivity`; downward ice-white waves driven by `netRxActivity`. |
+| `7` | Memory Bank Wing | `+X` stacked DIMM-blade monolith (emitted **only** when `ramTotalGb > 0`). Bottom-to-top fill gauge driven by `ramLoad` (cyan → amber → crimson); traveling memory-bus pulse intensity driven by `ramActivity`. |
+| `8` | SSD / NVMe Vault | `-X` dual angular flash pods (emitted **only** when `ssdTotalGb > 0`). Bottom-to-top emerald-teal fill gauge driven by `ssdUsedLoad`; rapid vertical flash I/O strobe driven by `ssdActivity`. |
+| `9` | HDD Archive Silo | Rear `-Z` octagonal platter silo(s) (emitted **only** when `hddTotalGb > 0`; twin silos at `hddTotalGb >= 8192` GiB). Warm amber fill gauge driven by `hddUsedLoad`; rotating magnetic platter-spin & seek-head sweeps driven by `hddActivity`. |
+
+---
+
+## 2. Hero Telemetry Uniform Channel Packing (`8` Hero Slots)
+
+Each renderer binds three `8 × float4` telemetry blocks indexed by `heroIdx = clamp(round(role) - 1, 0, 7)`:
+
+| Block | Windows (`BuildingConstants`) | macOS (`buildingFragment`) | `x` | `y` | `z` | `w` |
+| --- | --- | --- | --- | --- | --- | --- |
+| **A** | `TelemetryA` (`float4[8]`) | `heroTelemetryA [[buffer(1)]]` | `cpuLoad` `[0, 1]` | `hasGpu ? gpuLoad : -1.0` | `ramLoad` `[0, 1]` | `ramActivity` `[0, 1]` |
+| **B** | `TelemetryB` (`float4[8]`) | `heroTelemetryB [[buffer(2)]]` | `netRxActivity` `[0, 1]` | `netTxActivity` `[0, 1]` | `isStandby ? 1.0 : 0.0` | `0.0` (reserved) |
+| **C** | `TelemetryC` (`float4[8]`) | `heroTelemetryC [[buffer(3)]]` | `ssdUsedLoad` `[0, 1]` | `ssdActivity` `[0, 1]` | `hddUsedLoad` `[0, 1]` | `hddActivity` `[0, 1]` |
+
+- **No-GPU sentinel:** `TelemetryA[i].y < -0.5` indicates the machine has no GPU telemetry; the entire tower curtain wall renders CPU load instead of splitting into an upper GPU compute crown.
+- **Explicit Standby flag:** `TelemetryB[i].z > 0.5` distinguishes `t3_linked_no_telemetry` standby towers from an online machine genuinely running at `0% CPU / 0% GPU`.
+
+---
+
+## 3. Telemetry Normalization & Full-Fleet Ocean Load
+
+- **Activity normalization (logarithmic, clamped to `[0, 1]`):**
+  - `ramActivity = clamp(log2(1 + max(0, ramActivityMbps)) / 9.5, 0, 1)`
+  - `netRxActivity = clamp(log2(1 + max(0, netRxMbps)) / 9.0, 0, 1)`
+  - `netTxActivity = clamp(log2(1 + max(0, netTxMbps)) / 9.0, 0, 1)`
+  - `ssdActivity = clamp(log2(1 + max(0, ssdIoMbps)) / 10.5, 0, 1)`
+  - `hddActivity = clamp(log2(1 + max(0, hddIoMbps)) / 8.0, 0, 1)`
+- **Aggregate fleet ocean sea-state load (`ComputeAggregateFleetLoad` / `computeAggregateFleetLoad`):**
+  - Aggregates **all unique `online` machines** across `snapshot.localNode` and the entire `snapshot.peers` list (deduplicated case-insensitively by `id`, falling back to `label`), independent of visible tower slot limits.
+  - Excludes `offline` and `t3_linked_no_telemetry` hosts.
+  - Per-host load is `max(clamp(cpuPercent, 0, 100), clamp(gpuPercent ?? cpuPercent, 0, 100)) / 100`.
+  - Combined sea target: `clamp(0.72 * meanLoad + 0.28 * peakLoad, 0, 1)` (fallback `0.08` when zero online machines exist; lifted to at least `0.94` when manual bottleneck spike `spikeAmp > 0.5`).
+
+---
+
+## 4. Monotonic Integrated Ocean & Fog Clocks (`OceanClocks`)
+
+To guarantee phase-continuous wave and fog animation without velocity jumps or backwards phase-rewinding when smoothed fleet load changes, the CPU integrates three monotonic clocks every frame:
+
+```text
+oceanWaveClock += dt * lerp(0.55, 1.85, smoothedFleetLoad)
+oceanSurfClock += dt * lerp(0.70, 2.25, smoothedFleetLoad)
+oceanFogClock  += dt * lerp(0.65, 1.55, smoothedFleetLoad)
+```
+
+Packed into `float4 OceanClocks` / `simd_float4 oceanClocks`:
+
+| Component | Meaning |
+| --- | --- |
+| `x` | `oceanWaveClock` — primary 6-wave trochoidal Gerstner wave & swell advection phase |
+| `y` | `oceanSurfClock` — micro-capillary ripples, reflected wall rings, whitewater surf, and facade splash phase |
+| `z` | `oceanFogClock` — low-altitude volumetric ground fog and sea-mist drift phase |
+| `w` | Raw monotonic wall time in seconds (fixed-frequency beacons & ambient pulses) |
+
+---
+
+## 5. Ocean Building Footprint Primitives (`MaxBuildingFootprints = 32`)
+
+Every active tower core, satellite pavilion, `+X` Memory wing, `-X` SSD vault, and `-Z` HDD archive silo emits an exact world-space waterline primitive into the `32 × float4` ocean footprint buffer:
+
+| Primitive Kind | `x` | `y` | `z` | `w` | Signed Distance (`sdFootprint2D`) |
+| --- | --- | --- | --- | --- | --- |
+| **Axis-Aligned Box** (core, RAM wing, SSD pod, pavilion) | `centerX` | `centerZ` | `halfWidth` | `halfDepth >= 0` | Exact 2D box SDF around `(x, y)` with half-extents `(z, w)` |
+| **Circular Silo** (single or twin HDD silos) | `centerX` | `centerZ` | `radius` | `-1.0` (sentinel) | `length(p - (x, y)) - z` |
+
+- `FootprintNormal2D` computes the exact outward unit normal of the nearest footprint wall.
+- The Gerstner wave solver outputs horizontal wave-crest propagation velocity `waveVelXZ`; `windward = saturate(dot(-normalize(waveVelXZ), wallNormal) * 0.5 + 0.5)` and `wallImpact = saturate(dot(-waveVelXZ, wallNormal) * 0.65 + 0.35)` drive directional windward wave run-up, crashing shoreline surf foam, and lower-wall splash height on both platforms.
+
+---
+
+## 6. Packed 48-Byte GPU Buffer Strides
+
+| Structure | Windows (`Vigilia.Core`) | macOS (`VigiliaCore` / `ShaderTypes.h`) | Stride |
+| --- | --- | --- | --: |
+| Architecture vertex | `MetropolisVertex` | `CityVertex` / `CityVertexData` | `48` bytes |
+| Conduit ribbon vertex | `HighwayRibbonVertex` | `HighwayRibbonVertex` / `HighwayRibbonVertexData` | `48` bytes |
+| Packet instance | `PacketInstanceData` | `PacketInstance` / `PacketInstanceData` | `48` bytes |

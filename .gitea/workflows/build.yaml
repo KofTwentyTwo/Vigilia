@@ -9,6 +9,8 @@ on:
   push:
     branches: ['main']
     tags: ['v*']
+  pull_request:
+    branches: ['main']
 
 permissions:
   contents: write
@@ -16,7 +18,7 @@ permissions:
 jobs:
   windows-ci:
     if: github.ref_type != 'tag'
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@main
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/windows.yaml@88d92df64eb71c12b59c49a67d258c63440460c1
     with:
       commands: |
         $cargoCandidates = @()
@@ -48,19 +50,19 @@ jobs:
       CI: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
-      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
-      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
-      ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-      ARTIFACT_SIGNING_SUBJECT: ${{ vars.ARTIFACT_SIGNING_SUBJECT }}
-      TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
       - uses: builtin:checkout
       - name: Verify SemVer, Build, Authenticode-Sign & Package Windows Setup.exe
         shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          ARTIFACT_SIGNING_SUBJECT: ${{ vars.ARTIFACT_SIGNING_SUBJECT }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -82,6 +84,13 @@ jobs:
           $ver = $env:TAG.TrimStart('v')
           pwsh -NoProfile -File scripts/package-windows.ps1 -Version $ver -RequireSigning
 
+      - name: Upload Signed Windows Release Assets
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TAG.TrimStart('v')
           $setup = Get-Item -LiteralPath "dist/Vigilia-$ver-Windows-Setup.exe"
           $sums = Join-Path ([IO.Path]::GetTempPath()) "SHA256SUMS-windows-$env:GITHUB_RUN_ID.txt"
           $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -115,7 +124,7 @@ jobs:
           Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
 
   macos:
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@main
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@88d92df64eb71c12b59c49a67d258c63440460c1
     with:
       artifacts: |
         dist/Vigilia-*-macOS.pkg
@@ -146,7 +155,7 @@ jobs:
       contents: write
     steps:
       - uses: builtin:checkout
-      - name: Patch Gitea Release title and CHANGELOG notes
+      - name: Verify Release Assets & Patch Gitea Release Notes
         shell: pwsh
         env:
           TOKEN: ${{ github.token }}
@@ -155,6 +164,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ver = $env:TAG.TrimStart('v')
           $baseVer = ($ver -split '-')[0]
+          $api = "$env:GITHUB_SERVER_URL/api/v1/repos/$env:GITHUB_REPOSITORY"
+          $headers = @{ Authorization = "token $env:TOKEN" }
+          $rel = Invoke-RestMethod -Headers $headers "$api/releases/tags/$env:TAG"
+
+          $expectedAssets = @(
+            "Vigilia-$ver-Windows-Setup.exe"
+            "SHA256SUMS-windows.txt"
+            "Vigilia-$ver-macOS.pkg"
+            "Vigilia-$ver-macOS.dmg"
+            "SHA256SUMS-macos.txt"
+          )
+          $attachedNames = @($rel.assets | ForEach-Object { $_.name })
+          $missing = @($expectedAssets | Where-Object { $_ -notin $attachedNames })
+          if ($missing.Count -gt 0) {
+            throw "Release $env:TAG is missing expected assets: $($missing -join ', '). Attached: $($attachedNames -join ', ')"
+          }
+          Write-Output "Verified all $($expectedAssets.Count) release assets attached on $env:TAG."
+
           $lines = @(
             "## Vigilia v$ver — Grand Mainframe Metropolis"
             ""
@@ -179,9 +206,6 @@ jobs:
             }
           }
           $bodyText = $lines -join "`n"
-          $api = "$env:GITHUB_SERVER_URL/api/v1/repos/$env:GITHUB_REPOSITORY"
-          $headers = @{ Authorization = "token $env:TOKEN" }
-          $rel = Invoke-RestMethod -Headers $headers "$api/releases/tags/$env:TAG"
           $payload = @{
             name = "Vigilia $env:TAG"
             body = $bodyText

@@ -346,6 +346,38 @@ public struct HeroCitadelBinding: Sendable, Equatable {
    public let isStandby: Bool
    /// True when this node exceeds the 85% bottleneck load threshold.
    public let isBottlenecked: Bool
+   /// Normalized live CPU utilization in `[0, 1]`.
+   public let cpuLoad: Float
+   /// Normalized live GPU utilization in `[0, 1]`.
+   public let gpuLoad: Float
+   /// True when this node reports GPU telemetry.
+   public let hasGpu: Bool
+   /// Normalized live RAM utilization in `[0, 1]`.
+   public let ramLoad: Float
+   /// Normalized logarithmic RAM working-set activity in `[0, 1]`.
+   public let ramActivity: Float
+   /// Total physical RAM in GiB.
+   public let ramTotalGb: Float
+   /// Estimated aggregate network link capability in Gbps.
+   public let netLinkGbps: Float
+   /// Normalized logarithmic network receive activity in `[0, 1]`.
+   public let netRxActivity: Float
+   /// Normalized logarithmic network transmit activity in `[0, 1]`.
+   public let netTxActivity: Float
+   /// Normalized peak network traffic activity in `[0, 1]`.
+   public let netActivity: Float
+   /// Total SSD/NVMe storage capacity in GiB.
+   public let ssdTotalGb: Float
+   /// Normalized SSD/NVMe capacity used in `[0, 1]`.
+   public let ssdUsedLoad: Float
+   /// Normalized logarithmic SSD/NVMe I/O activity in `[0, 1]`.
+   public let ssdActivity: Float
+   /// Total spinning HDD capacity in GiB (`0` when absent).
+   public let hddTotalGb: Float
+   /// Normalized HDD capacity used in `[0, 1]`.
+   public let hddUsedLoad: Float
+   /// Normalized logarithmic HDD I/O activity in `[0, 1]`.
+   public let hddActivity: Float
 
    /// Creates a `HeroCitadelBinding`.
    public init(
@@ -361,7 +393,23 @@ public struct HeroCitadelBinding: Sendable, Equatable {
       normalizedLoad: Float,
       isOffline: Bool,
       isStandby: Bool = false,
-      isBottlenecked: Bool
+      isBottlenecked: Bool,
+      cpuLoad: Float = 0.0,
+      gpuLoad: Float = 0.0,
+      hasGpu: Bool = false,
+      ramLoad: Float = 0.0,
+      ramActivity: Float = 0.0,
+      ramTotalGb: Float = 0.0,
+      netLinkGbps: Float = 0.0,
+      netRxActivity: Float = 0.0,
+      netTxActivity: Float = 0.0,
+      netActivity: Float = 0.0,
+      ssdTotalGb: Float = 0.0,
+      ssdUsedLoad: Float = 0.0,
+      ssdActivity: Float = 0.0,
+      hddTotalGb: Float = 0.0,
+      hddUsedLoad: Float = 0.0,
+      hddActivity: Float = 0.0
    ) {
       self.slotIndex = slotIndex
       self.shaderRole = shaderRole
@@ -376,6 +424,22 @@ public struct HeroCitadelBinding: Sendable, Equatable {
       self.isOffline = isOffline
       self.isStandby = isStandby
       self.isBottlenecked = isBottlenecked
+      self.cpuLoad = cpuLoad
+      self.gpuLoad = gpuLoad
+      self.hasGpu = hasGpu
+      self.ramLoad = ramLoad
+      self.ramActivity = ramActivity
+      self.ramTotalGb = ramTotalGb
+      self.netLinkGbps = netLinkGbps
+      self.netRxActivity = netRxActivity
+      self.netTxActivity = netTxActivity
+      self.netActivity = netActivity
+      self.ssdTotalGb = ssdTotalGb
+      self.ssdUsedLoad = ssdUsedLoad
+      self.ssdActivity = ssdActivity
+      self.hddTotalGb = hddTotalGb
+      self.hddUsedLoad = hddUsedLoad
+      self.hddActivity = hddActivity
    }
 }
 
@@ -740,6 +804,7 @@ public enum MetropolisSceneMath {
       static let gatewayFootprintHalfW: Float = 8.20
       static let gatewayFootprintHalfD: Float = 6.10
       static let outerRimFootprintHalf: Float = 7.10
+      static let circleFootprintSentinel: Float = -1.0
 
       static let presetMistPlumes: [MistPlumeSpec] = [
          MistPlumeSpec(position: SIMD3<Float>(-66.0, 8.2, -18.0), scale: 68.0, tint: .crimson, seed: 0.0),
@@ -829,7 +894,46 @@ public enum MetropolisSceneMath {
       return list
    }
 
-   /// Computes the aggregate fleet compute load in `[0, 1]` across all online, non-standby machines to drive ocean sea state.
+   /// Computes the aggregate fleet compute load in `[0, 1]` across ALL unique online machines in the full snapshot
+   /// (local host plus every remote peer, independent of visible tower slot caps) to drive global ocean sea state.
+   public static func computeAggregateFleetLoad(snapshot: VigiliaSnapshot?, spikeAmp: Float) -> Float {
+      guard let snapshot else {
+         return spikeAmp > AtmosphereConstants.spikeTriggerThreshold
+            ? AtmosphereConstants.spikeMinFleetSeaLoad
+            : AtmosphereConstants.idleFleetSeaLoad
+      }
+
+      var seenIds = Set<String>()
+      var sum: Float = 0.0
+      var peak: Float = 0.0
+      var activeCount = 0
+
+      func accumulate(_ node: NodeTelemetry) {
+         guard node.status == .online else { return }
+         let key = (node.id.isEmpty ? node.label : node.id).lowercased()
+         if !key.isEmpty && !seenIds.insert(key).inserted {
+            return
+         }
+         let cpu = min(HardwareScaleConstants.maxPercent, max(0.0, node.cpuPercent))
+         let gpu = node.gpuPercent.map { min(HardwareScaleConstants.maxPercent, max(0.0, $0)) } ?? cpu
+         let load = Float(max(cpu, gpu) / HardwareScaleConstants.maxPercent)
+         sum += load
+         peak = max(peak, load)
+         activeCount += 1
+      }
+
+      accumulate(snapshot.localNode)
+      for peer in snapshot.peers {
+         accumulate(peer)
+      }
+
+      let raw: Float = activeCount > 0
+         ? min(1.0, max(0.0, (sum / Float(activeCount)) * AtmosphereConstants.fleetAvgLoadWeight + peak * AtmosphereConstants.fleetPeakLoadWeight))
+         : AtmosphereConstants.idleFleetSeaLoad
+      return spikeAmp > AtmosphereConstants.spikeTriggerThreshold ? max(raw, AtmosphereConstants.spikeMinFleetSeaLoad) : raw
+   }
+
+   /// Computes the aggregate fleet compute load in `[0, 1]` across all online, non-standby bound machines to drive ocean sea state.
    public static func computeAggregateFleetLoad(bindings: [HeroCitadelBinding], spikeAmp: Float) -> Float {
       var sum: Float = 0.0
       var peak: Float = 0.0
@@ -851,45 +955,73 @@ public enum MetropolisSceneMath {
       return spikeAmp > AtmosphereConstants.spikeTriggerThreshold ? max(raw, AtmosphereConstants.spikeMinFleetSeaLoad) : raw
    }
 
-   /// Packs exact world-space building base footprint boxes `(centerX, centerZ, halfWidth, halfDepth)` for ocean wave-crash collision.
-   public static func packBuildingFootprints(bindings: [HeroCitadelBinding], maxCount: Int = 16) -> (footprints: [SIMD4<Float>], activeCount: Int) {
+   /// Packs exact world-space tower core, hardware wing box, and circular HDD silo footprint primitives for directional ocean wave collision.
+   /// Boxes use `(cx, cz, halfW, halfD)` with `halfD >= 0`; circular HDD silos use `(cx, cz, radius, -1)`.
+   public static func packBuildingFootprints(bindings: [HeroCitadelBinding], maxCount: Int = 32) -> (footprints: [SIMD4<Float>], activeCount: Int) {
       var packed = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: maxCount)
-      let count = min(bindings.count, maxCount)
-      for idx in 0..<count {
-         let binding = bindings[idx]
-         let halfW: Float
-         let halfD: Float
+      var cursor = 0
+
+      func write(_ fp: SIMD4<Float>) {
+         if cursor < maxCount {
+            packed[cursor] = fp
+            cursor += 1
+         }
+      }
+
+      for binding in bindings {
+         if cursor >= maxCount { break }
          if binding.slotIndex >= AtmosphereConstants.satelliteSlotThreshold {
-            halfW = AtmosphereConstants.satelliteFootprintHalf
-            halfD = AtmosphereConstants.satelliteFootprintHalf
-         } else {
-            let ws = min(HardwareScaleConstants.maxWidthScale, max(HardwareScaleConstants.minWidthScale, binding.radius / HeroCitadelBinding.defaultRadius))
-            if binding.isOffline {
-               halfW = AtmosphereConstants.latticeFootprintHalf * ws
-               halfD = AtmosphereConstants.latticeFootprintHalf * ws
+            write(SIMD4<Float>(binding.position.x, binding.position.z, AtmosphereConstants.satelliteFootprintHalf, AtmosphereConstants.satelliteFootprintHalf))
+            continue
+         }
+
+         let ws = min(HardwareScaleConstants.maxWidthScale, max(HardwareScaleConstants.minWidthScale, binding.radius / HeroCitadelBinding.defaultRadius))
+         let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(slotIndex: binding.slotIndex, isOffline: binding.isOffline, ws: ws)
+         write(SIMD4<Float>(binding.position.x, binding.position.z, baseHalfW, baseHalfD))
+
+         if binding.isOffline || binding.isStandby {
+            continue
+         }
+
+         if hasMemoryWing(binding) {
+            let mem = computeMemoryWingGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+            write(SIMD4<Float>(mem.centerX, mem.centerZ, mem.width * ProjectionConstants.half, mem.depth * ProjectionConstants.half))
+         }
+         if binding.ssdTotalGb > 0.0 {
+            let ssd = computeSsdVaultGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+            let spanHalfD = ssd.zOffset + ssd.podDepth * ProjectionConstants.half
+            write(SIMD4<Float>(ssd.centerX, binding.position.z, ssd.podWidth * ProjectionConstants.half, spanHalfD))
+         }
+         if binding.hddTotalGb > 0.0 {
+            let hdd = computeHddSiloGeometry(binding: binding, baseHalfD: baseHalfD, ws: ws)
+            if hdd.isTwin {
+               write(SIMD4<Float>(binding.position.x - hdd.twinOffsetX, hdd.centerZ, hdd.radius, AtmosphereConstants.circleFootprintSentinel))
+               write(SIMD4<Float>(binding.position.x + hdd.twinOffsetX, hdd.centerZ, hdd.radius * HardwareWingConstants.hddTwinSecondScale, AtmosphereConstants.circleFootprintSentinel))
             } else {
-               switch binding.slotIndex {
-               case 0:
-                  halfW = AtmosphereConstants.workstationFootprintHalf * ws
-                  halfD = AtmosphereConstants.workstationFootprintHalf * ws
-               case 1:
-                  halfW = AtmosphereConstants.monolithFootprintHalf * ws
-                  halfD = AtmosphereConstants.monolithFootprintHalf * ws
-               case 2:
-                  halfW = AtmosphereConstants.spireFootprintHalf * ws
-                  halfD = AtmosphereConstants.spireFootprintHalf * ws
-               case 3:
-                  halfW = AtmosphereConstants.gatewayFootprintHalfW * ws
-                  halfD = AtmosphereConstants.gatewayFootprintHalfD * ws
-               default:
-                  halfW = AtmosphereConstants.outerRimFootprintHalf * ws
-                  halfD = AtmosphereConstants.outerRimFootprintHalf * ws
-               }
+               write(SIMD4<Float>(binding.position.x, hdd.centerZ, hdd.radius, AtmosphereConstants.circleFootprintSentinel))
             }
          }
-         packed[idx] = SIMD4<Float>(binding.position.x, binding.position.z, halfW, halfD)
       }
-      return (packed, count)
+      return (packed, cursor)
+   }
+
+   /// Resolves the waterline horizontal half-extents for a fleet citadel slot scaled by `ws`.
+   private static func resolveTowerFootprintHalfExtents(slotIndex: Int, isOffline: Bool, ws: Float) -> (halfW: Float, halfD: Float) {
+      if isOffline {
+         return (AtmosphereConstants.latticeFootprintHalf * ws, AtmosphereConstants.latticeFootprintHalf * ws)
+      }
+      switch slotIndex {
+      case 0:
+         return (AtmosphereConstants.workstationFootprintHalf * ws, AtmosphereConstants.workstationFootprintHalf * ws)
+      case 1:
+         return (AtmosphereConstants.monolithFootprintHalf * ws, AtmosphereConstants.monolithFootprintHalf * ws)
+      case 2:
+         return (AtmosphereConstants.spireFootprintHalf * ws, AtmosphereConstants.spireFootprintHalf * ws)
+      case 3:
+         return (AtmosphereConstants.gatewayFootprintHalfW * ws, AtmosphereConstants.gatewayFootprintHalfD * ws)
+      default:
+         return (AtmosphereConstants.outerRimFootprintHalf * ws, AtmosphereConstants.outerRimFootprintHalf * ws)
+      }
    }
 
    // MARK: - Matrix & Projection Math (Metal Right-Handed NDC z in [0, 1])
@@ -1318,6 +1450,14 @@ public enum MetropolisSceneMath {
       static let llmPavilionLoad: Float = 0.45
       static let minWidthScale: Float = 0.65
       static let maxWidthScale: Float = 1.45
+      static let minNetArrayLinkGbps: Float = 0.5
+      static let ramActivityLogDivisor: Float = 9.5
+      static let netActivityLogDivisor: Float = 9.0
+      static let ssdActivityLogDivisor: Float = 10.5
+      static let hddActivityLogDivisor: Float = 8.0
+      static let specQuantizeRamStepGb: Float = 16.0
+      static let specQuantizeStorageStepGb: Float = 256.0
+      static let specQuantizeNetScale: Float = 2.0
 
       static let satelliteOffsets: [SIMD3<Float>] = [
          SIMD3<Float>(-30.0, 0.0, 16.0),
@@ -1399,6 +1539,7 @@ public enum MetropolisSceneMath {
          / HardwareScaleConstants.quantizationPrecision
       let localSpire = localHeight + max(HardwareScaleConstants.minSpireExtension, HardwareScaleConstants.baseSpireExtension * localScale.heightScale)
       let localLoad = Float(min(HardwareScaleConstants.maxPercent, max(0.0, local.peakLoadPercent)) / HardwareScaleConstants.maxPercent)
+      let localHw = extractHardwareTelemetry(for: local)
       bindings.append(
          HeroCitadelBinding(
             slotIndex: 0,
@@ -1413,7 +1554,23 @@ public enum MetropolisSceneMath {
             normalizedLoad: localLoad,
             isOffline: false,
             isStandby: false,
-            isBottlenecked: local.isBottlenecked
+            isBottlenecked: local.isBottlenecked,
+            cpuLoad: localHw.cpuLoad,
+            gpuLoad: localHw.gpuLoad,
+            hasGpu: localHw.hasGpu,
+            ramLoad: localHw.ramLoad,
+            ramActivity: localHw.ramActivity,
+            ramTotalGb: localHw.ramTotalGb,
+            netLinkGbps: localHw.netLinkGbps,
+            netRxActivity: localHw.netRxActivity,
+            netTxActivity: localHw.netTxActivity,
+            netActivity: localHw.netActivity,
+            ssdTotalGb: localHw.ssdTotalGb,
+            ssdUsedLoad: localHw.ssdUsedLoad,
+            ssdActivity: localHw.ssdActivity,
+            hddTotalGb: localHw.hddTotalGb,
+            hddUsedLoad: localHw.hddUsedLoad,
+            hddActivity: localHw.hddActivity
          )
       )
 
@@ -1445,6 +1602,7 @@ public enum MetropolisSceneMath {
          } else {
             tone = anchor.defaultTone
          }
+         let peerHw = (offline || standby) ? HardwareTelemetrySample.zero : extractHardwareTelemetry(for: node)
          bindings.append(
             HeroCitadelBinding(
                slotIndex: anchor.slotIndex,
@@ -1459,7 +1617,23 @@ public enum MetropolisSceneMath {
                normalizedLoad: load,
                isOffline: offline,
                isStandby: standby,
-               isBottlenecked: bottleneck
+               isBottlenecked: bottleneck,
+               cpuLoad: peerHw.cpuLoad,
+               gpuLoad: peerHw.gpuLoad,
+               hasGpu: peerHw.hasGpu,
+               ramLoad: peerHw.ramLoad,
+               ramActivity: peerHw.ramActivity,
+               ramTotalGb: peerHw.ramTotalGb,
+               netLinkGbps: peerHw.netLinkGbps,
+               netRxActivity: peerHw.netRxActivity,
+               netTxActivity: peerHw.netTxActivity,
+               netActivity: peerHw.netActivity,
+               ssdTotalGb: peerHw.ssdTotalGb,
+               ssdUsedLoad: peerHw.ssdUsedLoad,
+               ssdActivity: peerHw.ssdActivity,
+               hddTotalGb: peerHw.hddTotalGb,
+               hddUsedLoad: peerHw.hddUsedLoad,
+               hddActivity: peerHw.hddActivity
             )
          )
       }
@@ -1516,6 +1690,73 @@ public enum MetropolisSceneMath {
       }
 
       return bindings
+   }
+
+   /// Normalized per-host hardware telemetry extracted from a `NodeTelemetry` payload.
+   private struct HardwareTelemetrySample: Sendable {
+      let cpuLoad: Float
+      let gpuLoad: Float
+      let hasGpu: Bool
+      let ramLoad: Float
+      let ramActivity: Float
+      let ramTotalGb: Float
+      let netLinkGbps: Float
+      let netRxActivity: Float
+      let netTxActivity: Float
+      let netActivity: Float
+      let ssdTotalGb: Float
+      let ssdUsedLoad: Float
+      let ssdActivity: Float
+      let hddTotalGb: Float
+      let hddUsedLoad: Float
+      let hddActivity: Float
+
+      /// Zero-valued telemetry sample used for offline or standby nodes.
+      static let zero = HardwareTelemetrySample(
+         cpuLoad: 0.0, gpuLoad: 0.0, hasGpu: false, ramLoad: 0.0, ramActivity: 0.0, ramTotalGb: 0.0,
+         netLinkGbps: 0.0, netRxActivity: 0.0, netTxActivity: 0.0, netActivity: 0.0,
+         ssdTotalGb: 0.0, ssdUsedLoad: 0.0, ssdActivity: 0.0, hddTotalGb: 0.0, hddUsedLoad: 0.0, hddActivity: 0.0
+      )
+   }
+
+   /// Extracts honest normalized CPU, GPU, memory, directional network RX/TX, SSD, and HDD telemetry without fabricating absent hardware.
+   private static func extractHardwareTelemetry(for node: NodeTelemetry) -> HardwareTelemetrySample {
+      let maxPct = Float(HardwareScaleConstants.maxPercent)
+      let cpuLoad = min(1.0, max(0.0, Float(node.cpuPercent) / maxPct))
+      let hasGpu = node.gpuPercent != nil
+      let gpuLoad = min(1.0, max(0.0, Float(node.gpuPercent ?? node.cpuPercent) / maxPct))
+      let ramLoad = min(1.0, max(0.0, Float(node.ramPercent) / maxPct))
+      let ramActivity = min(1.0, max(0.0, log2(1.0 + max(0.0, Float(node.ramActivityMbps ?? 0.0))) / HardwareScaleConstants.ramActivityLogDivisor))
+      let ramTotalGb = max(0.0, Float(node.ramTotalGb))
+      let netLinkGbps = max(0.0, Float(node.netLinkGbps ?? 0.0))
+      let netRxActivity = min(1.0, max(0.0, log2(1.0 + max(0.0, Float(node.netRxMbps ?? 0.0))) / HardwareScaleConstants.netActivityLogDivisor))
+      let netTxActivity = min(1.0, max(0.0, log2(1.0 + max(0.0, Float(node.netTxMbps ?? 0.0))) / HardwareScaleConstants.netActivityLogDivisor))
+      let netActivity = max(netRxActivity, netTxActivity)
+      let ssdTotalGb = max(0.0, Float(node.ssdTotalGb ?? 0.0))
+      let ssdUsedLoad: Float = ssdTotalGb > 0.0 ? min(1.0, max(0.0, Float(node.ssdUsedPercent ?? 0.0) / maxPct)) : 0.0
+      let ssdActivity: Float = ssdTotalGb > 0.0 ? min(1.0, max(0.0, log2(1.0 + max(0.0, Float(node.ssdIoMbps ?? 0.0))) / HardwareScaleConstants.ssdActivityLogDivisor)) : 0.0
+      let hddTotalGb = max(0.0, Float(node.hddTotalGb ?? 0.0))
+      let hddUsedLoad: Float = hddTotalGb > 0.0 ? min(1.0, max(0.0, Float(node.hddUsedPercent ?? 0.0) / maxPct)) : 0.0
+      let hddActivity: Float = hddTotalGb > 0.0 ? min(1.0, max(0.0, log2(1.0 + max(0.0, Float(node.hddIoMbps ?? 0.0))) / HardwareScaleConstants.hddActivityLogDivisor)) : 0.0
+
+      return HardwareTelemetrySample(
+         cpuLoad: cpuLoad,
+         gpuLoad: gpuLoad,
+         hasGpu: hasGpu,
+         ramLoad: ramLoad,
+         ramActivity: ramActivity,
+         ramTotalGb: ramTotalGb,
+         netLinkGbps: netLinkGbps,
+         netRxActivity: netRxActivity,
+         netTxActivity: netTxActivity,
+         netActivity: netActivity,
+         ssdTotalGb: ssdTotalGb,
+         ssdUsedLoad: ssdUsedLoad,
+         ssdActivity: ssdActivity,
+         hddTotalGb: hddTotalGb,
+         hddUsedLoad: hddUsedLoad,
+         hddActivity: hddActivity
+      )
    }
 
    /// Formats a concise single-line CPU/GPU/RAM/agent metrics string for a hero citadel callout.
@@ -1586,11 +1827,20 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Stable topology signature used by `MetropolisRenderer` to rebuild dynamic buffers only when real entities change.
+   /// Stable topology signature used by `MetropolisRenderer` to rebuild dynamic buffers whenever architectural structure changes.
    public static func topologySignature(for bindings: [HeroCitadelBinding]) -> String {
       let scale = HardwareScaleConstants.quantizationPrecision
-      return bindings.map {
-         "\($0.slotIndex):\($0.isOffline ? 0 : 1):\($0.isStandby ? 1 : 0):\(Int(($0.height * scale).rounded())):\(Int(($0.radius * scale).rounded()))"
+      return bindings.map { b in
+         let isActive = !b.isOffline && !b.isStandby
+         let netTiers = isActive && hasNetworkArray(b) ? computeNetworkArrayTiers(netLinkGbps: b.netLinkGbps) : 0
+         let ramBlades = isActive && hasMemoryWing(b) ? computeMemoryBladeCount(ramTotalGb: b.ramTotalGb) : 0
+         let hasSsd = isActive && b.ssdTotalGb > 0.0 ? 1 : 0
+         let hddSilos = isActive && b.hddTotalGb > 0.0 ? (b.hddTotalGb >= HardwareWingConstants.hddTwinThresholdGb ? 2 : 1) : 0
+         let ramTier = Int((b.ramTotalGb / HardwareScaleConstants.specQuantizeRamStepGb).rounded())
+         let netTier = Int((b.netLinkGbps * HardwareScaleConstants.specQuantizeNetScale).rounded())
+         let ssdTier = Int((b.ssdTotalGb / HardwareScaleConstants.specQuantizeStorageStepGb).rounded())
+         let hddTier = Int((b.hddTotalGb / HardwareScaleConstants.specQuantizeStorageStepGb).rounded())
+         return "\(b.slotIndex):\(b.isOffline ? 0 : 1):\(b.isStandby ? 1 : 0):\(Int((b.height * scale).rounded())):\(Int((b.radius * scale).rounded())):\(netTiers):\(ramBlades):\(ramTier):\(netTier):\(hasSsd):\(ssdTier):\(hddSilos):\(hddTier)"
       }.joined(separator: ";")
    }
 
@@ -1602,6 +1852,162 @@ public enum MetropolisSceneMath {
       static let glowFin: Float = 3.0
       static let steelLattice: Float = 4.0
       static let mechanicalCore: Float = 5.0
+      static let networkArray: Float = 6.0
+      static let memoryWing: Float = 7.0
+      static let ssdVault: Float = 8.0
+      static let hddSilo: Float = 9.0
+   }
+
+   /// Proportions and layout constants for architectural Network, Memory, SSD, and HDD hardware subsystem wings.
+   private enum HardwareWingConstants {
+      static let wallOverlap: Float = 0.65
+      static let netOffsetZ: Float = 2.20
+      static let netLinkLogSpan: Float = 4.6
+      static let netMinHeight: Float = 6.5
+      static let netHeightSpan: Float = 6.8
+      static let netMastWidth: Float = 0.56
+      static let netBaseDishSize: Float = 3.2
+      static let netDishStepTaper: Float = 0.42
+      static let netDishMinSize: Float = 1.4
+      static let netDishThickness: Float = 0.48
+      static let netMinTiers: Float = 2.0
+      static let netTierSpan: Float = 3.0
+      static let netDishUvSpan: Float = 0.08
+      static let netFinOffset: Float = 1.55
+      static let netFinWidth: Float = 0.30
+      static let netFinDepth: Float = 0.95
+      static let netFinHeightRatio: Float = 0.78
+
+      static let memMinRamGb: Float = 8.0
+      static let memMinRamLog: Float = 3.0
+      static let memRamLogSpan: Float = 6.0
+      static let memMinHeightRatio: Float = 0.38
+      static let memHeightRatioSpan: Float = 0.28
+      static let memBaseWidth: Float = 3.1
+      static let memWidthSpan: Float = 1.2
+      static let memDepth: Float = 6.6
+      static let memBladeCountBase: Float = 3.0
+      static let memBladeCountSpan: Float = 3.0
+      static let memBladeWidth: Float = 0.42
+      static let memBladeOutset: Float = 0.22
+      static let memCapWidthRatio: Float = 0.88
+      static let memCapDepthRatio: Float = 0.92
+      static let memCapHeight: Float = 1.15
+
+      static let ssdMinGb: Float = 256.0
+      static let ssdMinLog: Float = 8.0
+      static let ssdLogSpan: Float = 6.0
+      static let ssdMinHeightRatio: Float = 0.30
+      static let ssdHeightRatioSpan: Float = 0.26
+      static let ssdBaseWidth: Float = 3.2
+      static let ssdWidthSpan: Float = 1.1
+      static let ssdPodDepth: Float = 3.1
+      static let ssdPodOffsetZ: Float = 2.15
+      static let ssdSecondaryWidthRatio: Float = 0.92
+      static let ssdSecondaryHeightRatio: Float = 0.78
+      static let ssdCollarHeight: Float = 0.55
+      static let ssdCollarOutset: Float = 0.28
+      static let ssdCollarMidRatio: Float = 0.52
+
+      static let hddMinGb: Float = 1_024.0
+      static let hddMinLog: Float = 10.0
+      static let hddLogSpan: Float = 6.0
+      static let hddTwinThresholdGb: Float = 8_192.0
+      static let hddMinHeightRatio: Float = 0.32
+      static let hddHeightRatioSpan: Float = 0.30
+      static let hddBaseRadius: Float = 2.35
+      static let hddRadiusSpan: Float = 0.75
+      static let hddTwinOffsetX: Float = 2.75
+      static let hddTwinSecondScale: Float = 0.84
+      static let hddBandHeight: Float = 0.58
+      static let hddBandOutset: Float = 0.24
+      static let hddBandFractions: [Float] = [0.28, 0.58, 0.86]
+      static let hddBandTopClearance: Float = 0.12
+      static let hddSides = 8
+   }
+
+   /// Shared geometry descriptor for a host's +X Memory Bank Wing.
+   private struct MemoryWingGeom: Sendable {
+      let centerX: Float
+      let centerZ: Float
+      let width: Float
+      let height: Float
+      let depth: Float
+      let bladeCount: Int
+   }
+
+   /// Shared geometry descriptor for a host's -X SSD/NVMe Vault Pods.
+   private struct SsdVaultGeom: Sendable {
+      let centerX: Float
+      let podWidth: Float
+      let podDepth: Float
+      let zOffset: Float
+      let primaryHeight: Float
+      let secondaryHeight: Float
+   }
+
+   /// Shared geometry descriptor for a host's rear -Z HDD Archive Silo array.
+   private struct HddSiloGeom: Sendable {
+      let isTwin: Bool
+      let centerZ: Float
+      let radius: Float
+      let height: Float
+      let twinOffsetX: Float
+   }
+
+   /// Returns whether the host reports real network link speed or live RX/TX traffic warranting a rooftop comms array.
+   private static func hasNetworkArray(_ binding: HeroCitadelBinding) -> Bool {
+      binding.netLinkGbps > 0.0 || binding.netRxActivity > 0.0 || binding.netTxActivity > 0.0
+   }
+
+   /// Returns whether the host reports real installed RAM capacity warranting a +X Memory Bank Wing.
+   private static func hasMemoryWing(_ binding: HeroCitadelBinding) -> Bool {
+      binding.ramTotalGb > 0.0
+   }
+
+   /// Computes the discrete dish tier count of the rooftop network comms array from link speed in Gbps.
+   private static func computeNetworkArrayTiers(netLinkGbps: Float) -> Int {
+      let linkNorm = min(1.0, max(0.0, log2(max(HardwareScaleConstants.minNetArrayLinkGbps, netLinkGbps)) / HardwareWingConstants.netLinkLogSpan))
+      return Int((HardwareWingConstants.netMinTiers + linkNorm * HardwareWingConstants.netTierSpan).rounded())
+   }
+
+   /// Computes the discrete DIMM-blade count on the +X Memory Bank Wing from total RAM in GiB.
+   private static func computeMemoryBladeCount(ramTotalGb: Float) -> Int {
+      let ramScale = min(1.0, max(0.0, (log2(max(HardwareWingConstants.memMinRamGb, ramTotalGb)) - HardwareWingConstants.memMinRamLog) / HardwareWingConstants.memRamLogSpan))
+      return Int((HardwareWingConstants.memBladeCountBase + ramScale * HardwareWingConstants.memBladeCountSpan).rounded())
+   }
+
+   /// Computes shared geometry parameters for the +X Memory Bank Wing used by both mesh generation and ocean footprints.
+   private static func computeMemoryWingGeometry(binding: HeroCitadelBinding, baseHalfW: Float, ws: Float) -> MemoryWingGeom {
+      let ramScale = min(1.0, max(0.0, (log2(max(HardwareWingConstants.memMinRamGb, binding.ramTotalGb)) - HardwareWingConstants.memMinRamLog) / HardwareWingConstants.memRamLogSpan))
+      let wingH = binding.height * (HardwareWingConstants.memMinHeightRatio + ramScale * HardwareWingConstants.memHeightRatioSpan)
+      let wingW = (HardwareWingConstants.memBaseWidth + ramScale * HardwareWingConstants.memWidthSpan) * ws
+      let wingD = HardwareWingConstants.memDepth * ws
+      let cx = binding.position.x + baseHalfW + wingW * ProjectionConstants.half - HardwareWingConstants.wallOverlap
+      let blades = computeMemoryBladeCount(ramTotalGb: binding.ramTotalGb)
+      return MemoryWingGeom(centerX: cx, centerZ: binding.position.z, width: wingW, height: wingH, depth: wingD, bladeCount: blades)
+   }
+
+   /// Computes shared geometry parameters for the -X SSD/NVMe Vault Pods used by both mesh generation and ocean footprints.
+   private static func computeSsdVaultGeometry(binding: HeroCitadelBinding, baseHalfW: Float, ws: Float) -> SsdVaultGeom {
+      let ssdScale = min(1.0, max(0.0, (log2(max(HardwareWingConstants.ssdMinGb, binding.ssdTotalGb)) - HardwareWingConstants.ssdMinLog) / HardwareWingConstants.ssdLogSpan))
+      let primaryH = binding.height * (HardwareWingConstants.ssdMinHeightRatio + ssdScale * HardwareWingConstants.ssdHeightRatioSpan)
+      let secondaryH = primaryH * HardwareWingConstants.ssdSecondaryHeightRatio
+      let podW = (HardwareWingConstants.ssdBaseWidth + ssdScale * HardwareWingConstants.ssdWidthSpan) * ws
+      let podD = HardwareWingConstants.ssdPodDepth * ws
+      let cx = binding.position.x - baseHalfW - podW * ProjectionConstants.half + HardwareWingConstants.wallOverlap
+      let zOff = HardwareWingConstants.ssdPodOffsetZ * ws
+      return SsdVaultGeom(centerX: cx, podWidth: podW, podDepth: podD, zOffset: zOff, primaryHeight: primaryH, secondaryHeight: secondaryH)
+   }
+
+   /// Computes shared geometry parameters for rear -Z HDD Archive Silos used by both mesh generation and ocean footprints.
+   private static func computeHddSiloGeometry(binding: HeroCitadelBinding, baseHalfD: Float, ws: Float) -> HddSiloGeom {
+      let hddScale = min(1.0, max(0.0, (log2(max(HardwareWingConstants.hddMinGb, binding.hddTotalGb)) - HardwareWingConstants.hddMinLog) / HardwareWingConstants.hddLogSpan))
+      let siloH = binding.height * (HardwareWingConstants.hddMinHeightRatio + hddScale * HardwareWingConstants.hddHeightRatioSpan)
+      let siloR = (HardwareWingConstants.hddBaseRadius + hddScale * HardwareWingConstants.hddRadiusSpan) * ws
+      let cz = binding.position.z - baseHalfD - siloR + HardwareWingConstants.wallOverlap
+      let isTwin = binding.hddTotalGb >= HardwareWingConstants.hddTwinThresholdGb
+      return HddSiloGeom(isTwin: isTwin, centerZ: cz, radius: siloR, height: siloH, twinOffsetX: HardwareWingConstants.hddTwinOffsetX * ws)
    }
 
    /// Elevation and half-extent specification for one horizontal tier of an offline steel lattice tower.
@@ -1788,6 +2194,186 @@ public enum MetropolisSceneMath {
             w: BuildingConstants.fallbackSpireWidth, h: BuildingConstants.fallbackSpireHeight * hs, d: BuildingConstants.fallbackSpireWidth,
             bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.spire, roofType: PartType.spire
          )
+      }
+
+      if !binding.isStandby {
+         appendHardwareSubsystemWings(to: &mb, binding: binding, ws: ws)
+      }
+   }
+
+   /// Attaches architectural Network Comms Array, Memory Bank Wing, SSD Vault Pods, and optional HDD Archive Silos scaled to reported host capabilities.
+   private static func appendHardwareSubsystemWings(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, ws: Float) {
+      let id = Float(binding.slotIndex + 1)
+      let role = binding.shaderRole
+      let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(slotIndex: binding.slotIndex, isOffline: false, ws: ws)
+
+      if hasNetworkArray(binding) {
+         appendNetworkCommsArray(to: &mb, binding: binding, id: id, role: role, ws: ws)
+      }
+      if hasMemoryWing(binding) {
+         appendMemoryBankWing(to: &mb, binding: binding, baseHalfW: baseHalfW, id: id, role: role, ws: ws)
+      }
+      if binding.ssdTotalGb > 0.0 {
+         appendSsdVaultPods(to: &mb, binding: binding, baseHalfW: baseHalfW, id: id, role: role, ws: ws)
+      }
+      if binding.hddTotalGb > 0.0 {
+         appendHddArchiveSilos(to: &mb, binding: binding, baseHalfD: baseHalfD, id: id, role: role, ws: ws)
+      }
+   }
+
+   /// Appends the rooftop phased-array Network Comms Crown scaled by reported link capability in Gbps.
+   private static func appendNetworkCommsArray(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, id: Float, role: Float, ws: Float) {
+      let linkNorm = min(1.0, max(0.0, log2(max(HardwareScaleConstants.minNetArrayLinkGbps, binding.netLinkGbps)) / HardwareWingConstants.netLinkLogSpan))
+      let arrayH = (HardwareWingConstants.netMinHeight + linkNorm * HardwareWingConstants.netHeightSpan) * ws
+      let cx = binding.position.x
+      let cz = binding.position.z + HardwareWingConstants.netOffsetZ * ws
+      let baseY = binding.height
+
+      mb.addNormalizedBox(
+         cx: cx, y0: baseY, cz: cz,
+         w: HardwareWingConstants.netMastWidth * ws, h: arrayH, d: HardwareWingConstants.netMastWidth * ws,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.networkArray,
+         vMin: 0.0, vMax: 1.0
+      )
+
+      let finH = arrayH * HardwareWingConstants.netFinHeightRatio
+      let finOff = HardwareWingConstants.netFinOffset * ws
+      mb.addNormalizedBox(
+         cx: cx - finOff, y0: baseY, cz: cz,
+         w: HardwareWingConstants.netFinWidth * ws, h: finH, d: HardwareWingConstants.netFinDepth * ws,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
+         vMin: 0.0, vMax: HardwareWingConstants.netFinHeightRatio
+      )
+      mb.addNormalizedBox(
+         cx: cx + finOff, y0: baseY, cz: cz,
+         w: HardwareWingConstants.netFinWidth * ws, h: finH, d: HardwareWingConstants.netFinDepth * ws,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
+         vMin: 0.0, vMax: HardwareWingConstants.netFinHeightRatio
+      )
+
+      let tiers = computeNetworkArrayTiers(netLinkGbps: binding.netLinkGbps)
+      for t in 0..<tiers {
+         let vFrac = Float(t + 1) / Float(tiers + 1)
+         let dishSize = max(HardwareWingConstants.netDishMinSize, HardwareWingConstants.netBaseDishSize - Float(t) * HardwareWingConstants.netDishStepTaper) * ws
+         let dishY = baseY + vFrac * arrayH
+         mb.addNormalizedBox(
+            cx: cx, y0: dishY, cz: cz,
+            w: dishSize, h: HardwareWingConstants.netDishThickness, d: dishSize,
+            bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.networkArray,
+            vMin: vFrac, vMax: min(1.0, vFrac + HardwareWingConstants.netDishUvSpan)
+         )
+      }
+   }
+
+   /// Appends the +X side Memory Bank Monolith Wing with DIMM-blade structural fins and a bottom-to-top normalized RAM gauge core.
+   private static func appendMemoryBankWing(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
+      let geom = computeMemoryWingGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+      mb.addNormalizedBox(
+         cx: geom.centerX, y0: 0.0, cz: geom.centerZ,
+         w: geom.width, h: geom.height, d: geom.depth,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.memoryWing, roofType: PartType.roofOrTrim,
+         vMin: 0.0, vMax: 1.0
+      )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.height, cz: geom.centerZ,
+         w: geom.width * HardwareWingConstants.memCapWidthRatio, h: HardwareWingConstants.memCapHeight, d: geom.depth * HardwareWingConstants.memCapDepthRatio,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
+      )
+
+      let bladeX = geom.centerX + geom.width * ProjectionConstants.half + HardwareWingConstants.memBladeOutset * ProjectionConstants.half
+      let bladeW = HardwareWingConstants.memBladeWidth * ws
+      for b in 0..<geom.bladeCount {
+         let t: Float = geom.bladeCount > 1 ? (Float(b) / Float(geom.bladeCount - 1)) - ProjectionConstants.half : 0.0
+         let bz = geom.centerZ + t * (geom.depth - bladeW)
+         mb.addBox(
+            cx: bladeX, y0: 0.0, cz: bz,
+            w: HardwareWingConstants.memBladeOutset + bladeW, h: geom.height, d: bladeW,
+            bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+         )
+      }
+   }
+
+   /// Appends the -X side angular SSD/NVMe Solid-State Vault Pods scaled by total flash storage capacity.
+   private static func appendSsdVaultPods(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
+      let geom = computeSsdVaultGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+      mb.addNormalizedBox(
+         cx: geom.centerX, y0: 0.0, cz: binding.position.z + geom.zOffset,
+         w: geom.podWidth, h: geom.primaryHeight, d: geom.podDepth,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
+         vMin: 0.0, vMax: 1.0
+      )
+      mb.addNormalizedBox(
+         cx: geom.centerX, y0: 0.0, cz: binding.position.z - geom.zOffset,
+         w: geom.podWidth * HardwareWingConstants.ssdSecondaryWidthRatio, h: geom.secondaryHeight, d: geom.podDepth,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
+         vMin: 0.0, vMax: 1.0
+      )
+
+      let collarW = geom.podWidth + HardwareWingConstants.ssdCollarOutset * ws
+      let collarD = geom.podDepth + HardwareWingConstants.ssdCollarOutset * ws
+      mb.addBox(
+         cx: geom.centerX, y0: geom.primaryHeight * HardwareWingConstants.ssdCollarMidRatio, cz: binding.position.z + geom.zOffset,
+         w: collarW, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.primaryHeight, cz: binding.position.z + geom.zOffset,
+         w: collarW, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.secondaryHeight, cz: binding.position.z - geom.zOffset,
+         w: collarW * HardwareWingConstants.ssdSecondaryWidthRatio, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      )
+   }
+
+   /// Appends one or twin rear (-Z) octagonal HDD Archive Silos banded with structural rings for hosts with spinning disk arrays.
+   private static func appendHddArchiveSilos(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfD: Float, id: Float, role: Float, ws: Float) {
+      let geom = computeHddSiloGeometry(binding: binding, baseHalfD: baseHalfD, ws: ws)
+      if geom.isTwin {
+         appendSingleHddSilo(to: &mb, cx: binding.position.x - geom.twinOffsetX, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height)
+         appendSingleHddSilo(
+            to: &mb,
+            cx: binding.position.x + geom.twinOffsetX,
+            cz: geom.centerZ,
+            radius: geom.radius * HardwareWingConstants.hddTwinSecondScale,
+            height: geom.height * HardwareWingConstants.hddTwinSecondScale,
+            id: id,
+            role: role,
+            towerH: binding.height
+         )
+      } else {
+         appendSingleHddSilo(to: &mb, cx: binding.position.x, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height)
+      }
+   }
+
+   /// Emits a single octagonal HDD platter silo with non-coplanar horizontal structural steel banding rings.
+   private static func appendSingleHddSilo(
+      to mb: inout CityMeshBuilder,
+      cx: Float,
+      cz: Float,
+      radius: Float,
+      height: Float,
+      id: Float,
+      role: Float,
+      towerH: Float
+   ) {
+      mb.addOctagonalSilo(
+         cx: cx, y0: 0.0, cz: cz,
+         radius: radius, height: height, sides: HardwareWingConstants.hddSides,
+         bldId: id, role: role, towerH: towerH, partType: PartType.hddSilo, roofType: PartType.roofOrTrim
+      )
+      for frac in HardwareWingConstants.hddBandFractions {
+         let by = min(height - HardwareWingConstants.hddBandHeight - HardwareWingConstants.hddBandTopClearance, height * frac)
+         if by > 0.0 {
+            mb.addOctagonalSilo(
+               cx: cx, y0: by, cz: cz,
+               radius: radius + HardwareWingConstants.hddBandOutset, height: HardwareWingConstants.hddBandHeight,
+               sides: HardwareWingConstants.hddSides,
+               bldId: id, role: role, towerH: towerH, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+            )
+         }
       }
    }
 
@@ -3442,6 +4028,91 @@ private struct CityMeshBuilder {
          SIMD3<Float>(cx + hw, y1, cz - hd), SIMD3<Float>(cx - hw, y1, cz - hd),
          normal: SIMD3<Float>(0.0, 1.0, 0.0), u0: 0.0, v0: 0.0, u1: w, v1: d, bldId: bldId, role: role, towerH: towerH, partType: roofType
       )
+   }
+
+   /// Appends a 5-sided box with vertical UV normalized from `vMin` at the base to `vMax` at the top for hardware fill gauges.
+   mutating func addNormalizedBox(
+      cx: Float,
+      y0: Float,
+      cz: Float,
+      w: Float,
+      h: Float,
+      d: Float,
+      bldId: Float,
+      role: Float,
+      towerH: Float,
+      partType: Float,
+      roofType: Float,
+      vMin: Float,
+      vMax: Float
+   ) {
+      let hw = w * Constants.half
+      let hd = d * Constants.half
+      let y1 = y0 + h
+      addQuad(
+         SIMD3<Float>(cx - hw, y0, cz + hd), SIMD3<Float>(cx + hw, y0, cz + hd),
+         SIMD3<Float>(cx + hw, y1, cz + hd), SIMD3<Float>(cx - hw, y1, cz + hd),
+         normal: SIMD3<Float>(0.0, 0.0, 1.0), u0: 0.0, v0: vMin, u1: 1.0, v1: vMax, bldId: bldId, role: role, towerH: towerH, partType: partType
+      )
+      addQuad(
+         SIMD3<Float>(cx + hw, y0, cz - hd), SIMD3<Float>(cx - hw, y0, cz - hd),
+         SIMD3<Float>(cx - hw, y1, cz - hd), SIMD3<Float>(cx + hw, y1, cz - hd),
+         normal: SIMD3<Float>(0.0, 0.0, -1.0), u0: 0.0, v0: vMin, u1: 1.0, v1: vMax, bldId: bldId, role: role, towerH: towerH, partType: partType
+      )
+      addQuad(
+         SIMD3<Float>(cx + hw, y0, cz + hd), SIMD3<Float>(cx + hw, y0, cz - hd),
+         SIMD3<Float>(cx + hw, y1, cz - hd), SIMD3<Float>(cx + hw, y1, cz + hd),
+         normal: SIMD3<Float>(1.0, 0.0, 0.0), u0: 0.0, v0: vMin, u1: 1.0, v1: vMax, bldId: bldId, role: role, towerH: towerH, partType: partType
+      )
+      addQuad(
+         SIMD3<Float>(cx - hw, y0, cz - hd), SIMD3<Float>(cx - hw, y0, cz + hd),
+         SIMD3<Float>(cx - hw, y1, cz + hd), SIMD3<Float>(cx - hw, y1, cz - hd),
+         normal: SIMD3<Float>(-1.0, 0.0, 0.0), u0: 0.0, v0: vMin, u1: 1.0, v1: vMax, bldId: bldId, role: role, towerH: towerH, partType: partType
+      )
+      addQuad(
+         SIMD3<Float>(cx - hw, y1, cz + hd), SIMD3<Float>(cx + hw, y1, cz + hd),
+         SIMD3<Float>(cx + hw, y1, cz - hd), SIMD3<Float>(cx - hw, y1, cz - hd),
+         normal: SIMD3<Float>(0.0, 1.0, 0.0), u0: 0.0, v0: vMax, u1: 1.0, v1: vMax, bldId: bldId, role: role, towerH: towerH, partType: roofType
+      )
+   }
+
+   /// Appends an N-sided cylindrical archive silo with azimuth-wrapped `uv.x` and normalized bottom-to-top `uv.y` in `[0, 1]`.
+   mutating func addOctagonalSilo(
+      cx: Float,
+      y0: Float,
+      cz: Float,
+      radius: Float,
+      height: Float,
+      sides: Int,
+      bldId: Float,
+      role: Float,
+      towerH: Float,
+      partType: Float,
+      roofType: Float
+   ) {
+      let y1 = y0 + height
+      let topCenter = SIMD3<Float>(cx, y1, cz)
+      let fullCircle = Float.pi * Constants.two
+      for idx in 0..<sides {
+         let u0 = Float(idx) / Float(sides)
+         let u1 = Float(idx + 1) / Float(sides)
+         let a0 = u0 * fullCircle
+         let a1 = u1 * fullCircle
+         let midA = (a0 + a1) * Constants.half
+
+         let p0 = SIMD3<Float>(cx + cos(a0) * radius, y0, cz + sin(a0) * radius)
+         let p1 = SIMD3<Float>(cx + cos(a1) * radius, y0, cz + sin(a1) * radius)
+         let p2 = SIMD3<Float>(p1.x, y1, p1.z)
+         let p3 = SIMD3<Float>(p0.x, y1, p0.z)
+         let normal = SIMD3<Float>(cos(midA), 0.0, sin(midA))
+         addQuad(p1, p0, p3, p2, normal: normal, u0: u1, v0: 0.0, u1: u0, v1: 1.0, bldId: bldId, role: role, towerH: towerH, partType: partType)
+
+         let capBase = UInt32(vertices.count)
+         vertices.append(CityVertex(position: topCenter, buildingId: bldId, normal: SIMD3<Float>(0.0, 1.0, 0.0), role: role, uv: SIMD2<Float>(Constants.half, 1.0), towerHeight: towerH, partType: roofType))
+         vertices.append(CityVertex(position: p2, buildingId: bldId, normal: SIMD3<Float>(0.0, 1.0, 0.0), role: role, uv: SIMD2<Float>(u1, 1.0), towerHeight: towerH, partType: roofType))
+         vertices.append(CityVertex(position: p3, buildingId: bldId, normal: SIMD3<Float>(0.0, 1.0, 0.0), role: role, uv: SIMD2<Float>(u0, 1.0), towerHeight: towerH, partType: roofType))
+         indices.append(contentsOf: [capBase, capBase + 1, capBase + 2])
+      }
    }
 
    /// Appends a 5-sided frustum tapering linearly from `(w0, d0)` at `y0` to `(w1, d1)` at `y0 + h`.

@@ -40,6 +40,9 @@ public sealed record NodeTelemetry
    [JsonPropertyName("ramTotalGb")]
    public float RamTotalGb { get; init; }
 
+   [JsonPropertyName("ramActivityMbps")]
+   public float? RamActivityMbps { get; init; }
+
    [JsonPropertyName("cpuCores")]
    public int? CpuCores { get; init; }
 
@@ -48,6 +51,33 @@ public sealed record NodeTelemetry
 
    [JsonPropertyName("gpuVramGb")]
    public float? GpuVramGb { get; init; }
+
+   [JsonPropertyName("netRxMbps")]
+   public float? NetRxMbps { get; init; }
+
+   [JsonPropertyName("netTxMbps")]
+   public float? NetTxMbps { get; init; }
+
+   [JsonPropertyName("netLinkGbps")]
+   public float? NetLinkGbps { get; init; }
+
+   [JsonPropertyName("ssdTotalGb")]
+   public float? SsdTotalGb { get; init; }
+
+   [JsonPropertyName("ssdUsedPercent")]
+   public float? SsdUsedPercent { get; init; }
+
+   [JsonPropertyName("ssdIoMbps")]
+   public float? SsdIoMbps { get; init; }
+
+   [JsonPropertyName("hddTotalGb")]
+   public float? HddTotalGb { get; init; }
+
+   [JsonPropertyName("hddUsedPercent")]
+   public float? HddUsedPercent { get; init; }
+
+   [JsonPropertyName("hddIoMbps")]
+   public float? HddIoMbps { get; init; }
 
    [JsonPropertyName("activeAgents")]
    public int ActiveAgents { get; init; }

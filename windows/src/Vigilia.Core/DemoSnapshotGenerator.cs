@@ -26,11 +26,26 @@ public static class DemoSnapshotGenerator
    private const float LocalRamPercent = 61.4f;
    private const float LocalRamUsedGb = 39.3f;
    private const float LocalRamTotalGb = 64.0f;
+   private const float LocalRamActivityBase = 145f;
+   private const float LocalRamActivityAmp = 85f;
    private const int LocalCpuCores = 16;
    private const float LocalGpuVramGb = 16.0f;
    private const int LocalActiveAgents = 3;
    private const float LocalWaveBase = 44f;
    private const float LocalWaveAmplitude = 18f;
+   private const float LocalNetLinkGbps = 10.0f;
+   private const float LocalNetRxBase = 42f;
+   private const float LocalNetRxAmp = 28f;
+   private const float LocalNetTxBase = 24f;
+   private const float LocalNetTxAmp = 16f;
+   private const float LocalSsdTotalGb = 4096f;
+   private const float LocalSsdUsedPercent = 64.2f;
+   private const float LocalSsdIoBase = 340f;
+   private const float LocalSsdIoAmp = 220f;
+   private const float LocalHddTotalGb = 16384f;
+   private const float LocalHddUsedPercent = 71.5f;
+   private const float LocalHddIoBase = 48f;
+   private const float LocalHddIoAmp = 32f;
 
    private const float DarkHorseCpuBase = 64f;
    private const float DarkHorseCpuPhaseOffset = 1.1f;
@@ -45,12 +60,23 @@ public static class DemoSnapshotGenerator
    private const float DarkHorseRamPercent = 68.2f;
    private const float DarkHorseRamUsedGb = 87.3f;
    private const float DarkHorseRamTotalGb = 128.0f;
+   private const float DarkHorseRamActivityBase = 260f;
+   private const float DarkHorseRamActivityAmp = 140f;
    private const int DarkHorseCpuCores = 32;
    private const float DarkHorseGpuVramGb = 96.0f;
    private const int DarkHorseActiveAgents = 2;
    private const int DarkHorseLatencyMs = 12;
    private const float DarkHorseWaveBase = 68f;
    private const float DarkHorseWaveAmplitude = 17f;
+   private const float DarkHorseNetLinkGbps = 10.0f;
+   private const float DarkHorseNetRxBase = 115f;
+   private const float DarkHorseNetRxAmp = 64f;
+   private const float DarkHorseNetTxBase = 82f;
+   private const float DarkHorseNetTxAmp = 48f;
+   private const float DarkHorseSsdTotalGb = 4096f;
+   private const float DarkHorseSsdUsedPercent = 58.4f;
+   private const float DarkHorseSsdIoBase = 520f;
+   private const float DarkHorseSsdIoAmp = 310f;
 
    private const float GroguCpuBase = 29f;
    private const float GroguCpuPhaseOffset = 2.3f;
@@ -65,12 +91,23 @@ public static class DemoSnapshotGenerator
    private const float GroguRamPercent = 51.0f;
    private const float GroguRamUsedGb = 16.3f;
    private const float GroguRamTotalGb = 32.0f;
+   private const float GroguRamActivityBase = 72f;
+   private const float GroguRamActivityAmp = 44f;
    private const int GroguCpuCores = 12;
    private const float GroguGpuVramGb = 24.0f;
    private const int GroguActiveAgents = 1;
    private const int GroguLatencyMs = 9;
    private const float GroguWaveBase = 34f;
    private const float GroguWaveAmplitude = 14f;
+   private const float GroguNetLinkGbps = 2.5f;
+   private const float GroguNetRxBase = 18f;
+   private const float GroguNetRxAmp = 12f;
+   private const float GroguNetTxBase = 14f;
+   private const float GroguNetTxAmp = 9f;
+   private const float GroguSsdTotalGb = 2048f;
+   private const float GroguSsdUsedPercent = 47.0f;
+   private const float GroguSsdIoBase = 160f;
+   private const float GroguSsdIoAmp = 110f;
 
    private const float LoreCpuBase = 48f;
    private const float LoreCpuPhaseOffset = 3.1f;
@@ -85,11 +122,29 @@ public static class DemoSnapshotGenerator
    private const float LoreRamPercent = 72.5f;
    private const float LoreRamUsedGb = 92.8f;
    private const float LoreRamTotalGb = 128.0f;
+   private const float LoreRamActivityBase = 190f;
+   private const float LoreRamActivityAmp = 110f;
    private const int LoreCpuCores = 24;
    private const float LoreGpuVramGb = 24.0f;
    private const int LoreLatencyMs = 6;
    private const float LoreWaveBase = 71f;
    private const float LoreWaveAmplitude = 12f;
+   private const float LoreNetLinkGbps = 10.0f;
+   private const float LoreNetRxBase = 88f;
+   private const float LoreNetRxAmp = 52f;
+   private const float LoreNetTxBase = 96f;
+   private const float LoreNetTxAmp = 58f;
+   private const float LoreSsdTotalGb = 2048f;
+   private const float LoreSsdUsedPercent = 76.8f;
+   private const float LoreSsdIoBase = 410f;
+   private const float LoreSsdIoAmp = 240f;
+   private const float LoreHddTotalGb = 24576f;
+   private const float LoreHddUsedPercent = 82.0f;
+   private const float LoreHddIoBase = 74f;
+   private const float LoreHddIoAmp = 46f;
+   private const float DemoIoFreqA = 0.9f;
+   private const float DemoIoFreqB = 1.25f;
+   private const float DemoIoFreqC = 0.65f;
 
    private const int PrimaryThreadSubagents = 2;
    private const int SecondaryThreadSubagents = 1;
@@ -181,9 +236,19 @@ public static class DemoSnapshotGenerator
          RamPercent = LocalRamPercent,
          RamUsedGb = LocalRamUsedGb,
          RamTotalGb = LocalRamTotalGb,
+         RamActivityMbps = Round1(MathF.Max(0f, LocalRamActivityBase + (MathF.Sin(phase * DemoIoFreqC) * LocalRamActivityAmp))),
          CpuCores = LocalCpuCores,
          GpuPercent = Round1(localGpu),
          GpuVramGb = LocalGpuVramGb,
+         NetRxMbps = Round1(MathF.Max(0f, LocalNetRxBase + (MathF.Sin(phase * DemoIoFreqA) * LocalNetRxAmp))),
+         NetTxMbps = Round1(MathF.Max(0f, LocalNetTxBase + (MathF.Cos(phase * DemoIoFreqB) * LocalNetTxAmp))),
+         NetLinkGbps = LocalNetLinkGbps,
+         SsdTotalGb = LocalSsdTotalGb,
+         SsdUsedPercent = LocalSsdUsedPercent,
+         SsdIoMbps = Round1(MathF.Max(0f, LocalSsdIoBase + (MathF.Sin(phase * DemoIoFreqB) * LocalSsdIoAmp))),
+         HddTotalGb = LocalHddTotalGb,
+         HddUsedPercent = LocalHddUsedPercent,
+         HddIoMbps = Round1(MathF.Max(0f, LocalHddIoBase + (MathF.Cos(phase * DemoIoFreqC) * LocalHddIoAmp))),
          ActiveAgents = LocalActiveAgents,
          LatencyMs = 0,
          Sparkline = BuildWave(tick, LocalWaveBase, LocalWaveAmplitude, 0f),
@@ -246,7 +311,16 @@ public static class DemoSnapshotGenerator
          DarkHorseCpuPhaseOffset,
          "ACTIVE · Vigilia/macos · Compiling Metal shader pipelines",
          "Vigilia",
-         now);
+         now) with
+      {
+         NetRxMbps = Round1(MathF.Max(0f, DarkHorseNetRxBase + (MathF.Sin((phase * DemoIoFreqA) + DarkHorseCpuPhaseOffset) * DarkHorseNetRxAmp))),
+         NetTxMbps = Round1(MathF.Max(0f, DarkHorseNetTxBase + (MathF.Cos((phase * DemoIoFreqB) + DarkHorseCpuPhaseOffset) * DarkHorseNetTxAmp))),
+         NetLinkGbps = DarkHorseNetLinkGbps,
+         RamActivityMbps = Round1(MathF.Max(0f, DarkHorseRamActivityBase + (MathF.Cos((phase * DemoIoFreqC) + DarkHorseCpuPhaseOffset) * DarkHorseRamActivityAmp))),
+         SsdTotalGb = DarkHorseSsdTotalGb,
+         SsdUsedPercent = DarkHorseSsdUsedPercent,
+         SsdIoMbps = Round1(MathF.Max(0f, DarkHorseSsdIoBase + (MathF.Sin((phase * DemoIoFreqB) + DarkHorseCpuPhaseOffset) * DarkHorseSsdIoAmp))),
+      };
    }
 
    /// <summary>
@@ -277,7 +351,16 @@ public static class DemoSnapshotGenerator
          GroguCpuPhaseOffset,
          "ACTIVE · FleetWatch · Running local Qwen3.8 inference",
          "FleetWatch",
-         now);
+         now) with
+      {
+         NetRxMbps = Round1(MathF.Max(0f, GroguNetRxBase + (MathF.Cos((phase * DemoIoFreqA) + GroguCpuPhaseOffset) * GroguNetRxAmp))),
+         NetTxMbps = Round1(MathF.Max(0f, GroguNetTxBase + (MathF.Sin((phase * DemoIoFreqB) + GroguCpuPhaseOffset) * GroguNetTxAmp))),
+         NetLinkGbps = GroguNetLinkGbps,
+         RamActivityMbps = Round1(MathF.Max(0f, GroguRamActivityBase + (MathF.Sin((phase * DemoIoFreqC) + GroguCpuPhaseOffset) * GroguRamActivityAmp))),
+         SsdTotalGb = GroguSsdTotalGb,
+         SsdUsedPercent = GroguSsdUsedPercent,
+         SsdIoMbps = Round1(MathF.Max(0f, GroguSsdIoBase + (MathF.Cos((phase * DemoIoFreqB) + GroguCpuPhaseOffset) * GroguSsdIoAmp))),
+      };
    }
 
    /// <summary>
@@ -308,7 +391,19 @@ public static class DemoSnapshotGenerator
          LoreCpuPhaseOffset,
          "INFERENCE · LiteLLM Gateway serving Qwen3.8-27B",
          "LiteLLM",
-         now);
+         now) with
+      {
+         NetRxMbps = Round1(MathF.Max(0f, LoreNetRxBase + (MathF.Sin((phase * DemoIoFreqA) + LoreCpuPhaseOffset) * LoreNetRxAmp))),
+         NetTxMbps = Round1(MathF.Max(0f, LoreNetTxBase + (MathF.Cos((phase * DemoIoFreqB) + LoreCpuPhaseOffset) * LoreNetTxAmp))),
+         NetLinkGbps = LoreNetLinkGbps,
+         RamActivityMbps = Round1(MathF.Max(0f, LoreRamActivityBase + (MathF.Cos((phase * DemoIoFreqC) + LoreCpuPhaseOffset) * LoreRamActivityAmp))),
+         SsdTotalGb = LoreSsdTotalGb,
+         SsdUsedPercent = LoreSsdUsedPercent,
+         SsdIoMbps = Round1(MathF.Max(0f, LoreSsdIoBase + (MathF.Sin((phase * DemoIoFreqB) + LoreCpuPhaseOffset) * LoreSsdIoAmp))),
+         HddTotalGb = LoreHddTotalGb,
+         HddUsedPercent = LoreHddUsedPercent,
+         HddIoMbps = Round1(MathF.Max(0f, LoreHddIoBase + (MathF.Cos((phase * DemoIoFreqC) + LoreCpuPhaseOffset) * LoreHddIoAmp))),
+      };
    }
 
    /// <summary>

@@ -624,4 +624,238 @@ struct VigiliaCoreTests {
       }
       #expect(visitsLeft && visitsCenter && visitsRight)
    }
+
+   @Test("Ocean aggregate fleet load includes all unique online peers beyond visible slot cap and excludes offline/standby")
+   func aggregateFleetLoadCoversFullSnapshot() {
+      let local = NodeTelemetry(
+         id: "local", label: "LOCAL", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 10.0, ramPercent: 20.0, ramUsedGb: 12.0, ramTotalGb: 64.0,
+         gpuPercent: 10.0, activeAgents: 0, sparkline: []
+      )
+      func onlinePeer(_ id: String, load: Double) -> NodeTelemetry {
+         NodeTelemetry(
+            id: id, label: id.uppercased(), os: .linux, isLocal: false, source: .t3Linked, status: .online,
+            cpuPercent: load, ramPercent: 20.0, ramUsedGb: 8.0, ramTotalGb: 32.0,
+            gpuPercent: load, activeAgents: 0, sparkline: []
+         )
+      }
+      let offlinePeer = NodeTelemetry(
+         id: "p7", label: "OFFLINE", os: .linux, isLocal: false, source: .manual, status: .offline,
+         cpuPercent: 100.0, ramPercent: 0.0, ramUsedGb: 0.0, ramTotalGb: 32.0,
+         gpuPercent: 100.0, activeAgents: 0, sparkline: []
+      )
+      let standbyPeer = NodeTelemetry(
+         id: "p8", label: "STANDBY", os: .linux, isLocal: false, source: .t3Linked, status: .t3LinkedNoTelemetry,
+         cpuPercent: 100.0, ramPercent: 0.0, ramUsedGb: 0.0, ramTotalGb: 32.0,
+         gpuPercent: 100.0, activeAgents: 0, sparkline: []
+      )
+
+      let snapshot = VigiliaSnapshot(
+         generatedAt: "2026-12-11T12:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: false,
+         localNode: local,
+         peers: [
+            onlinePeer("p1", load: 10.0),
+            onlinePeer("p2", load: 10.0),
+            onlinePeer("p3", load: 10.0),
+            onlinePeer("p4", load: 10.0),
+            onlinePeer("p5", load: 10.0),
+            onlinePeer("p6", load: 10.0),
+            onlinePeer("p7", load: 10.0),
+            onlinePeer("p8", load: 10.0),
+            onlinePeer("p9", load: 98.0),
+            onlinePeer("p9", load: 98.0),
+            offlinePeer,
+            standbyPeer
+         ],
+         mission: MissionSpotlight(headline: "Fleet Ocean Test", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      let bindings = MetropolisSceneMath.bindHeroCitadels(from: snapshot)
+      let fullLoad = MetropolisSceneMath.computeAggregateFleetLoad(snapshot: snapshot, spikeAmp: 0.0)
+      let bindingsOnlyLoad = MetropolisSceneMath.computeAggregateFleetLoad(bindings: bindings, spikeAmp: 0.0)
+
+      #expect(bindingsOnlyLoad >= 0.09 && bindingsOnlyLoad <= 0.11)
+      #expect(fullLoad > bindingsOnlyLoad + 0.25)
+      #expect(fullLoad >= 0.40 && fullLoad <= 0.42)
+   }
+
+   @Test("Legacy and HDD-only nodes omit fabricated SSD/network wings and emit honest footprints")
+   func honestHardwareWingsWithoutFabrication() {
+      let local = NodeTelemetry(
+         id: "archive", label: "ARCHIVE", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 24.0, ramPercent: 40.0, ramUsedGb: 12.8, ramTotalGb: 32.0,
+         gpuPercent: nil, activeAgents: 0, sparkline: [],
+         netLinkGbps: nil, netRxMbps: nil, netTxMbps: nil,
+         ssdTotalGb: nil, hddTotalGb: 4_096.0, hddUsedPercent: 55.0
+      )
+      let snapshot = VigiliaSnapshot(
+         generatedAt: "2026-12-11T12:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: false,
+         localNode: local,
+         peers: [],
+         mission: MissionSpotlight(headline: "Honest Wings", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      let bindings = MetropolisSceneMath.bindHeroCitadels(from: snapshot)
+      #expect(bindings[0].ssdTotalGb == 0.0)
+      #expect(bindings[0].netLinkGbps == 0.0)
+      #expect(bindings[0].hddTotalGb == 4_096.0)
+
+      let world = MetropolisSceneMath.buildDynamicWorldGeometry(from: bindings)
+      let partTypes = Set(world.cityVertices.map { Int($0.uvAndTowerMeta.w.rounded()) })
+      #expect(!partTypes.contains(6))
+      #expect(partTypes.contains(7))
+      #expect(!partTypes.contains(8))
+      #expect(partTypes.contains(9))
+
+      let packed = MetropolisSceneMath.packBuildingFootprints(bindings: bindings)
+      #expect(packed.activeCount == 3)
+      #expect(packed.footprints[1].x > bindings[0].position.x)
+      #expect(packed.footprints[2].w == -1.0)
+   }
+
+   @Test("Asymmetric wing boxes and twin circular HDD silos pack accurately into 32-slot ocean footprints")
+   func asymmetricFootprintsAndTwinCircularSilos() {
+      let local = NodeTelemetry(
+         id: "lore", label: "LORE", os: .windows, isLocal: true, source: .local, status: .online,
+         cpuPercent: 45.0, ramPercent: 50.0, ramUsedGb: 64.0, ramTotalGb: 128.0,
+         gpuPercent: 40.0, activeAgents: 1, sparkline: [],
+         netLinkGbps: 10.0, ssdTotalGb: 4_096.0, ssdUsedPercent: 60.0,
+         hddTotalGb: 16_384.0, hddUsedPercent: 70.0
+      )
+      let snapshot = VigiliaSnapshot(
+         generatedAt: "2026-12-11T12:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: false,
+         localNode: local,
+         peers: [],
+         mission: MissionSpotlight(headline: "Footprints", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      let bindings = MetropolisSceneMath.bindHeroCitadels(from: snapshot)
+      let packed = MetropolisSceneMath.packBuildingFootprints(bindings: bindings)
+      #expect(packed.activeCount == 5)
+      #expect(packed.footprints[0].w > 0.0)
+      #expect(packed.footprints[1].x > bindings[0].position.x && packed.footprints[1].w > 0.0)
+      #expect(packed.footprints[2].x < bindings[0].position.x && packed.footprints[2].w > 0.0)
+      #expect(packed.footprints[3].w == -1.0 && packed.footprints[3].y < bindings[0].position.z)
+      #expect(packed.footprints[4].w == -1.0 && packed.footprints[4].y < bindings[0].position.z)
+   }
+
+   @Test("Topology signature detects exact 8192 GiB twin-HDD threshold and hardware wing transitions")
+   func topologySignatureTracksExactHardwareThresholds() {
+      func sig(net: Double, ssd: Double, hdd: Double) -> String {
+         let node = NodeTelemetry(
+            id: "h1", label: "HOST", os: .macos, isLocal: true, source: .local, status: .online,
+            cpuPercent: 20.0, ramPercent: 30.0, ramUsedGb: 19.2, ramTotalGb: 64.0,
+            gpuPercent: nil, activeAgents: 0, sparkline: [],
+            netLinkGbps: net, ssdTotalGb: ssd, hddTotalGb: hdd
+         )
+         let snap = VigiliaSnapshot(
+            generatedAt: "2026-12-11T12:00:00Z",
+            mode: .activeOps,
+            redacted: false,
+            demo: false,
+            localNode: node,
+            peers: [],
+            mission: MissionSpotlight(headline: "Topo", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+            opsStream: []
+         )
+         return MetropolisSceneMath.topologySignature(for: MetropolisSceneMath.bindHeroCitadels(from: snap))
+      }
+
+      let zeroHdd = sig(net: 1.0, ssd: 0.0, hdd: 0.0)
+      let oneGbHdd = sig(net: 1.0, ssd: 0.0, hdd: 1.0)
+      let preTwinHdd = sig(net: 1.0, ssd: 0.0, hdd: 8_191.0)
+      let twinHdd = sig(net: 1.0, ssd: 0.0, hdd: 8_192.0)
+      let withSsd = sig(net: 1.0, ssd: 512.0, hdd: 0.0)
+      let tenGig = sig(net: 10.0, ssd: 0.0, hdd: 0.0)
+
+      #expect(zeroHdd != oneGbHdd)
+      #expect(preTwinHdd != twinHdd)
+      #expect(zeroHdd != withSsd)
+      #expect(zeroHdd != tenGig)
+   }
+
+   @Test("Bindings preserve separate RX/TX network activity, RAM activity, and explicit idle vs standby state")
+   func separateRxTxRamActivityAndIdleVsStandby() {
+      let idleLocal = NodeTelemetry(
+         id: "idle", label: "IDLE", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 0.0, ramPercent: 10.0, ramUsedGb: 6.4, ramTotalGb: 64.0,
+         gpuPercent: 0.0, activeAgents: 0, sparkline: [],
+         ramActivityMbps: 400.0, netLinkGbps: 10.0, netRxMbps: 500.0, netTxMbps: 0.0
+      )
+      let standby = NodeTelemetry(
+         id: "standby", label: "GROGU", os: .macos, isLocal: false, source: .t3Linked, status: .t3LinkedNoTelemetry,
+         cpuPercent: 0.0, ramPercent: 0.0, ramUsedGb: 0.0, ramTotalGb: 0.0,
+         gpuPercent: nil, activeAgents: 0, sparkline: []
+      )
+      let snapshot = VigiliaSnapshot(
+         generatedAt: "2026-12-11T12:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: false,
+         localNode: idleLocal,
+         peers: [standby],
+         mission: MissionSpotlight(headline: "Telemetry Split", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      let bindings = MetropolisSceneMath.bindHeroCitadels(from: snapshot)
+      #expect(bindings[0].isStandby == false)
+      #expect(bindings[0].isOffline == false)
+      #expect(bindings[0].netRxActivity > 0.8)
+      #expect(bindings[0].netTxActivity == 0.0)
+      #expect(bindings[0].ramActivity > 0.5)
+      #expect(bindings[1].isStandby == true)
+      #expect(bindings[1].isOffline == false)
+   }
+
+   @Test("HDD silo structural bands sit strictly below the main silo roof and GPU vertex strides match 48-byte Metal layout")
+   func hddSiloNonCoplanarBandsAndGpuVertexStrides() {
+      #expect(MemoryLayout<CityVertex>.stride == 48)
+      #expect(MemoryLayout<HighwayRibbonVertex>.stride == 48)
+      #expect(MemoryLayout<PacketInstance>.stride == 48)
+
+      let local = NodeTelemetry(
+         id: "silo", label: "SILO", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 30.0, ramPercent: 40.0, ramUsedGb: 25.6, ramTotalGb: 64.0,
+         gpuPercent: nil, activeAgents: 0, sparkline: [],
+         hddTotalGb: 4_096.0, hddUsedPercent: 50.0
+      )
+      let snapshot = VigiliaSnapshot(
+         generatedAt: "2026-12-11T12:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: false,
+         localNode: local,
+         peers: [],
+         mission: MissionSpotlight(headline: "Silo Bands", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      let world = MetropolisSceneMath.buildDynamicWorldGeometry(from: MetropolisSceneMath.bindHeroCitadels(from: snapshot))
+      var maxSiloWallY: Float = 0.0
+      var minSiloZ: Float = .greatestFiniteMagnitude
+      for v in world.cityVertices where Int(v.uvAndTowerMeta.w.rounded()) == 9 {
+         maxSiloWallY = max(maxSiloWallY, v.positionAndBldId.y)
+         minSiloZ = min(minSiloZ, v.positionAndBldId.z)
+      }
+
+      #expect(maxSiloWallY > 10.0)
+      for v in world.cityVertices where Int(v.uvAndTowerMeta.w.rounded()) == 1 && v.positionAndBldId.z < minSiloZ + 4.5 && v.normalAndRole.y > 0.9 {
+         let isMainRoof = abs(v.positionAndBldId.y - maxSiloWallY) < 0.001
+         let isClearBelowRoof = v.positionAndBldId.y <= maxSiloWallY - 0.10
+         #expect(isMainRoof || isClearBelowRoof)
+      }
+   }
 }

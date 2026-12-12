@@ -26,6 +26,10 @@ public static class MetropolisSceneBuilder
    private const float PartTypeAccentCove = 3f;
    private const float PartTypeSteelLattice = 4f;
    private const float PartTypeMechanicalCore = 5f;
+   private const float PartTypeNetworkArray = 6f;
+   private const float PartTypeMemoryWing = 7f;
+   private const float PartTypeSsdVault = 8f;
+   private const float PartTypeHddSilo = 9f;
 
    private const float RoofTypeStructural = 1f;
    private const float RoofTypeSpireTip = 2f;
@@ -290,6 +294,78 @@ public static class MetropolisSceneBuilder
    private const float GatewayFootprintHalfW = 8.20f;
    private const float GatewayFootprintHalfD = 6.10f;
    private const float OuterRimFootprintHalf = 7.10f;
+   private const float CircleFootprintSentinel = -1.0f;
+
+   private const float MinNetArrayLinkGbps = 0.5f;
+   private const float RamActivityLogDivisor = 9.5f;
+   private const float NetActivityLogDivisor = 9.0f;
+   private const float SsdActivityLogDivisor = 10.5f;
+   private const float HddActivityLogDivisor = 8.0f;
+   private const float SpecQuantizeRamStepGb = 16.0f;
+   private const float SpecQuantizeStorageStepGb = 256.0f;
+   private const float SpecQuantizeNetScale = 2.0f;
+
+   private const float WingWallOverlap = 0.65f;
+   private const float NetArrayOffsetZ = 2.20f;
+   private const float NetArrayLinkLogMin = 0.0f;
+   private const float NetArrayLinkLogSpan = 4.6f;
+   private const float NetArrayMinHeight = 6.5f;
+   private const float NetArrayHeightSpan = 6.8f;
+   private const float NetArrayMastWidth = 0.56f;
+   private const float NetArrayBaseDishSize = 3.2f;
+   private const float NetArrayDishStepTaper = 0.42f;
+   private const float NetArrayDishMinSize = 1.4f;
+   private const float NetArrayDishThickness = 0.48f;
+   private const float NetArrayMinTiers = 2.0f;
+   private const float NetArrayTierSpan = 3.0f;
+   private const float NetArrayFinOffset = 1.55f;
+   private const float NetArrayFinWidth = 0.30f;
+   private const float NetArrayFinDepth = 0.95f;
+   private const float NetArrayFinHeightRatio = 0.78f;
+
+   private const float MemoryWingMinRamLog = 3.0f;
+   private const float MemoryWingRamLogSpan = 6.0f;
+   private const float MemoryWingMinRamGb = 8.0f;
+   private const float MemoryWingMinHeightRatio = 0.38f;
+   private const float MemoryWingHeightRatioSpan = 0.28f;
+   private const float MemoryWingBaseWidth = 3.1f;
+   private const float MemoryWingWidthSpan = 1.2f;
+   private const float MemoryWingDepth = 6.6f;
+   private const float MemoryWingBladeCountBase = 3.0f;
+   private const float MemoryWingBladeCountSpan = 3.0f;
+   private const float MemoryWingBladeWidth = 0.42f;
+   private const float MemoryWingBladeOutset = 0.22f;
+   private const float MemoryWingCapHeight = 1.15f;
+
+   private const float SsdVaultMinLog = 8.0f;
+   private const float SsdVaultLogSpan = 6.0f;
+   private const float SsdVaultMinGb = 256.0f;
+   private const float SsdVaultMinHeightRatio = 0.30f;
+   private const float SsdVaultHeightRatioSpan = 0.26f;
+   private const float SsdVaultBaseWidth = 3.2f;
+   private const float SsdVaultWidthSpan = 1.1f;
+   private const float SsdVaultPodDepth = 3.1f;
+   private const float SsdVaultPodOffsetZ = 2.15f;
+   private const float SsdVaultSecondaryHeightRatio = 0.78f;
+   private const float SsdVaultCollarHeight = 0.55f;
+   private const float SsdVaultCollarOutset = 0.28f;
+   private const float SsdVaultCollarMidRatio = 0.52f;
+
+   private const float HddSiloMinGb = 1024.0f;
+   private const float HddSiloMinLog = 10.0f;
+   private const float HddSiloLogSpan = 6.0f;
+   private const float HddSiloTwinThresholdGb = 8192.0f;
+   private const float HddSiloMinHeightRatio = 0.32f;
+   private const float HddSiloHeightRatioSpan = 0.30f;
+   private const float HddSiloBaseRadius = 2.35f;
+   private const float HddSiloRadiusSpan = 0.75f;
+   private const float HddSiloTwinOffsetX = 2.75f;
+   private const float HddSiloTwinSecondScale = 0.84f;
+   private const float HddSiloBandHeight = 0.58f;
+   private const float HddSiloBandOutset = 0.24f;
+   private const int HddSiloSides = 8;
+
+   private static readonly float[] s_hddSiloBandFractions = [0.28f, 0.58f, 0.86f];
 
    private const float CubicBezierWeight = 3f;
    private const float CubicBezierTangentMidWeight = 6f;
@@ -458,7 +534,70 @@ public static class MetropolisSceneBuilder
    public static float OceanWaterLevelY => WaterLevelBaseY;
 
    /// <summary>
-   /// Computes the aggregate fleet compute load in [0, 1] across all online, non-standby machines to drive ocean sea state.
+   /// Computes the aggregate fleet compute load in [0, 1] across ALL unique online machines in the full telemetry snapshot
+   /// (local host plus every remote peer, independent of visible tower slot caps) to drive global ocean sea state.
+   /// </summary>
+   /// <param name="snapshot">Full fleet telemetry snapshot, or <see langword="null"/> when disconnected.</param>
+   /// <param name="spikeAmp">Active manual bottleneck spike amplitude in [0, 1].</param>
+   /// <returns>Normalized aggregate sea-roughness target in [0, 1].</returns>
+   public static float ComputeAggregateFleetLoad(VigiliaSnapshot? snapshot, float spikeAmp)
+   {
+      if(snapshot is null)
+      {
+         return spikeAmp > SpikeTriggerThreshold ? SpikeMinFleetSeaLoad : IdleFleetSeaLoad;
+      }
+
+      var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      float sum = 0f;
+      float peak = 0f;
+      int activeCount = 0;
+
+      AccumulateNodeSeaLoad(snapshot.LocalNode, seenIds, ref sum, ref peak, ref activeCount);
+      IReadOnlyList<NodeTelemetry> peers = snapshot.Peers;
+      for(int i = 0; i < peers.Count; i++)
+      {
+         AccumulateNodeSeaLoad(peers[i], seenIds, ref sum, ref peak, ref activeCount);
+      }
+
+      float raw = activeCount > 0
+         ? Math.Clamp(((sum / activeCount) * FleetAvgLoadWeight) + (peak * FleetPeakLoadWeight), 0f, 1f)
+         : IdleFleetSeaLoad;
+      return spikeAmp > SpikeTriggerThreshold ? MathF.Max(raw, SpikeMinFleetSeaLoad) : raw;
+   }
+
+   /// <summary>
+   /// Accumulates one unique online machine's peak compute load into the fleet sea-state average and peak accumulators.
+   /// </summary>
+   private static void AccumulateNodeSeaLoad(
+      NodeTelemetry? node,
+      HashSet<string> seenIds,
+      ref float sum,
+      ref float peak,
+      ref int activeCount)
+   {
+      if(node is null
+         || string.Equals(node.Status, "offline", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(node.Status, "t3_linked_no_telemetry", StringComparison.OrdinalIgnoreCase))
+      {
+         return;
+      }
+
+      string key = string.IsNullOrWhiteSpace(node.Id) ? node.Label : node.Id;
+      if(!string.IsNullOrWhiteSpace(key) && !seenIds.Add(key))
+      {
+         return;
+      }
+
+      float cpu = Math.Clamp(node.CpuPercent, 0f, MaxPercent);
+      float gpu = node.GpuPercent is float g ? Math.Clamp(g, 0f, MaxPercent) : cpu;
+      float load = MathF.Max(cpu, gpu) / MaxPercent;
+      sum += load;
+      peak = MathF.Max(peak, load);
+      activeCount++;
+   }
+
+   /// <summary>
+   /// Computes the aggregate fleet compute load in [0, 1] across all online, non-standby bound machines to drive ocean sea state.
    /// </summary>
    /// <param name="bindings">Current bound Metropolis entities.</param>
    /// <param name="spikeAmp">Active manual bottleneck spike amplitude in [0, 1].</param>
@@ -472,7 +611,7 @@ public static class MetropolisSceneBuilder
       for(int i = 0; i < bindings.Count; i++)
       {
          MetropolisHeroBinding b = bindings[i];
-         if(b.IsSatellite || b.IsOffline || string.Equals(b.Tone, "standby", StringComparison.Ordinal))
+         if(b.IsSatellite || b.IsOffline || b.IsStandby || string.Equals(b.Tone, "standby", StringComparison.Ordinal))
          {
             continue;
          }
@@ -490,37 +629,83 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Packs exact world-space base footprint boxes <c>(centerX, centerZ, halfWidth, halfDepth)</c> for every bound tower and pavilion
-   /// so the ocean shader computes authentic wave run-up, reflections, and crashing surf at every building perimeter.
+   /// Packs exact world-space base footprint primitives for every bound tower, pavilion, and attached hardware wing
+   /// so the ocean shader computes authentic directional wave impact and crashing surf around the true silhouette.
+   /// Boxes use <c>(cx, cz, halfW, halfD)</c> with <c>halfD &gt; 0</c>; circular HDD silos use <c>(cx, cz, radius, -1)</c>.
    /// </summary>
    /// <param name="bindings">Current bound Metropolis entities.</param>
    /// <param name="destination">Output span receiving packed footprint vectors.</param>
-   /// <returns>The number of populated building footprints written into <paramref name="destination"/>.</returns>
+   /// <returns>The number of populated footprint primitives written into <paramref name="destination"/>.</returns>
    public static int PackBuildingFootprints(IReadOnlyList<MetropolisHeroBinding> bindings, Span<Vector4> destination)
    {
       destination.Clear();
-      int count = Math.Min(bindings.Count, destination.Length);
-      for(int i = 0; i < count; i++)
+      int cursor = 0;
+      for(int i = 0; i < bindings.Count && cursor < destination.Length; i++)
       {
-         MetropolisHeroBinding b = bindings[i];
-         MetropolisHeroSlot slot = b.Slot;
-         float halfW;
-         float halfD;
-         if(b.IsSatellite)
+         PackEntityFootprints(bindings[i], destination, ref cursor);
+      }
+
+      return cursor;
+   }
+
+   /// <summary>
+   /// Appends exact core and hardware-wing ocean footprint primitives for a single bound Metropolis entity.
+   /// </summary>
+   private static void PackEntityFootprints(MetropolisHeroBinding b, Span<Vector4> destination, ref int cursor)
+   {
+      MetropolisHeroSlot slot = b.Slot;
+      if(b.IsSatellite)
+      {
+         TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, SatelliteFootprintHalf, SatelliteFootprintHalf));
+         return;
+      }
+
+      float ws = Math.Clamp(slot.Radius / ReferenceTowerRadius, MinWidthScale, MaxWidthScale);
+      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, b.IsOffline, ws);
+      TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, baseHalfW, baseHalfD));
+
+      if(b.IsOffline || b.IsStandby || string.Equals(b.Tone, "standby", StringComparison.Ordinal))
+      {
+         return;
+      }
+
+      if(HasMemoryWing(b))
+      {
+         MemoryWingGeom mem = ComputeMemoryWingGeometry(slot, baseHalfW, b.RamTotalGb, ws);
+         TryWriteFootprint(destination, ref cursor, new Vector4(mem.CenterX, mem.CenterZ, mem.Width * HalfFactor, mem.Depth * HalfFactor));
+      }
+
+      if(b.SsdTotalGb > 0f)
+      {
+         SsdVaultGeom ssd = ComputeSsdVaultGeometry(slot, baseHalfW, b.SsdTotalGb, ws);
+         float spanHalfD = ssd.ZOffset + (ssd.PodDepth * HalfFactor);
+         TryWriteFootprint(destination, ref cursor, new Vector4(ssd.CenterX, slot.Position.Z, ssd.PodWidth * HalfFactor, spanHalfD));
+      }
+
+      if(b.HddTotalGb > 0f)
+      {
+         HddSiloGeom hdd = ComputeHddSiloGeometry(slot, baseHalfD, b.HddTotalGb, ws);
+         if(hdd.IsTwin)
          {
-            halfW = SatelliteFootprintHalf;
-            halfD = SatelliteFootprintHalf;
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X - hdd.TwinOffsetX, hdd.CenterZ, hdd.Radius, CircleFootprintSentinel));
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X + hdd.TwinOffsetX, hdd.CenterZ, hdd.Radius * HddSiloTwinSecondScale, CircleFootprintSentinel));
          }
          else
          {
-            float ws = Math.Clamp(slot.Radius / ReferenceTowerRadius, MinWidthScale, MaxWidthScale);
-            (halfW, halfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, b.IsOffline, ws);
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, hdd.CenterZ, hdd.Radius, CircleFootprintSentinel));
          }
-
-         destination[i] = new Vector4(slot.Position.X, slot.Position.Z, halfW, halfD);
       }
+   }
 
-      return count;
+   /// <summary>
+   /// Writes a single footprint primitive into <paramref name="destination"/> if capacity remains.
+   /// </summary>
+   private static void TryWriteFootprint(Span<Vector4> destination, ref int cursor, Vector4 footprint)
+   {
+      if(cursor < destination.Length)
+      {
+         destination[cursor++] = footprint;
+      }
    }
 
    /// <summary>
@@ -617,17 +802,38 @@ public static class MetropolisSceneBuilder
       for(int i = 0; i < bindings.Count; i++)
       {
          MetropolisHeroBinding b = bindings[i];
+         bool isActive = !b.IsOffline && !b.IsStandby && !string.Equals(b.Tone, "standby", StringComparison.Ordinal);
+         int netTiers = isActive && HasNetworkArray(b) ? ComputeNetworkArrayTiers(b.NetLinkGbps) : 0;
+         int ramBlades = isActive && HasMemoryWing(b) ? ComputeMemoryBladeCount(b.RamTotalGb) : 0;
+         int hasSsd = isActive && b.SsdTotalGb > 0f ? 1 : 0;
+         int hddSilos = isActive && b.HddTotalGb > 0f ? (b.HddTotalGb >= HddSiloTwinThresholdGb ? 2 : 1) : 0;
          sb.Append(b.Slot.SlotIndex)
             .Append(':')
             .Append(b.EntityKind)
             .Append(':')
-            .Append(b.IsOffline ? '0' : (string.Equals(b.Tone, "standby", StringComparison.Ordinal) ? 'S' : '1'))
+            .Append(b.IsOffline ? '0' : (b.IsStandby || string.Equals(b.Tone, "standby", StringComparison.Ordinal) ? 'S' : '1'))
             .Append(':')
             .Append((int)MathF.Round(b.Slot.Height * TenthsRoundingScale))
             .Append(':')
             .Append((int)MathF.Round(b.Slot.Radius * TenthsRoundingScale))
             .Append(':')
             .Append(b.ActiveAgents)
+            .Append(':')
+            .Append(netTiers)
+            .Append(':')
+            .Append(ramBlades)
+            .Append(':')
+            .Append((int)MathF.Round(b.RamTotalGb / SpecQuantizeRamStepGb))
+            .Append(':')
+            .Append((int)MathF.Round(b.NetLinkGbps * SpecQuantizeNetScale))
+            .Append(':')
+            .Append(hasSsd)
+            .Append(':')
+            .Append((int)MathF.Round(b.SsdTotalGb / SpecQuantizeStorageStepGb))
+            .Append(':')
+            .Append(hddSilos)
+            .Append(':')
+            .Append((int)MathF.Round(b.HddTotalGb / SpecQuantizeStorageStepGb))
             .Append(';');
       }
 
@@ -865,7 +1071,7 @@ public static class MetropolisSceneBuilder
       MetropolisHeroSlot slot = ScaleSlotForHardware(baseSlot, node);
       if(node is null)
       {
-         return new MetropolisHeroBinding(slot, redacted ? slot.RedactedName : "LOCAL HOST", "STANDBY", "standby", 0f, false, false, 0, "local");
+         return new MetropolisHeroBinding(slot, redacted ? slot.RedactedName : "LOCAL HOST", "STANDBY", "standby", 0f, false, false, 0, "local", IsStandby: true);
       }
 
       string rawName = string.IsNullOrWhiteSpace(node.Label) ? slot.RedactedName : node.Label.ToUpperInvariant();
@@ -876,7 +1082,7 @@ public static class MetropolisSceneBuilder
       float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
-      return new MetropolisHeroBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, false, node.ActiveAgents, "local");
+      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "local");
    }
 
    /// <summary>
@@ -904,7 +1110,7 @@ public static class MetropolisSceneBuilder
 
       if(string.Equals(node.Status, "t3_linked_no_telemetry", StringComparison.OrdinalIgnoreCase))
       {
-         return new MetropolisHeroBinding(slot, displayName, "NO TELEMETRY", "standby", 0f, false, false, 0, "peer");
+         return new MetropolisHeroBinding(slot, displayName, "NO TELEMETRY", "standby", 0f, false, false, 0, "peer", IsStandby: true);
       }
 
       float cpu = Math.Clamp(node.CpuPercent, 0f, MaxPercent);
@@ -919,7 +1125,68 @@ public static class MetropolisSceneBuilder
       float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
-      return new MetropolisHeroBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, false, node.ActiveAgents, "peer");
+      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "peer");
+   }
+
+   /// <summary>
+   /// Constructs an online host <see cref="MetropolisHeroBinding"/> populated with honest normalized CPU, GPU, memory, network, SSD, and HDD telemetry.
+   /// </summary>
+   private static MetropolisHeroBinding CreateOnlineNodeBinding(
+      MetropolisHeroSlot slot,
+      string displayName,
+      string metricsLine,
+      string tone,
+      float loadFactor,
+      bool isBottlenecked,
+      NodeTelemetry node,
+      float cpu,
+      float? gpu,
+      string entityKind)
+   {
+      float cpuLoad = Math.Clamp(cpu / MaxPercent, 0f, 1f);
+      bool hasGpu = gpu.HasValue;
+      float gpuLoad = Math.Clamp((gpu ?? cpu) / MaxPercent, 0f, 1f);
+      float ramLoad = Math.Clamp(node.RamPercent / MaxPercent, 0f, 1f);
+      float ramTotalGb = MathF.Max(0f, node.RamTotalGb);
+      float ramActivity = Math.Clamp(MathF.Log2(1f + MathF.Max(0f, node.RamActivityMbps ?? 0f)) / RamActivityLogDivisor, 0f, 1f);
+      float netLinkGbps = MathF.Max(0f, node.NetLinkGbps ?? 0f);
+      float netRxActivity = Math.Clamp(MathF.Log2(1f + MathF.Max(0f, node.NetRxMbps ?? 0f)) / NetActivityLogDivisor, 0f, 1f);
+      float netTxActivity = Math.Clamp(MathF.Log2(1f + MathF.Max(0f, node.NetTxMbps ?? 0f)) / NetActivityLogDivisor, 0f, 1f);
+      float netActivity = MathF.Max(netRxActivity, netTxActivity);
+      float ssdTotalGb = MathF.Max(0f, node.SsdTotalGb ?? 0f);
+      float ssdUsedLoad = ssdTotalGb > 0f ? Math.Clamp((node.SsdUsedPercent ?? 0f) / MaxPercent, 0f, 1f) : 0f;
+      float ssdActivity = ssdTotalGb > 0f ? Math.Clamp(MathF.Log2(1f + MathF.Max(0f, node.SsdIoMbps ?? 0f)) / SsdActivityLogDivisor, 0f, 1f) : 0f;
+      float hddTotalGb = MathF.Max(0f, node.HddTotalGb ?? 0f);
+      float hddUsedLoad = hddTotalGb > 0f ? Math.Clamp((node.HddUsedPercent ?? 0f) / MaxPercent, 0f, 1f) : 0f;
+      float hddActivity = hddTotalGb > 0f ? Math.Clamp(MathF.Log2(1f + MathF.Max(0f, node.HddIoMbps ?? 0f)) / HddActivityLogDivisor, 0f, 1f) : 0f;
+
+      return new MetropolisHeroBinding(
+         slot,
+         displayName,
+         metricsLine,
+         tone,
+         loadFactor,
+         isBottlenecked,
+         IsOffline: false,
+         node.ActiveAgents,
+         entityKind,
+         cpuLoad,
+         gpuLoad,
+         hasGpu,
+         ramLoad,
+         ramTotalGb,
+         netLinkGbps,
+         netActivity,
+         ssdTotalGb,
+         ssdUsedLoad,
+         ssdActivity,
+         hddTotalGb,
+         hddUsedLoad,
+         hddActivity,
+         ramActivity,
+         netRxActivity,
+         netTxActivity,
+         IsStandby: false);
    }
 
    /// <summary>
@@ -1027,17 +1294,18 @@ public static class MetropolisSceneBuilder
          return;
       }
 
-      AddActiveFleetCitadel(mb, slot, ws);
+      AddActiveFleetCitadel(mb, binding, ws);
    }
 
    /// <summary>
-   /// Selects and builds the distinct architectural citadel silhouette assigned to an online fleet slot.
+   /// Selects and builds the distinct architectural citadel silhouette and hardware subsystem wings assigned to an online fleet slot.
    /// </summary>
    /// <param name="mb">Target mesh accumulator.</param>
-   /// <param name="slot">Scaled hero slot placement and dimensions.</param>
+   /// <param name="binding">Bound host telemetry and hardware specifications.</param>
    /// <param name="ws">Footprint width scale factor.</param>
-   private static void AddActiveFleetCitadel(MeshAccumulator mb, MetropolisHeroSlot slot, float ws)
+   private static void AddActiveFleetCitadel(MeshAccumulator mb, MetropolisHeroBinding binding, float ws)
    {
+      MetropolisHeroSlot slot = binding.Slot;
       float cx = slot.Position.X;
       float cz = slot.Position.Z;
       float id = slot.SlotIndex + 1;
@@ -1063,6 +1331,206 @@ public static class MetropolisSceneBuilder
       else
       {
          AddOuterRimTower(mb, id, role, cx, cz, h0, ws);
+      }
+
+      if(!binding.IsStandby && !string.Equals(binding.Tone, "standby", StringComparison.Ordinal))
+      {
+         AddHardwareSubsystemWings(mb, binding, id, role, ws);
+      }
+   }
+
+   /// <summary>
+   /// Returns whether the host reports real network link capacity or live RX/TX traffic warranting a rooftop comms array.
+   /// </summary>
+   private static bool HasNetworkArray(MetropolisHeroBinding binding) =>
+      binding.NetLinkGbps > 0f || binding.NetRxActivity > 0f || binding.NetTxActivity > 0f;
+
+   /// <summary>
+   /// Returns whether the host reports real installed RAM capacity warranting a +X Memory Bank Wing.
+   /// </summary>
+   private static bool HasMemoryWing(MetropolisHeroBinding binding) => binding.RamTotalGb > 0f;
+
+   /// <summary>
+   /// Computes the discrete tier count of the rooftop network comms array from link speed in Gbps.
+   /// </summary>
+   private static int ComputeNetworkArrayTiers(float netLinkGbps)
+   {
+      float linkNorm = Math.Clamp((MathF.Log2(MathF.Max(MinNetArrayLinkGbps, netLinkGbps)) - NetArrayLinkLogMin) / NetArrayLinkLogSpan, 0f, 1f);
+      return (int)MathF.Round(NetArrayMinTiers + (linkNorm * NetArrayTierSpan));
+   }
+
+   /// <summary>
+   /// Computes the discrete DIMM-blade fin count on the +X Memory Bank Wing from total RAM in GB.
+   /// </summary>
+   private static int ComputeMemoryBladeCount(float ramTotalGb)
+   {
+      float ramScale = Math.Clamp((MathF.Log2(MathF.Max(MemoryWingMinRamGb, ramTotalGb)) - MemoryWingMinRamLog) / MemoryWingRamLogSpan, 0f, 1f);
+      return (int)MathF.Round(MemoryWingBladeCountBase + (ramScale * MemoryWingBladeCountSpan));
+   }
+
+   /// <summary>
+   /// Computes shared world-space geometry parameters for the +X Memory Bank Wing used by both mesh building and ocean footprints.
+   /// </summary>
+   private static MemoryWingGeom ComputeMemoryWingGeometry(MetropolisHeroSlot slot, float baseHalfW, float ramTotalGb, float ws)
+   {
+      float ramScale = Math.Clamp((MathF.Log2(MathF.Max(MemoryWingMinRamGb, ramTotalGb)) - MemoryWingMinRamLog) / MemoryWingRamLogSpan, 0f, 1f);
+      float wingH = slot.Height * (MemoryWingMinHeightRatio + (ramScale * MemoryWingHeightRatioSpan));
+      float wingW = (MemoryWingBaseWidth + (ramScale * MemoryWingWidthSpan)) * ws;
+      float wingD = MemoryWingDepth * ws;
+      float cx = slot.Position.X + baseHalfW + (wingW * HalfFactor) - WingWallOverlap;
+      int blades = ComputeMemoryBladeCount(ramTotalGb);
+      return new MemoryWingGeom(cx, slot.Position.Z, wingW, wingH, wingD, blades);
+   }
+
+   /// <summary>
+   /// Computes shared world-space geometry parameters for the -X SSD Vault Pods used by both mesh building and ocean footprints.
+   /// </summary>
+   private static SsdVaultGeom ComputeSsdVaultGeometry(MetropolisHeroSlot slot, float baseHalfW, float ssdTotalGb, float ws)
+   {
+      float ssdScale = Math.Clamp((MathF.Log2(MathF.Max(SsdVaultMinGb, ssdTotalGb)) - SsdVaultMinLog) / SsdVaultLogSpan, 0f, 1f);
+      float primaryH = slot.Height * (SsdVaultMinHeightRatio + (ssdScale * SsdVaultHeightRatioSpan));
+      float secondaryH = primaryH * SsdVaultSecondaryHeightRatio;
+      float podW = (SsdVaultBaseWidth + (ssdScale * SsdVaultWidthSpan)) * ws;
+      float podD = SsdVaultPodDepth * ws;
+      float cx = slot.Position.X - baseHalfW - (podW * HalfFactor) + WingWallOverlap;
+      float zOff = SsdVaultPodOffsetZ * ws;
+      return new SsdVaultGeom(cx, podW, podD, zOff, primaryH, secondaryH);
+   }
+
+   /// <summary>
+   /// Computes shared world-space geometry parameters for rear -Z HDD Archive Silos used by both mesh building and ocean footprints.
+   /// </summary>
+   private static HddSiloGeom ComputeHddSiloGeometry(MetropolisHeroSlot slot, float baseHalfD, float hddTotalGb, float ws)
+   {
+      float hddScale = Math.Clamp((MathF.Log2(MathF.Max(HddSiloMinGb, hddTotalGb)) - HddSiloMinLog) / HddSiloLogSpan, 0f, 1f);
+      float siloH = slot.Height * (HddSiloMinHeightRatio + (hddScale * HddSiloHeightRatioSpan));
+      float siloR = (HddSiloBaseRadius + (hddScale * HddSiloRadiusSpan)) * ws;
+      float cz = slot.Position.Z - baseHalfD - siloR + WingWallOverlap;
+      bool isTwin = hddTotalGb >= HddSiloTwinThresholdGb;
+      return new HddSiloGeom(isTwin, cz, siloR, siloH, HddSiloTwinOffsetX * ws);
+   }
+
+   /// <summary>
+   /// Attaches architectural Network Comms Array, Memory Bank Wing, SSD Vault Pods, and optional HDD Archive Silos scaled to reported host capabilities.
+   /// </summary>
+   private static void AddHardwareSubsystemWings(MeshAccumulator mb, MetropolisHeroBinding binding, float id, float role, float ws)
+   {
+      MetropolisHeroSlot slot = binding.Slot;
+      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, isOffline: false, ws);
+      if(HasNetworkArray(binding))
+      {
+         AddNetworkCommsArray(mb, slot, binding.NetLinkGbps, id, role, ws);
+      }
+
+      if(HasMemoryWing(binding))
+      {
+         AddMemoryBankWing(mb, slot, baseHalfW, binding.RamTotalGb, id, role, ws);
+      }
+
+      if(binding.SsdTotalGb > 0f)
+      {
+         AddSsdVaultPods(mb, slot, baseHalfW, binding.SsdTotalGb, id, role, ws);
+      }
+
+      if(binding.HddTotalGb > 0f)
+      {
+         AddHddArchiveSilos(mb, slot, baseHalfD, binding.HddTotalGb, id, role, ws);
+      }
+   }
+
+   /// <summary>
+   /// Builds the rooftop phased-array Network Communications Crown scaled by reported link capability in Gbps.
+   /// </summary>
+   private static void AddNetworkCommsArray(MeshAccumulator mb, MetropolisHeroSlot slot, float netLinkGbps, float id, float role, float ws)
+   {
+      float linkNorm = Math.Clamp((MathF.Log2(MathF.Max(MinNetArrayLinkGbps, netLinkGbps)) - NetArrayLinkLogMin) / NetArrayLinkLogSpan, 0f, 1f);
+      float arrayH = (NetArrayMinHeight + (linkNorm * NetArrayHeightSpan)) * Math.Clamp(ws, MinWidthScale, MaxWidthScale);
+      float cx = slot.Position.X;
+      float cz = slot.Position.Z + (NetArrayOffsetZ * ws);
+      float baseY = slot.Height;
+
+      mb.AddNormalizedBox(cx, baseY, cz, NetArrayMastWidth * ws, arrayH, NetArrayMastWidth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeNetworkArray, 0f, 1f);
+
+      float finH = arrayH * NetArrayFinHeightRatio;
+      float finOff = NetArrayFinOffset * ws;
+      mb.AddNormalizedBox(cx - finOff, baseY, cz, NetArrayFinWidth * ws, finH, NetArrayFinDepth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeStructuralTrim, 0f, NetArrayFinHeightRatio);
+      mb.AddNormalizedBox(cx + finOff, baseY, cz, NetArrayFinWidth * ws, finH, NetArrayFinDepth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeStructuralTrim, 0f, NetArrayFinHeightRatio);
+
+      int tiers = ComputeNetworkArrayTiers(netLinkGbps);
+      for(int t = 0; t < tiers; t++)
+      {
+         float vFrac = (t + 1f) / (tiers + 1f);
+         float dishSize = MathF.Max(NetArrayDishMinSize, NetArrayBaseDishSize - (t * NetArrayDishStepTaper)) * ws;
+         float dishY = baseY + (vFrac * arrayH);
+         mb.AddNormalizedBox(cx, dishY, cz, dishSize, NetArrayDishThickness, dishSize, id, role, slot.Height, PartTypeNetworkArray, PartTypeNetworkArray, vFrac, MathF.Min(1f, vFrac + 0.08f));
+      }
+   }
+
+   /// <summary>
+   /// Builds the +X side Memory Bank Monolith Wing with DIMM-blade structural fins and a bottom-to-top normalized RAM gauge core.
+   /// </summary>
+   private static void AddMemoryBankWing(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ramTotalGb, float id, float role, float ws)
+   {
+      MemoryWingGeom geom = ComputeMemoryWingGeometry(slot, baseHalfW, ramTotalGb, ws);
+      mb.AddNormalizedBox(geom.CenterX, 0f, geom.CenterZ, geom.Width, geom.Height, geom.Depth, id, role, slot.Height, PartTypeMemoryWing, RoofTypeStructural, 0f, 1f);
+      mb.AddBox(geom.CenterX, geom.Height, geom.CenterZ, geom.Width * 0.88f, MemoryWingCapHeight, geom.Depth * 0.92f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+
+      float bladeX = geom.CenterX + (geom.Width * HalfFactor) + (MemoryWingBladeOutset * HalfFactor);
+      float bladeW = MemoryWingBladeWidth * ws;
+      for(int b = 0; b < geom.BladeCount; b++)
+      {
+         float t = geom.BladeCount > 1 ? ((float)b / (geom.BladeCount - 1)) - HalfFactor : 0f;
+         float bz = geom.CenterZ + (t * (geom.Depth - bladeW));
+         mb.AddBox(bladeX, 0f, bz, MemoryWingBladeOutset + bladeW, geom.Height, bladeW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      }
+   }
+
+   /// <summary>
+   /// Builds the -X side angular SSD/NVMe Solid-State Vault Pods scaled by total flash storage capacity.
+   /// </summary>
+   private static void AddSsdVaultPods(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ssdTotalGb, float id, float role, float ws)
+   {
+      SsdVaultGeom geom = ComputeSsdVaultGeometry(slot, baseHalfW, ssdTotalGb, ws);
+      mb.AddNormalizedBox(geom.CenterX, 0f, slot.Position.Z + geom.ZOffset, geom.PodWidth, geom.PrimaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+      mb.AddNormalizedBox(geom.CenterX, 0f, slot.Position.Z - geom.ZOffset, geom.PodWidth * 0.92f, geom.SecondaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+
+      float collarW = geom.PodWidth + (SsdVaultCollarOutset * ws);
+      float collarD = geom.PodDepth + (SsdVaultCollarOutset * ws);
+      mb.AddBox(geom.CenterX, geom.PrimaryHeight * SsdVaultCollarMidRatio, slot.Position.Z + geom.ZOffset, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.PrimaryHeight, slot.Position.Z + geom.ZOffset, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.SecondaryHeight, slot.Position.Z - geom.ZOffset, collarW * 0.92f, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+   }
+
+   /// <summary>
+   /// Builds one or twin rear (-Z) octagonal HDD Archive Silos banded with structural rings for hosts equipped with spinning disk arrays.
+   /// </summary>
+   private static void AddHddArchiveSilos(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfD, float hddTotalGb, float id, float role, float ws)
+   {
+      HddSiloGeom geom = ComputeHddSiloGeometry(slot, baseHalfD, hddTotalGb, ws);
+      if(geom.IsTwin)
+      {
+         AddSingleHddSilo(mb, slot.Position.X - geom.TwinOffsetX, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height);
+         AddSingleHddSilo(mb, slot.Position.X + geom.TwinOffsetX, geom.CenterZ, geom.Radius * HddSiloTwinSecondScale, geom.Height * HddSiloTwinSecondScale, id, role, slot.Height);
+      }
+      else
+      {
+         AddSingleHddSilo(mb, slot.Position.X, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height);
+      }
+   }
+
+   /// <summary>
+   /// Emits a single octagonal HDD platter silo with non-coplanar horizontal structural steel banding rings.
+   /// </summary>
+   private static void AddSingleHddSilo(MeshAccumulator mb, float cx, float cz, float radius, float height, float id, float role, float towerH)
+   {
+      mb.AddOctagonalSilo(cx, 0f, cz, radius, height, HddSiloSides, id, role, towerH, PartTypeHddSilo, RoofTypeStructural);
+      for(int b = 0; b < s_hddSiloBandFractions.Length; b++)
+      {
+         float by = MathF.Min(height - HddSiloBandHeight - 0.12f, height * s_hddSiloBandFractions[b]);
+         if(by > 0f)
+         {
+            mb.AddOctagonalSilo(cx, by, cz, radius + HddSiloBandOutset, HddSiloBandHeight, HddSiloSides, id, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
+         }
       }
    }
 
@@ -1866,6 +2334,41 @@ public static class MetropolisSceneBuilder
       float Size);
 
    /// <summary>
+   /// Shared geometry descriptor for a host's +X Memory Bank Wing.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct MemoryWingGeom(
+      float CenterX,
+      float CenterZ,
+      float Width,
+      float Height,
+      float Depth,
+      int BladeCount);
+
+   /// <summary>
+   /// Shared geometry descriptor for a host's -X SSD/NVMe Vault Pods.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct SsdVaultGeom(
+      float CenterX,
+      float PodWidth,
+      float PodDepth,
+      float ZOffset,
+      float PrimaryHeight,
+      float SecondaryHeight);
+
+   /// <summary>
+   /// Shared geometry descriptor for a host's rear -Z HDD Archive Silo array.
+   /// </summary>
+   [StructLayout(LayoutKind.Auto)]
+   private readonly record struct HddSiloGeom(
+      bool IsTwin,
+      float CenterZ,
+      float Radius,
+      float Height,
+      float TwinOffsetX);
+
+   /// <summary>
    /// Blueprint descriptor for a rooftop spire antenna mast.
    /// </summary>
    [StructLayout(LayoutKind.Auto)]
@@ -2019,6 +2522,81 @@ public static class MetropolisSceneBuilder
          AddQuad(new(cx + hw0, y0, cz + hd0), new(cx + hw0, y0, cz - hd0), new(cx + hw1, y1, cz - hd1), new(cx + hw1, y1, cz + hd1), nR, 0f, y0, d0, y1, bldId, role, towerH, partType);
          AddQuad(new(cx - hw0, y0, cz - hd0), new(cx - hw0, y0, cz + hd0), new(cx - hw1, y1, cz + hd1), new(cx - hw1, y1, cz - hd1), nL, 0f, y0, d0, y1, bldId, role, towerH, partType);
          AddQuad(new(cx - hw1, y1, cz + hd1), new(cx + hw1, y1, cz + hd1), new(cx + hw1, y1, cz - hd1), new(cx - hw1, y1, cz - hd1), Vector3.UnitY, 0f, 0f, w1, d1, bldId, role, towerH, roofType);
+      }
+
+      /// <summary>
+      /// Appends a box whose vertical UV coordinate runs strictly from <paramref name="vMin"/> at the base to <paramref name="vMax"/> at the top
+      /// so hardware-subsystem shaders can evaluate exact bottom-to-top fill gauges and signal waves.
+      /// </summary>
+      public void AddNormalizedBox(
+         float cx,
+         float y0,
+         float cz,
+         float w,
+         float h,
+         float d,
+         float bldId,
+         float role,
+         float towerH,
+         float partType,
+         float roofType,
+         float vMin,
+         float vMax)
+      {
+         float hw = w * HalfFactor;
+         float hd = d * HalfFactor;
+         float y1 = y0 + h;
+
+         AddQuad(new(cx - hw, y0, cz + hd), new(cx + hw, y0, cz + hd), new(cx + hw, y1, cz + hd), new(cx - hw, y1, cz + hd), Vector3.UnitZ, 0f, vMin, 1f, vMax, bldId, role, towerH, partType);
+         AddQuad(new(cx + hw, y0, cz - hd), new(cx - hw, y0, cz - hd), new(cx - hw, y1, cz - hd), new(cx + hw, y1, cz - hd), -Vector3.UnitZ, 0f, vMin, 1f, vMax, bldId, role, towerH, partType);
+         AddQuad(new(cx + hw, y0, cz + hd), new(cx + hw, y0, cz - hd), new(cx + hw, y1, cz - hd), new(cx + hw, y1, cz + hd), Vector3.UnitX, 0f, vMin, 1f, vMax, bldId, role, towerH, partType);
+         AddQuad(new(cx - hw, y0, cz - hd), new(cx - hw, y0, cz + hd), new(cx - hw, y1, cz + hd), new(cx - hw, y1, cz - hd), -Vector3.UnitX, 0f, vMin, 1f, vMax, bldId, role, towerH, partType);
+         AddQuad(new(cx - hw, y1, cz + hd), new(cx + hw, y1, cz + hd), new(cx + hw, y1, cz - hd), new(cx - hw, y1, cz - hd), Vector3.UnitY, 0f, vMax, 1f, vMax, bldId, role, towerH, roofType);
+      }
+
+      /// <summary>
+      /// Appends an N-sided cylindrical archive silo with azimuth-wrapped <c>uv.x</c> and bottom-to-top normalized <c>uv.y</c> in [0, 1].
+      /// </summary>
+      public void AddOctagonalSilo(
+         float cx,
+         float y0,
+         float cz,
+         float radius,
+         float height,
+         int sides,
+         float bldId,
+         float role,
+         float towerH,
+         float partType,
+         float roofType)
+      {
+         float y1 = y0 + height;
+         var topCenter = new Vector3(cx, y1, cz);
+         var roofMeta = new Vector4(bldId, role, towerH, roofType);
+
+         for(int i = 0; i < sides; i++)
+         {
+            float u0 = (float)i / sides;
+            float u1 = (float)(i + 1) / sides;
+            float a0 = u0 * FullCircleRadians;
+            float a1 = u1 * FullCircleRadians;
+            float midA = (a0 + a1) * HalfFactor;
+
+            var p0 = new Vector3(cx + (MathF.Cos(a0) * radius), y0, cz + (MathF.Sin(a0) * radius));
+            var p1 = new Vector3(cx + (MathF.Cos(a1) * radius), y0, cz + (MathF.Sin(a1) * radius));
+            var p2 = new Vector3(p1.X, y1, p1.Z);
+            var p3 = new Vector3(p0.X, y1, p0.Z);
+            var n = new Vector3(MathF.Cos(midA), 0f, MathF.Sin(midA));
+            AddQuad(p1, p0, p3, p2, n, u1, 0f, u0, 1f, bldId, role, towerH, partType);
+
+            uint capBase = (uint)_vertices.Count;
+            _vertices.Add(new MetropolisVertex(topCenter, Vector3.UnitY, new Vector2(HalfFactor, 1f), roofMeta));
+            _vertices.Add(new MetropolisVertex(p2, Vector3.UnitY, new Vector2(u1, 1f), roofMeta));
+            _vertices.Add(new MetropolisVertex(p3, Vector3.UnitY, new Vector2(u0, 1f), roofMeta));
+            _indices.Add(capBase);
+            _indices.Add(capBase + QuadIndex1);
+            _indices.Add(capBase + QuadIndex2);
+         }
       }
 
       /// <summary>

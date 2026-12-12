@@ -89,12 +89,35 @@ APPLE_API_KEY_PATH="${APPLE_API_KEY_PATH:-}"
 APPLE_API_KEY_ID="${APPLE_API_KEY_ID:-}"
 APPLE_API_ISSUER_ID="${APPLE_API_ISSUER_ID:-}"
 REQUIRE_SIGNING="${REQUIRE_SIGNING:-0}"
+REQUIRE_NOTARIZATION="${REQUIRE_NOTARIZATION:-0}"
 
 if [[ "$REQUIRE_SIGNING" == "1" || "$REQUIRE_SIGNING" == "true" ]]; then
    if [[ -z "$APPLE_SIGN_IDENTITY" || -z "$APPLE_INSTALLER_IDENTITY" ]]; then
       echo "Error: REQUIRE_SIGNING is enabled but APPLE_SIGN_IDENTITY or APPLE_INSTALLER_IDENTITY is unset." >&2
       exit 1
    fi
+fi
+
+HAS_NOTARY_CREDS=0
+if [[ -n "$APPLE_NOTARY_PROFILE" ]] || [[ -n "$APPLE_API_KEY_PATH" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER_ID" ]]; then
+   HAS_NOTARY_CREDS=1
+fi
+
+if [[ "$REQUIRE_NOTARIZATION" == "1" || "$REQUIRE_NOTARIZATION" == "true" ]]; then
+   if [[ "$HAS_NOTARY_CREDS" != "1" ]]; then
+      echo "Error: REQUIRE_NOTARIZATION is enabled but neither APPLE_NOTARY_PROFILE nor APPLE_API_KEY_PATH/ID/ISSUER_ID is configured." >&2
+      exit 1
+   fi
+   if [[ -z "$APPLE_SIGN_IDENTITY" || -z "$APPLE_INSTALLER_IDENTITY" ]]; then
+      echo "Error: REQUIRE_NOTARIZATION requires Developer ID Application and Installer signing identities." >&2
+      exit 1
+   fi
+fi
+
+if [[ -z "$APPLE_SIGN_IDENTITY" || -z "$APPLE_INSTALLER_IDENTITY" ]]; then
+   echo "WARNING: Building UNSIGNED macOS artifacts (set APPLE_SIGN_IDENTITY, APPLE_INSTALLER_IDENTITY, and REQUIRE_SIGNING=1 for Developer ID distribution)." >&2
+elif [[ "$HAS_NOTARY_CREDS" != "1" ]]; then
+   echo "WARNING: Building signed but UNNOTARIZED macOS artifacts (set APPLE_NOTARY_PROFILE or APPLE_API_* and REQUIRE_NOTARIZATION=1 for Gatekeeper notarization)." >&2
 fi
 
 # Optionally sign daemon and app/saver bundles with Developer ID Application (Hardened Runtime + secure timestamp)

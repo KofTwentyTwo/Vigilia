@@ -57,9 +57,17 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private const int OceanGridCells = 160;
    private const float OceanGridLinearWeight = 0.34f;
    private const float OceanGridCubicWeight = 0.66f;
-   private const int MaxBuildingFootprints = 16;
+   private const int MaxBuildingFootprints = 32;
+   private const int MaxHeroTelemetrySlots = 8;
+   private const float NoGpuSentinel = -1.0f;
    private const float FleetLoadRiseRate = 1.25f;
    private const float FleetLoadDecayRate = 0.65f;
+   private const float OceanWaveSpeedCalm = 0.52f;
+   private const float OceanWaveSpeedStorm = 1.95f;
+   private const float OceanSurfSpeedCalm = 0.65f;
+   private const float OceanSurfSpeedStorm = 1.85f;
+   private const float OceanFogSpeedCalm = 0.55f;
+   private const float OceanFogSpeedStorm = 1.65f;
    private const int ConstantBufferAlignMask = 15;
    private const uint PreferredMsaaSampleCount = 2u;
    private const uint SingleSampleCount = 1u;
@@ -609,8 +617,14 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private int _activePacketCount;
    private readonly float[] _smoothedHot = new float[MaxTrackedHeroSlots];
    private readonly Vector4[] _buildingFootprints = new Vector4[MaxBuildingFootprints];
+   private readonly Vector4[] _heroTelemetryA = new Vector4[MaxHeroTelemetrySlots];
+   private readonly Vector4[] _heroTelemetryB = new Vector4[MaxHeroTelemetrySlots];
+   private readonly Vector4[] _heroTelemetryC = new Vector4[MaxHeroTelemetrySlots];
    private int _activeFootprintCount;
    private float _smoothedFleetLoad;
+   private float _oceanWaveClock;
+   private float _oceanSurfClock;
+   private float _oceanFogClock;
    private float _lastElapsedSeconds = UnsetElapsedSeconds;
    private long _lastFpsTimestamp;
    private double _smoothedFps;
@@ -943,7 +957,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       MetropolisThemeColors theme = palette.ToMetropolisColors();
 
       IReadOnlyList<MetropolisHeroBinding> heroBindings = ResolveCachedHeroBindings(snapshot, redacted, forceBottleneckSpike);
-      UpdateSmoothedThermalEnvelopes(heroBindings, elapsedSeconds, spikeAmp);
+      UpdateSmoothedThermalEnvelopes(snapshot, heroBindings, elapsedSeconds, spikeAmp);
       _activeFootprintCount = MetropolisSceneBuilder.PackBuildingFootprints(heroBindings, _buildingFootprints);
       EnsureDynamicWorld(heroBindings);
       UpdateDynamicPackets(heroBindings, elapsedSeconds, theme, spikeAmp, nightFactor);
@@ -1583,6 +1597,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetShaderResource(0, null!);
    }
 
+
    /// <summary>
    /// Renders all procedural fleet towers, skyline buildings, and suspended optical rail chassis with PBR and interior mapping.
    /// </summary>
@@ -1602,6 +1617,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.VSSetShader(_buildingVs);
       _context.PSSetShader(_buildingPs);
 
+      PackHeroTelemetryArrays(heroBindings);
       var bldData = new BuildingConstants
       {
          VP = vp,
@@ -1631,6 +1647,10 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             GetSmoothedHot(HeroSlotOfflineLattice),
             0f,
             0f),
+         OceanClocks = new Vector4(_oceanWaveClock, _oceanSurfClock, _oceanFogClock, time),
+         TelemetryA = HeroTelemetryBlock.FromSpan(_heroTelemetryA),
+         TelemetryB = HeroTelemetryBlock.FromSpan(_heroTelemetryB),
+         TelemetryC = HeroTelemetryBlock.FromSpan(_heroTelemetryC),
       };
       _context.UpdateSubresource(in bldData, _buildingCb);
       _context.VSSetConstantBuffer(0, _buildingCb);
@@ -1647,6 +1667,41 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       }
 
       _context.PSSetShaderResource(0, null!);
+   }
+
+   /// <summary>
+   /// Packs per-host CPU, GPU, memory, directional network RX/TX, standby state, SSD, and HDD normalized telemetry vectors for up to 8 fleet citadel slots.
+   /// </summary>
+   private void PackHeroTelemetryArrays(IReadOnlyList<MetropolisHeroBinding> heroBindings)
+   {
+      Array.Clear(_heroTelemetryA);
+      Array.Clear(_heroTelemetryB);
+      Array.Clear(_heroTelemetryC);
+      for(int i = 0; i < heroBindings.Count; i++)
+      {
+         MetropolisHeroBinding b = heroBindings[i];
+         int slotIdx = b.Slot.SlotIndex;
+         if(b.IsSatellite || slotIdx < 0 || slotIdx >= MaxHeroTelemetrySlots)
+         {
+            continue;
+         }
+
+         _heroTelemetryA[slotIdx] = new Vector4(
+            b.CpuLoad,
+            b.HasGpu ? b.GpuLoad : NoGpuSentinel,
+            b.RamLoad,
+            b.RamActivity);
+         _heroTelemetryB[slotIdx] = new Vector4(
+            b.NetRxActivity,
+            b.NetTxActivity,
+            b.IsStandby ? 1.0f : 0.0f,
+            0f);
+         _heroTelemetryC[slotIdx] = new Vector4(
+            b.SsdUsedLoad,
+            b.SsdActivity,
+            b.HddUsedLoad,
+            b.HddActivity);
+      }
    }
 
    /// <summary>
@@ -1677,6 +1732,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Secondary = new Vector4(theme.Secondary, 1f),
          Amber = new Vector4(theme.Amber, 1f),
          Crimson = new Vector4(theme.Crimson, 1f),
+         OceanClocks = new Vector4(_oceanWaveClock, _oceanSurfClock, _oceanFogClock, time),
          Footprints = BuildingFootprintBlock.FromSpan(_buildingFootprints),
       };
       _context.UpdateSubresource(in floorData, _floorCb);
@@ -1797,6 +1853,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
 
       _context.PSSetShaderResource(0, null!);
    }
+
 
    /// <summary>
    /// Draws animated thermal shockwave rings around bottlenecked or heavily loaded hero towers without per-frame heap allocations.
@@ -1930,23 +1987,35 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    }
 
    /// <summary>
-   /// Smoothly integrates per-slot thermal envelopes with asymmetric warmup and cooldown time constants.
+   /// Smoothly integrates per-slot thermal envelopes, full-fleet ocean roughness, and monotonic wave/surf/fog phase clocks.
    /// </summary>
-   private void UpdateSmoothedThermalEnvelopes(IReadOnlyList<MetropolisHeroBinding> bindings, float elapsedSeconds, float spikeAmp)
+   private void UpdateSmoothedThermalEnvelopes(
+      VigiliaSnapshot? snapshot,
+      IReadOnlyList<MetropolisHeroBinding> bindings,
+      float elapsedSeconds,
+      float spikeAmp)
    {
-      bool isFirstFrame = _lastElapsedSeconds < 0f;
+      bool isFirstFrame = _lastElapsedSeconds < 0f || elapsedSeconds < _lastElapsedSeconds;
       float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, ThermalMaxDeltaSeconds);
       _lastElapsedSeconds = elapsedSeconds;
 
-      float targetFleetLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp);
+      float targetFleetLoad = snapshot is not null
+         ? MetropolisSceneBuilder.ComputeAggregateFleetLoad(snapshot, spikeAmp)
+         : MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp);
       if(isFirstFrame)
       {
          _smoothedFleetLoad = targetFleetLoad;
+         _oceanWaveClock = elapsedSeconds * float.Lerp(OceanWaveSpeedCalm, OceanWaveSpeedStorm, _smoothedFleetLoad);
+         _oceanSurfClock = elapsedSeconds * float.Lerp(OceanSurfSpeedCalm, OceanSurfSpeedStorm, _smoothedFleetLoad);
+         _oceanFogClock = elapsedSeconds * float.Lerp(OceanFogSpeedCalm, OceanFogSpeedStorm, _smoothedFleetLoad);
       }
       else
       {
          float seaRate = targetFleetLoad > _smoothedFleetLoad ? FleetLoadRiseRate : FleetLoadDecayRate;
          _smoothedFleetLoad += (targetFleetLoad - _smoothedFleetLoad) * (1.0f - MathF.Exp(-dt * seaRate));
+         _oceanWaveClock += dt * float.Lerp(OceanWaveSpeedCalm, OceanWaveSpeedStorm, _smoothedFleetLoad);
+         _oceanSurfClock += dt * float.Lerp(OceanSurfSpeedCalm, OceanSurfSpeedStorm, _smoothedFleetLoad);
+         _oceanFogClock += dt * float.Lerp(OceanFogSpeedCalm, OceanFogSpeedStorm, _smoothedFleetLoad);
       }
 
       Span<float> targets = stackalloc float[MaxTrackedHeroSlots];
@@ -2057,6 +2126,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.Draw(FullscreenTriangleVertexCount, 0);
       _context.PSSetShaderResource(0, null!);
    }
+
 
    /// <summary>
    /// Refreshes the cached Direct2D roaming overlay bitmap and callout/chrome sprite atlas at ~2.2 Hz or immediately on state changes.
@@ -4343,6 +4413,37 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    }
 
    /// <summary>
+   /// Blittable 8-entry constant-buffer block carrying per-host live hardware telemetry vectors for fleet slots 0..7.
+   /// </summary>
+   [StructLayout(LayoutKind.Sequential)]
+   private struct HeroTelemetryBlock
+   {
+      public Vector4 S0;
+      public Vector4 S1;
+      public Vector4 S2;
+      public Vector4 S3;
+      public Vector4 S4;
+      public Vector4 S5;
+      public Vector4 S6;
+      public Vector4 S7;
+
+      /// <summary>
+      /// Copies up to 8 telemetry vectors from <paramref name="source"/> into a sequential constant-buffer block.
+      /// </summary>
+      public static HeroTelemetryBlock FromSpan(ReadOnlySpan<Vector4> source) => new()
+      {
+         S0 = source.Length > 0 ? source[0] : Vector4.Zero,
+         S1 = source.Length > 1 ? source[1] : Vector4.Zero,
+         S2 = source.Length > 2 ? source[2] : Vector4.Zero,
+         S3 = source.Length > 3 ? source[3] : Vector4.Zero,
+         S4 = source.Length > 4 ? source[4] : Vector4.Zero,
+         S5 = source.Length > 5 ? source[5] : Vector4.Zero,
+         S6 = source.Length > 6 ? source[6] : Vector4.Zero,
+         S7 = source.Length > 7 ? source[7] : Vector4.Zero,
+      };
+   }
+
+   /// <summary>
    /// GPU constant buffer payload for the PBR and interior-mapped building shaders.
    /// </summary>
    [StructLayout(LayoutKind.Sequential)]
@@ -4363,13 +4464,17 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 HeroLoads0;
       public Vector4 HeroLoads1;
       public Vector4 HeroBottleneckB;
+      public Vector4 OceanClocks;
+      public HeroTelemetryBlock TelemetryA;
+      public HeroTelemetryBlock TelemetryB;
+      public HeroTelemetryBlock TelemetryC;
    }
 
    /// <summary>
-   /// Blittable 16-entry constant-buffer block carrying world-space building base footprints <c>(cx, cz, halfW, halfD)</c>.
+   /// Blittable 16-entry footprint half-block used to compose the 32-primitive <see cref="BuildingFootprintBlock"/>.
    /// </summary>
    [StructLayout(LayoutKind.Sequential)]
-   private struct BuildingFootprintBlock
+   private struct FootprintHalfBlock
    {
       public Vector4 F0;
       public Vector4 F1;
@@ -4389,26 +4494,45 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 F15;
 
       /// <summary>
-      /// Copies up to 16 footprint vectors from <paramref name="source"/> into a sequential constant-buffer block.
+      /// Copies up to 16 footprint vectors starting at <paramref name="offset"/> into a sequential constant-buffer half-block.
+      /// </summary>
+      public static FootprintHalfBlock FromSpan(ReadOnlySpan<Vector4> source, int offset) => new()
+      {
+         F0 = source.Length > offset + 0 ? source[offset + 0] : Vector4.Zero,
+         F1 = source.Length > offset + 1 ? source[offset + 1] : Vector4.Zero,
+         F2 = source.Length > offset + 2 ? source[offset + 2] : Vector4.Zero,
+         F3 = source.Length > offset + 3 ? source[offset + 3] : Vector4.Zero,
+         F4 = source.Length > offset + 4 ? source[offset + 4] : Vector4.Zero,
+         F5 = source.Length > offset + 5 ? source[offset + 5] : Vector4.Zero,
+         F6 = source.Length > offset + 6 ? source[offset + 6] : Vector4.Zero,
+         F7 = source.Length > offset + 7 ? source[offset + 7] : Vector4.Zero,
+         F8 = source.Length > offset + 8 ? source[offset + 8] : Vector4.Zero,
+         F9 = source.Length > offset + 9 ? source[offset + 9] : Vector4.Zero,
+         F10 = source.Length > offset + 10 ? source[offset + 10] : Vector4.Zero,
+         F11 = source.Length > offset + 11 ? source[offset + 11] : Vector4.Zero,
+         F12 = source.Length > offset + 12 ? source[offset + 12] : Vector4.Zero,
+         F13 = source.Length > offset + 13 ? source[offset + 13] : Vector4.Zero,
+         F14 = source.Length > offset + 14 ? source[offset + 14] : Vector4.Zero,
+         F15 = source.Length > offset + 15 ? source[offset + 15] : Vector4.Zero,
+      };
+   }
+
+   /// <summary>
+   /// Blittable 32-entry constant-buffer block carrying exact world-space tower, wing, and silo footprints.
+   /// </summary>
+   [StructLayout(LayoutKind.Sequential)]
+   private struct BuildingFootprintBlock
+   {
+      public FootprintHalfBlock Lo;
+      public FootprintHalfBlock Hi;
+
+      /// <summary>
+      /// Copies up to 32 footprint vectors from <paramref name="source"/> into a sequential constant-buffer block.
       /// </summary>
       public static BuildingFootprintBlock FromSpan(ReadOnlySpan<Vector4> source) => new()
       {
-         F0 = source.Length > 0 ? source[0] : Vector4.Zero,
-         F1 = source.Length > 1 ? source[1] : Vector4.Zero,
-         F2 = source.Length > 2 ? source[2] : Vector4.Zero,
-         F3 = source.Length > 3 ? source[3] : Vector4.Zero,
-         F4 = source.Length > 4 ? source[4] : Vector4.Zero,
-         F5 = source.Length > 5 ? source[5] : Vector4.Zero,
-         F6 = source.Length > 6 ? source[6] : Vector4.Zero,
-         F7 = source.Length > 7 ? source[7] : Vector4.Zero,
-         F8 = source.Length > 8 ? source[8] : Vector4.Zero,
-         F9 = source.Length > 9 ? source[9] : Vector4.Zero,
-         F10 = source.Length > 10 ? source[10] : Vector4.Zero,
-         F11 = source.Length > 11 ? source[11] : Vector4.Zero,
-         F12 = source.Length > 12 ? source[12] : Vector4.Zero,
-         F13 = source.Length > 13 ? source[13] : Vector4.Zero,
-         F14 = source.Length > 14 ? source[14] : Vector4.Zero,
-         F15 = source.Length > 15 ? source[15] : Vector4.Zero,
+         Lo = FootprintHalfBlock.FromSpan(source, 0),
+         Hi = FootprintHalfBlock.FromSpan(source, 16),
       };
    }
 
@@ -4429,6 +4553,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 Secondary;
       public Vector4 Amber;
       public Vector4 Crimson;
+      public Vector4 OceanClocks;
       public BuildingFootprintBlock Footprints;
    }
 

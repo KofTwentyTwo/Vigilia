@@ -26,7 +26,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $SemVerCorePattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
-$SemVerTagPattern = '^v(?<base>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))(?:-(?<pre>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$'
+$SemVerTagPattern = '^v(?<base>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))(?:-(?<pre>(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -63,14 +63,31 @@ function Get-ManifestVersion {
 $cargoVersion = Get-ManifestVersion -RelativePath "daemon/Cargo.toml" -Pattern '(?m)^version\s*=\s*"([^"]+)"' -Label "Rust Cargo.toml"
 $windowsVersion = Get-ManifestVersion -RelativePath "windows/Directory.Build.props" -Pattern '<VersionPrefix>([^<]+)</VersionPrefix>' -Label "Windows Directory.Build.props"
 $macosVersion = Get-ManifestVersion -RelativePath "macos/project.yml" -Pattern '(?m)^\s*MARKETING_VERSION:\s*"?([^"\r\n]+)"?' -Label "macOS project.yml"
+$readmeVersion = Get-ManifestVersion -RelativePath "README.md" -Pattern '\|\s*\*\*Version\*\*\s*\|\s*`([^`]+)`\s*\|' -Label "README.md"
+$installWinVersion = Get-ManifestVersion -RelativePath "docs/INSTALL.md" -Pattern 'Vigilia-([0-9A-Za-z.-]+)-Windows-Setup\.exe' -Label "docs/INSTALL.md (Windows)"
+$installMacVersion = Get-ManifestVersion -RelativePath "docs/INSTALL.md" -Pattern 'Vigilia-([0-9A-Za-z.-]+)-macOS\.pkg' -Label "docs/INSTALL.md (macOS)"
 
-Write-Host "Manifest versions:"
+$changelogPath = Join-Path $repoRoot "CHANGELOG.md"
+if (-not (Test-Path -LiteralPath $changelogPath)) {
+   throw "Missing CHANGELOG.md."
+}
+$changelogContent = Get-Content -LiteralPath $changelogPath -Raw
+$changelogPattern = "(?m)^## \[$([regex]::Escape($cargoVersion))\]"
+if (-not [regex]::IsMatch($changelogContent, $changelogPattern)) {
+   throw "CHANGELOG.md does not contain a release heading '## [$cargoVersion]'."
+}
+
+Write-Host "Manifest & documentation versions:"
 Write-Host "  daemon/Cargo.toml             : $cargoVersion"
 Write-Host "  windows/Directory.Build.props : $windowsVersion"
 Write-Host "  macos/project.yml             : $macosVersion"
+Write-Host "  README.md                     : $readmeVersion"
+Write-Host "  docs/INSTALL.md (Windows)     : $installWinVersion"
+Write-Host "  docs/INSTALL.md (macOS)       : $installMacVersion"
+Write-Host "  CHANGELOG.md                  : ## [$cargoVersion] present"
 
-if ($cargoVersion -ne $windowsVersion -or $cargoVersion -ne $macosVersion) {
-   throw "Version mismatch across manifests: Cargo=$cargoVersion, Windows=$windowsVersion, macOS=$macosVersion. Keep all manifests aligned before releasing."
+if ($cargoVersion -ne $windowsVersion -or $cargoVersion -ne $macosVersion -or $cargoVersion -ne $readmeVersion -or $cargoVersion -ne $installWinVersion -or $cargoVersion -ne $installMacVersion) {
+   throw "Version mismatch across manifests/docs: Cargo=$cargoVersion, Windows=$windowsVersion, macOS=$macosVersion, README=$readmeVersion, INSTALL(Win)=$installWinVersion, INSTALL(macOS)=$installMacVersion. Keep all versions aligned before releasing."
 }
 
 $resolvedVersion = $cargoVersion

@@ -148,6 +148,9 @@ pub struct NodeTelemetry {
    pub ram_used_gb: f32,
    /// Total RAM in gigabytes.
    pub ram_total_gb: f32,
+   /// Live memory working-set churn rate in MB/s (`|Δram_used| / dt`), if available.
+   #[serde(default)]
+   pub ram_activity_mbps: Option<f32>,
    /// Logical CPU core/thread count, if known.
    #[serde(default)]
    pub cpu_cores: Option<u32>,
@@ -156,6 +159,33 @@ pub struct NodeTelemetry {
    /// Total GPU VRAM (or unified memory budget) in gigabytes, if available.
    #[serde(default)]
    pub gpu_vram_gb: Option<f32>,
+   /// Live network receive throughput in MB/s, if available.
+   #[serde(default)]
+   pub net_rx_mbps: Option<f32>,
+   /// Live network transmit throughput in MB/s, if available.
+   #[serde(default)]
+   pub net_tx_mbps: Option<f32>,
+   /// Estimated aggregate network interface capability in Gbps, if available.
+   #[serde(default)]
+   pub net_link_gbps: Option<f32>,
+   /// Total SSD/NVMe capacity in gigabytes, if available.
+   #[serde(default)]
+   pub ssd_total_gb: Option<f32>,
+   /// SSD/NVMe storage utilization percentage (0..100), if available.
+   #[serde(default)]
+   pub ssd_used_percent: Option<f32>,
+   /// Live SSD/NVMe read + write throughput in MB/s, if available.
+   #[serde(default)]
+   pub ssd_io_mbps: Option<f32>,
+   /// Total spinning HDD capacity in gigabytes, if available.
+   #[serde(default)]
+   pub hdd_total_gb: Option<f32>,
+   /// Spinning HDD storage utilization percentage (0..100), if available.
+   #[serde(default)]
+   pub hdd_used_percent: Option<f32>,
+   /// Live spinning HDD read + write throughput in MB/s, if available.
+   #[serde(default)]
+   pub hdd_io_mbps: Option<f32>,
    /// Count of active T3 Code runs and subagents on this host.
    pub active_agents: u32,
    /// Round-trip peer poll latency in milliseconds.
@@ -192,6 +222,9 @@ pub struct PeerTelemetry {
    pub ram_used_gb: f32,
    /// Total RAM in GB.
    pub ram_total_gb: f32,
+   /// Live memory working-set churn rate in MB/s (`|Δram_used| / dt`), if available.
+   #[serde(default)]
+   pub ram_activity_mbps: Option<f32>,
    /// Logical CPU core/thread count, if known.
    #[serde(default)]
    pub cpu_cores: Option<u32>,
@@ -200,6 +233,33 @@ pub struct PeerTelemetry {
    /// Total GPU VRAM in GB, if available.
    #[serde(default)]
    pub gpu_vram_gb: Option<f32>,
+   /// Live network receive throughput in MB/s, if available.
+   #[serde(default)]
+   pub net_rx_mbps: Option<f32>,
+   /// Live network transmit throughput in MB/s, if available.
+   #[serde(default)]
+   pub net_tx_mbps: Option<f32>,
+   /// Estimated aggregate network interface capability in Gbps, if available.
+   #[serde(default)]
+   pub net_link_gbps: Option<f32>,
+   /// Total SSD/NVMe capacity in gigabytes, if available.
+   #[serde(default)]
+   pub ssd_total_gb: Option<f32>,
+   /// SSD/NVMe storage utilization percentage (0..100), if available.
+   #[serde(default)]
+   pub ssd_used_percent: Option<f32>,
+   /// Live SSD/NVMe read + write throughput in MB/s, if available.
+   #[serde(default)]
+   pub ssd_io_mbps: Option<f32>,
+   /// Total spinning HDD capacity in gigabytes, if available.
+   #[serde(default)]
+   pub hdd_total_gb: Option<f32>,
+   /// Spinning HDD storage utilization percentage (0..100), if available.
+   #[serde(default)]
+   pub hdd_used_percent: Option<f32>,
+   /// Live spinning HDD read + write throughput in MB/s, if available.
+   #[serde(default)]
+   pub hdd_io_mbps: Option<f32>,
    /// Active T3 Code agents/runs count.
    pub active_agents: u32,
    /// Rolling 60-second sparkline.
@@ -446,6 +506,9 @@ mod tests {
    /// Sample node total RAM in GiB for redaction fixture.
    const REDACT_RAM_TOTAL_GB: f32 = 64.0;
 
+   /// Sample node RAM working-set churn in MB/s for redaction fixture.
+   const REDACT_RAM_ACTIVITY_MBPS: f32 = 42.0;
+
    /// Sample node CPU core count for redaction fixture.
    const REDACT_CPU_CORES: u32 = 16;
 
@@ -497,9 +560,19 @@ mod tests {
             ram_percent: REDACT_RAM_PERCENT,
             ram_used_gb: REDACT_RAM_USED_GB,
             ram_total_gb: REDACT_RAM_TOTAL_GB,
+            ram_activity_mbps: Some(REDACT_RAM_ACTIVITY_MBPS),
             cpu_cores: Some(REDACT_CPU_CORES),
             gpu_percent: Some(REDACT_GPU_PERCENT),
             gpu_vram_gb: Some(REDACT_GPU_VRAM_GB),
+            net_rx_mbps: Some(12.5),
+            net_tx_mbps: Some(4.2),
+            net_link_gbps: Some(2.5),
+            ssd_total_gb: Some(2000.0),
+            ssd_used_percent: Some(54.0),
+            ssd_io_mbps: Some(85.0),
+            hdd_total_gb: None,
+            hdd_used_percent: None,
+            hdd_io_mbps: None,
             active_agents: REDACT_ACTIVE_AGENTS,
             latency_ms: Some(0),
             sparkline: vec![REDACT_SPARK_FIRST, REDACT_SPARK_SECOND],

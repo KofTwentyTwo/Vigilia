@@ -184,6 +184,10 @@ internal static class MetropolisShaders
          float4 uHeroLoads0;      // x=PrimaryHost, y=BottleneckPeer, z=SecondaryPeer, w=TertiaryPeer
          float4 uHeroLoads1;      // x=OfflineLattice, y=hotPrimaryHost, z=hotBottleneckPeer, w=hotSecondaryPeer
          float4 uHeroBottleneckB; // x=hotTertiaryPeer, y=hotOfflineLattice, z=unused, w=unused
+         float4 uOceanClocks;     // x=waveClock, y=surfClock, z=fogClock, w=time
+         float4 uHeroTelemetryA[8]; // x=cpuLoad, y=gpuLoad (<0 if no GPU), z=ramLoad, w=ramActivity
+         float4 uHeroTelemetryB[8]; // x=netRxActivity, y=netTxActivity, z=isStandby (>0.5), w=unused
+         float4 uHeroTelemetryC[8]; // x=ssdUsed, y=ssdActivity, z=hddUsed, w=hddActivity
       };
 
       struct VSIn
@@ -280,6 +284,105 @@ internal static class MetropolisShaders
       static const float PartCoveMax = 3.5;
       static const float PartLatticeMin = 3.5;
       static const float PartLouverMin = 4.5;
+      static const float PartNetworkMin = 5.5;
+      static const float PartMemoryMin = 6.5;
+      static const float PartSsdMin = 7.5;
+      static const float PartHddMin = 8.5;
+
+      // Live CPU/GPU window load and hardware subsystem wing constants
+      static const uint MaxHeroTelemetrySlotsU = 8u;
+      static const float GpuZoneSplitNorm = 0.60;
+      static const float OccHeroMinLit = 0.06;
+      static const float OccHeroLoadRange = 0.86;
+      static const float OccHeroHotBonus = 0.06;
+      static const float OccHeroMaxLit = 0.96;
+      static const uint SaltRoomActivity = 17u;
+      static const float RackLedRowsFreq = 18.0;
+      static const float RackActivityCarrierSpeed = 5.4;
+      static const float RackActivityGainBase = 0.30;
+      static const float RackActivityGainScale = 1.15;
+      static const float RoomActivityBreathAmp = 0.24;
+      static const float RoomActivityBreathCarrierSpeed = 3.2;
+      static const float GpuWaveCarrierSpeed = 4.6;
+      static const float GpuWaveYFreq = 0.16;
+      static const float GpuHotColorLow = 0.72;
+      static const float GpuHotColorHigh = 0.94;
+      static const float3 RoomGpuTensorCyan = float3(0.46, 0.88, 1.00);
+      static const float3 RoomGpuTensorViolet = float3(0.66, 0.72, 1.00);
+      static const float GpuRoomTintMix = 0.48;
+
+      static const float3 NetArrayAlbedo = float3(0.036, 0.044, 0.056);
+      static const float NetArrayMetallic = 0.88;
+      static const float NetArrayRoughness = 0.24;
+      static const float NetRingFreq = 10.0;
+      static const float NetWaveCount = 2.5;
+      static const float NetWaveCarrierSpeed = 2.45;
+      static const float NetDownlinkSpeedRatio = 0.86;
+      static const float NetWaveSharpness = 4.0;
+      static const float NetIdleGain = 0.14;
+      static const float NetActiveGain = 1.25;
+      static const float NetBeaconStartUv = 0.88;
+      static const float NetBeaconCarrierSpeed = 4.2;
+      static const float NetBeaconGain = 0.95;
+      static const float3 NetUplinkColor = float3(0.28, 0.86, 1.00);
+      static const float3 NetDownlinkColor = float3(0.76, 0.95, 1.00);
+
+      static const float3 MemChassisAlbedo = float3(0.032, 0.038, 0.048);
+      static const float MemChassisMetallic = 0.84;
+      static const float MemChassisRoughness = 0.28;
+      static const float MemSlotCount = 16.0;
+      static const float MemSlotEdgeLow = 0.16;
+      static const float MemSlotEdgeHigh = 0.84;
+      static const float MemFillFeather = 0.025;
+      static const float MemWarnStart = 0.74;
+      static const float MemWarnEnd = 0.88;
+      static const float MemCritStart = 0.88;
+      static const float MemCritEnd = 0.96;
+      static const float3 MemNormalColor = float3(0.22, 0.72, 1.00);
+      static const float MemBusPulseFreq = 3.0;
+      static const float MemBusPulseSpeed = 3.8;
+      static const float MemBusPulseBase = 0.74;
+      static const float MemBusPulseIdleAmp = 0.08;
+      static const float MemBusPulseActAmp = 0.34;
+      static const float MemBusBurstGain = 0.58;
+      static const float MemFillGain = 0.86;
+      static const float MemMeniscusSharpness = 26.0;
+      static const float MemMeniscusGain = 0.75;
+      static const float MemUnlitEdgeGain = 0.06;
+
+      static const float3 SsdChassisAlbedo = float3(0.024, 0.032, 0.038);
+      static const float SsdChassisMetallic = 0.82;
+      static const float SsdChassisRoughness = 0.22;
+      static const float SsdBayCount = 12.0;
+      static const float SsdBayEdgeLow = 0.14;
+      static const float SsdBayEdgeHigh = 0.86;
+      static const float SsdFillFeather = 0.025;
+      static const float SsdHighFillStart = 0.82;
+      static const float SsdHighFillEnd = 0.95;
+      static const float3 SsdFillColor = float3(0.14, 0.92, 0.68);
+      static const float3 SsdStrobeColor = float3(0.68, 1.00, 0.90);
+      static const float SsdStrobeFreq = 14.0;
+      static const float SsdStrobeCarrierSpeed = 7.4;
+      static const float SsdStrobeSharpness = 5.0;
+      static const float SsdFillGain = 0.76;
+      static const float SsdStrobeGain = 1.15;
+      static const float SsdUnlitEdgeGain = 0.05;
+
+      static const float3 HddChassisAlbedo = float3(0.038, 0.040, 0.044);
+      static const float HddChassisMetallic = 0.86;
+      static const float HddChassisRoughness = 0.34;
+      static const float HddPlatterCount = 10.0;
+      static const float HddPlatterEdgeLow = 0.18;
+      static const float HddPlatterEdgeHigh = 0.82;
+      static const float HddFillFeather = 0.025;
+      static const float3 HddFillColor = float3(0.96, 0.66, 0.18);
+      static const float3 HddSeekColor = float3(1.00, 0.88, 0.56);
+      static const float HddSpinCarrierSpeed = 4.2;
+      static const float HddSpinSharpness = 4.5;
+      static const float HddPlatterPhaseStep = 1.35;
+      static const float HddFillGain = 0.68;
+      static const float HddSpinGain = 0.98;
+      static const float HddUnlitEdgeGain = 0.04;
 
       // PBR microfacet and environment constants
       static const float SmithKDivisor = 8.0;
@@ -638,12 +741,16 @@ internal static class MetropolisShaders
       static const float SplashBaseRise = 0.55;
       static const float SplashLoadRise = 4.45;
       static const float SplashWetMargin = 3.00;
-      static const float SplashWaveFreqA = 0.17;
-      static const float SplashWaveFreqB = 0.29;
-      static const float SplashWaveSpeedBase = 1.65;
-      static const float SplashWaveSpeedLoad = 2.35;
+      static const float2 SplashWave0Dir = float2(0.80, -0.60);
+      static const float2 SplashWave1Dir = float2(0.52, -0.85);
+      static const float SplashWave0K = 0.1013417;
+      static const float SplashWave1K = 0.1653470;
+      static const float SplashWave0PhaseSpeed = 9.8390;
+      static const float SplashWave1PhaseSpeed = 7.7026;
+      static const float SplashWindwardBase = 0.25;
+      static const float SplashWindwardGain = 0.75;
       static const float SplashNoiseUvScale = 0.125;
-      static const float SplashNoiseRiseSpeed = 0.28;
+      static const float SplashNoiseRiseSpeed = 0.32;
       static const float SplashWetAlbedoScale = 0.62;
       static const float SplashWetRoughness = 0.06;
       static const float3 SplashFoamColor = float3(0.68, 0.78, 0.88);
@@ -654,8 +761,7 @@ internal static class MetropolisShaders
       static const float GroundFogCeilingMin = 16.0;
       static const float GroundFogCeilingMax = 30.0;
       static const float GroundFogScaleDivisor = 0.50;
-      static const float GroundFogWindBase = 0.0044;
-      static const float GroundFogWindLoad = 0.0072;
+      static const float GroundFogWindCarrier = 0.0080;
       static const float GroundFogNoiseScaleA = 0.0076;
       static const float GroundFogNoiseScaleB = 0.0165;
       static const float GroundFogNoiseWeightA = 0.64;
@@ -697,6 +803,10 @@ internal static class MetropolisShaders
          float4 uHeroLoads0;      // x=PrimaryHost, y=BottleneckPeer, z=SecondaryPeer, w=TertiaryPeer
          float4 uHeroLoads1;      // x=OfflineLattice, y=hotPrimaryHost, z=hotBottleneckPeer, w=hotSecondaryPeer
          float4 uHeroBottleneckB; // x=hotTertiaryPeer, y=hotOfflineLattice, z=unused, w=unused
+         float4 uOceanClocks;     // x=waveClock, y=surfClock, z=fogClock, w=time
+         float4 uHeroTelemetryA[8]; // x=cpuLoad, y=gpuLoad (<0 if no GPU), z=ramLoad, w=ramActivity
+         float4 uHeroTelemetryB[8]; // x=netRxActivity, y=netTxActivity, z=isStandby (>0.5), w=unused
+         float4 uHeroTelemetryC[8]; // x=ssdUsed, y=ssdActivity, z=hddUsed, w=hddActivity
       };
 
       Texture2D uNoiseTex : register(t0);
@@ -812,6 +922,164 @@ internal static class MetropolisShaders
          if(role < RoleSecondaryPeer) return uHeroLoads1.w;
          if(role < RoleTertiaryPeer) return uHeroBottleneckB.x;
          return uHeroBottleneckB.y;
+      }
+
+      // Maps a fleet citadel building ID (1..8) to its zero-based telemetry array index, or -1 for non-fleet structures.
+      // Inputs: bldIdU - unsigned building identifier from vertex metadata.
+      // Output: slot index in [0..7], or -1 if out of range.
+      int GetHeroSlotIndex(uint bldIdU)
+      {
+         return (bldIdU >= 1u && bldIdU <= MaxHeroTelemetrySlotsU) ? (int)(bldIdU - 1u) : -1;
+      }
+
+      // Computes the exact window occupancy threshold (rooms with roomSeed >= threshold are lit) proportional to live CPU/GPU load.
+      // Inputs: role, wy, towerH, heroHot, telA, isLobby, isStandbyHero, floorSeed, suiteSeed - tower and cell state.
+      // Output: occupancy threshold in [0, 1] where lower threshold lights a higher percentage of windows.
+      float ComputeOccupancyThreshold(
+         float role,
+         float wy,
+         float towerH,
+         float heroHot,
+         float4 telA,
+         bool isLobby,
+         bool isStandbyHero,
+         float floorSeed,
+         float suiteSeed)
+      {
+         if(isLobby)
+         {
+            return OccLobby;
+         }
+
+         if(isStandbyHero)
+         {
+            return OccStandbyHero;
+         }
+
+         if(role > RoleBackgroundThreshold)
+         {
+            float hNorm = saturate(wy / max(towerH, 1.0));
+            bool isGpuZone = (telA.y >= 0.0) && (hNorm >= GpuZoneSplitNorm);
+            float zoneLoad = isGpuZone ? saturate(telA.y) : saturate(telA.x);
+            float litFrac = clamp(OccHeroMinLit + zoneLoad * OccHeroLoadRange + heroHot * OccHeroHotBonus, OccHeroMinLit, OccHeroMaxLit);
+            return 1.0 - litFrac;
+         }
+
+         float floorActive = step(OccBgFloorActiveThresh, floorSeed);
+         float suiteCluster = step(OccBgSuiteClusterThresh, suiteSeed);
+         return (floorActive * suiteCluster > HalfScale) ? OccBgActive : OccBgQuiet;
+      }
+
+      // Evaluates PBR material and live telemetry emissive radiance for Network, Memory, SSD, and HDD architectural attachments.
+      // Inputs: partType, uv, telA, telB, telC, time - subsystem part ID, normalized wing UV, telemetry vectors, and elapsed seconds.
+      // Outputs: albedo, metallic, roughness, surfaceAO, emissive - shaded material parameters.
+      void ShadeHardwareWing(
+         float partType,
+         float2 uv,
+         float4 telA,
+         float4 telB,
+         float4 telC,
+         float time,
+         out float3 albedo,
+         out float metallic,
+         out float roughness,
+         out float surfaceAO,
+         out float3 emissive)
+      {
+         float v = saturate(uv.y);
+         surfaceAO = 1.0;
+         emissive = float3(0.0, 0.0, 0.0);
+
+         if(partType > PartHddMin)
+         {
+            // Rear octagonal HDD Archive Silo: warm amber fill + rotating magnetic platter spin bands
+            float hddUsed = saturate(telC.z);
+            float hddAct = saturate(telC.w);
+            float platterGrid = v * HddPlatterCount;
+            float platterIdx = floor(platterGrid);
+            float platterF = frac(platterGrid);
+            float deckSlot = smoothstep(HddPlatterEdgeLow, HddPlatterEdgeLow + 0.08, platterF)
+               * smoothstep(HddPlatterEdgeHigh, HddPlatterEdgeHigh - 0.08, platterF);
+            float filled = smoothstep(hddUsed + HddFillFeather, hddUsed - HddFillFeather, v);
+            float dir = (fmod(platterIdx, 2.0) < HalfScale) ? 1.0 : -1.0;
+            float spinBand = pow(HalfScale + HalfScale * sin((uv.x * TwoPi) - time * HddSpinCarrierSpeed * dir + platterIdx * HddPlatterPhaseStep), HddSpinSharpness);
+
+            albedo = HddChassisAlbedo;
+            metallic = HddChassisMetallic;
+            roughness = HddChassisRoughness;
+            surfaceAO = lerp(0.58, 1.0, 1.0 - deckSlot * 0.45);
+            emissive = HddFillColor * deckSlot * filled * HddFillGain
+               + HddSeekColor * deckSlot * spinBand * (0.20 + filled * 0.80) * (0.14 + hddAct * HddSpinGain)
+               + HddFillColor * deckSlot * (1.0 - filled) * HddUnlitEdgeGain;
+         }
+         else if(partType > PartSsdMin)
+         {
+            // -X Angular SSD/NVMe Solid-State Vault Pods: emerald capacity gauge + high-speed I/O read/write strobes
+            float ssdUsed = saturate(telC.x);
+            float ssdAct = saturate(telC.y);
+            float bayGrid = v * SsdBayCount;
+            float bayIdx = floor(bayGrid);
+            float bayF = frac(bayGrid);
+            float baySlot = smoothstep(SsdBayEdgeLow, SsdBayEdgeLow + 0.07, bayF)
+               * smoothstep(SsdBayEdgeHigh, SsdBayEdgeHigh - 0.07, bayF);
+            float filled = smoothstep(ssdUsed + SsdFillFeather, ssdUsed - SsdFillFeather, v);
+            float3 fillCol = lerp(SsdFillColor, uAmber.rgb, smoothstep(SsdHighFillStart, SsdHighFillEnd, ssdUsed));
+            float strobeWave = pow(HalfScale + HalfScale * sin(v * SsdStrobeFreq - time * SsdStrobeCarrierSpeed + Hash12(float2(bayIdx, 3.7)) * TwoPi), SsdStrobeSharpness);
+            float meniscus = exp(-pow((v - ssdUsed) * MemMeniscusSharpness, 2.0));
+
+            albedo = SsdChassisAlbedo;
+            metallic = SsdChassisMetallic;
+            roughness = SsdChassisRoughness;
+            surfaceAO = lerp(0.62, 1.0, 1.0 - baySlot * 0.40);
+            emissive = fillCol * baySlot * filled * SsdFillGain
+               + SsdStrobeColor * baySlot * strobeWave * (0.10 + ssdAct * SsdStrobeGain)
+               + SsdStrobeColor * meniscus * 0.55
+               + fillCol * baySlot * (1.0 - filled) * SsdUnlitEdgeGain;
+         }
+         else if(partType > PartMemoryMin)
+         {
+            // +X Memory Bank Monolith Wing: bottom-to-top RAM occupancy gauge + independent working-set churn ripple
+            float ramLoad = saturate(telA.z);
+            float ramAct = saturate(telA.w);
+            float slotF = frac(v * MemSlotCount);
+            float slotMask = smoothstep(MemSlotEdgeLow, MemSlotEdgeLow + 0.07, slotF)
+               * smoothstep(MemSlotEdgeHigh, MemSlotEdgeHigh - 0.07, slotF);
+            float filled = smoothstep(ramLoad + MemFillFeather, ramLoad - MemFillFeather, v);
+            float3 memCol = lerp(MemNormalColor, uAmber.rgb, smoothstep(MemWarnStart, MemWarnEnd, ramLoad));
+            memCol = lerp(memCol, uCrimson.rgb, smoothstep(MemCritStart, MemCritEnd, ramLoad));
+            float busWave = HalfScale + HalfScale * sin(v * TwoPi * MemBusPulseFreq - time * MemBusPulseSpeed);
+            float busPulse = MemBusPulseBase + (MemBusPulseIdleAmp + ramAct * MemBusPulseActAmp) * busWave;
+            float meniscus = exp(-pow((v - ramLoad) * MemMeniscusSharpness, 2.0));
+
+            albedo = MemChassisAlbedo;
+            metallic = MemChassisMetallic;
+            roughness = MemChassisRoughness;
+            surfaceAO = lerp(0.60, 1.0, 1.0 - slotMask * 0.42);
+            emissive = memCol * slotMask * filled * MemFillGain * busPulse
+               + lerp(memCol, uBright.rgb, 0.55) * slotMask * filled * pow(busWave, 4.0) * ramAct * MemBusBurstGain
+               + lerp(memCol, uBright.rgb, HalfScale) * meniscus * MemMeniscusGain
+               + memCol * slotMask * (1.0 - filled) * MemUnlitEdgeGain;
+         }
+         else
+         {
+            // Rooftop Network Comms Array: directional TX uplink (upward cyan) & RX downlink (downward ice-white) pulses
+            float netRx = saturate(telB.x);
+            float netTx = saturate(telB.y);
+            float netPeak = max(netRx, netTx);
+            float ringWave = HalfScale + HalfScale * sin(v * NetRingFreq * TwoPi);
+            float upPulse = pow(HalfScale + HalfScale * sin(v * NetWaveCount * TwoPi - time * NetWaveCarrierSpeed), NetWaveSharpness);
+            float dnPulse = pow(HalfScale + HalfScale * sin(v * NetWaveCount * TwoPi + time * NetWaveCarrierSpeed * NetDownlinkSpeedRatio), NetWaveSharpness);
+            float beacon = smoothstep(NetBeaconStartUv, 1.0, v) * (0.45 + 0.55 * (HalfScale + HalfScale * sin(time * NetBeaconCarrierSpeed)) * (0.35 + 0.65 * netPeak));
+
+            albedo = NetArrayAlbedo;
+            metallic = NetArrayMetallic;
+            roughness = NetArrayRoughness;
+            surfaceAO = 0.72 + 0.28 * ringWave;
+            float txGain = NetIdleGain * 0.5 + netTx * NetActiveGain;
+            float rxGain = NetIdleGain * 0.5 + netRx * NetActiveGain;
+            emissive = (NetUplinkColor * upPulse * txGain + NetDownlinkColor * dnPulse * rxGain) * (0.55 + 0.45 * ringWave)
+               + lerp(uPrimary.rgb, uBright.rgb, HalfScale) * beacon * NetBeaconGain;
+         }
       }
 
       // Evaluates the Trowbridge-Reitz GGX normal distribution function.
@@ -1005,7 +1273,7 @@ internal static class MetropolisShaders
       }
 
       // Raycasts into a 3D parallax-mapped architectural room cavity behind lit curtain-wall glass panes, with fast exits for unlit and distant rooms.
-      // Inputs: uvRoom, uvPane - room/pane UVs; roomCell, bldIdU - integer room/building IDs; role, wy, towerH, heroLoad, heroHot - tower telemetry; I, T, B, Ngeo - view ray and tangent frame; detailFade, time, spike - LOD and animation state.
+      // Inputs: uvRoom, uvPane - room/pane UVs; roomCell, bldIdU - integer room/building IDs; role, wy, towerH, heroLoad, heroHot, telA - tower telemetry; I, T, B, Ngeo - view ray and tangent frame; detailFade, time, spike - LOD and animation state.
       // Output: linear RGB interior radiance transmitted toward the glass pane.
       float3 EvaluateInteriorRoom(
          float2 uvRoom,
@@ -1017,6 +1285,8 @@ internal static class MetropolisShaders
          float towerH,
          float heroLoad,
          float heroHot,
+         float4 telA,
+         bool isStandbyHero,
          float3 I,
          float3 T,
          float3 B,
@@ -1030,27 +1300,13 @@ internal static class MetropolisShaders
          float suiteSeed = HashInt(roomCell.x / SuiteCellStride, roomCell.y, bldIdU, SaltSuiteSeed);
 
          bool isLobby = wy < LobbyMaxHeight;
-         bool isStandbyHero = (role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold);
+         float hNorm = saturate(wy / max(towerH, 1.0));
+         bool isGpuZone = (role > RoleBackgroundThreshold) && !isLobby && !isStandbyHero && (telA.y >= 0.0) && (hNorm >= GpuZoneSplitNorm);
+         float zoneLoad = (role > RoleBackgroundThreshold && !isStandbyHero)
+            ? (isGpuZone ? saturate(telA.y) : saturate(telA.x))
+            : heroLoad;
 
-         float occThreshold = OccDefault;
-         if(isLobby)
-         {
-            occThreshold = OccLobby;
-         }
-         else if(isStandbyHero)
-         {
-            occThreshold = OccStandbyHero;
-         }
-         else if(role > RoleBackgroundThreshold)
-         {
-            occThreshold = saturate(OccHeroBase - heroLoad * OccHeroLoadWeight - heroHot * OccHeroHotWeight);
-         }
-         else
-         {
-            float floorActive = step(OccBgFloorActiveThresh, floorSeed);
-            float suiteCluster = step(OccBgSuiteClusterThresh, suiteSeed);
-            occThreshold = (floorActive * suiteCluster > HalfScale) ? OccBgActive : OccBgQuiet;
-         }
+         float occThreshold = ComputeOccupancyThreshold(role, wy, towerH, heroHot, telA, isLobby, isStandbyHero, floorSeed, suiteSeed);
 
          if(roomSeed < occThreshold)
          {
@@ -1058,14 +1314,30 @@ internal static class MetropolisShaders
          }
 
          float3 roomLightCol = ResolveRoomLightColor(roomCell, bldIdU, role, wy, towerH, heroHot, isLobby, isStandbyHero);
+         if(isGpuZone)
+         {
+            float3 gpuTint = lerp(RoomGpuTensorCyan, RoomGpuTensorViolet, HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomTemp));
+            gpuTint = lerp(gpuTint, uCrimson.rgb, smoothstep(GpuHotColorLow, GpuHotColorHigh, zoneLoad));
+            roomLightCol = lerp(roomLightCol, gpuTint, GpuRoomTintMix);
+         }
+
+         float activityPhase = HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomActivity);
          float brightness = RoomBrightnessBase + RoomBrightnessVar * HashInt(roomCell.x, roomCell.y, bldIdU, SaltRoomBrightness);
          if(isLobby)
          {
             brightness *= LobbyBrightnessBoost;
          }
-         else if(role > RolePrimaryHost && role < RoleBottleneckPeer && heroHot > HotActiveThreshold)
+         else if(role > RoleBackgroundThreshold && !isStandbyHero)
          {
-            brightness *= (1.0 + BottleneckPulseAmp * sin(time * BottleneckPulseSpeed - wy * BottleneckPulseHeightFreq) + spike * BottleneckPulseSpikeBoost);
+            float roomActivityWave = HalfScale + HalfScale * sin(time * RoomActivityBreathCarrierSpeed + activityPhase * TwoPi);
+            float gpuSweep = isGpuZone
+               ? (HalfScale + HalfScale * sin(time * GpuWaveCarrierSpeed - wy * GpuWaveYFreq + activityPhase * TwoPi))
+               : roomActivityWave;
+            brightness *= (1.0 + zoneLoad * RoomActivityBreathAmp * lerp(roomActivityWave, gpuSweep, isGpuZone ? 0.70 : 0.0));
+            if(role > RolePrimaryHost && role < RoleBottleneckPeer && heroHot > HotActiveThreshold)
+            {
+               brightness *= (1.0 + BottleneckPulseAmp * sin(time * BottleneckPulseSpeed - wy * BottleneckPulseHeightFreq) + spike * BottleneckPulseSpikeBoost);
+            }
          }
 
          float3 avgLit = roomLightCol * AvgLitLuminanceScale * brightness;
@@ -1138,9 +1410,12 @@ internal static class MetropolisShaders
                   float rackCabinet = smoothstep(RackEdgeLow, RackEdgeHigh, rackFrac)
                      * smoothstep(1.0 - RackEdgeLow, 1.0 - RackEdgeHigh, rackFrac)
                      * smoothstep(RackTopLow, RackTopHigh, midP.y);
-                  float statusBar = exp(-pow((midP.y - RackStatusBarY) * RackStatusBarSharpness, 2.0)) * rackCabinet;
-                  float3 barCol = (heroHot > HotActiveThreshold || (role > RolePrimaryHost && role < RoleBottleneckPeer)) ? uCrimson.rgb : RoomHeroCoreBlue;
-                  float3 rackCol = RackCabinetBase + barCol * statusBar * RackStatusBarGain;
+                  float ledRows = pow(HalfScale + HalfScale * sin(midP.y * RackLedRowsFreq + time * RackActivityCarrierSpeed + activityPhase * TwoPi + floor(midP.x * RackFreqX) * 1.7), 3.0);
+                  float statusBar = (exp(-pow((midP.y - RackStatusBarY) * RackStatusBarSharpness, 2.0)) + ledRows * (0.20 + zoneLoad * 0.85)) * rackCabinet;
+                  float3 barCol = isGpuZone
+                     ? lerp(RoomGpuTensorCyan, uCrimson.rgb, smoothstep(GpuHotColorLow, GpuHotColorHigh, zoneLoad))
+                     : ((heroHot > HotActiveThreshold || (role > RolePrimaryHost && role < RoleBottleneckPeer)) ? uCrimson.rgb : RoomHeroCoreBlue);
+                  float3 rackCol = RackCabinetBase + barCol * statusBar * (RackActivityGainBase + zoneLoad * RackActivityGainScale);
                   surfaceCol = lerp(surfaceCol, rackCol, rackCabinet * RackSilhouetteOpacity * detailFade);
                }
                else
@@ -1209,18 +1484,34 @@ internal static class MetropolisShaders
 
          float heroLoad = role > RoleBackgroundThreshold ? GetHeroLoad(role) : 0.0;
          float heroHot = role > RoleBackgroundThreshold ? GetHeroBottleneck(role) : 0.0;
+         int slotIdx = GetHeroSlotIndex(bldIdU);
+         float4 telA = slotIdx >= 0 ? uHeroTelemetryA[slotIdx] : float4(heroLoad, -1.0, 0.0, 0.0);
+         float4 telB = slotIdx >= 0 ? uHeroTelemetryB[slotIdx] : float4(0.0, 0.0, 0.0, 0.0);
+         float4 telC = slotIdx >= 0 ? uHeroTelemetryC[slotIdx] : float4(0.0, 0.0, 0.0, 0.0);
+         bool isStandbyHero = slotIdx >= 0
+            ? (telB.z > HalfScale)
+            : ((role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold));
 
-         // Fast reflection-pass shading: skips 3D parallax raycasting and full GGX PBR for 1/4-res blurred wet puddles
+         // Fast reflection-pass shading: skips 3D parallax raycasting and full GGX PBR for 1/4-res blurred ocean reflections
          if(mirrorY < 0.0)
          {
             float3 mirrorCol = SampleNightEnvDiffuse(Ngeo) * DefaultAlbedoDark * MirrorAmbientScale;
-            if(!isViaduct && partType <= PartPilasterMin && isWall > HalfScale)
+            if(!isViaduct && partType > PartNetworkMin)
+            {
+               float3 wingAlb;
+               float wingMet;
+               float wingRough;
+               float wingAo;
+               float3 wingEmissive;
+               ShadeHardwareWing(partType, input.Uv, telA, telB, telC, time, wingAlb, wingMet, wingRough, wingAo, wingEmissive);
+               mirrorCol += wingEmissive * (1.0 - night * NightEmissiveDim);
+            }
+            else if(!isViaduct && partType <= PartPilasterMin && isWall > HalfScale)
             {
                int2 mirrorCell = int2((int)floor(input.Uv.x / MirrorRoomGridX), (int)floor(wy / MirrorRoomGridY));
                float roomSeed = HashInt(mirrorCell.x, mirrorCell.y, bldIdU, SaltRoomSeed);
                bool isLobby = wy < LobbyMaxHeight;
-               bool isStandbyHero = (role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold);
-               float occThresh = isLobby ? OccLobby : (isStandbyHero ? OccStandbyHero : (role > RoleBackgroundThreshold ? saturate(OccHeroBase - heroLoad * OccHeroLoadWeight - heroHot * OccHeroHotWeight) : OccDefault));
+               float occThresh = ComputeOccupancyThreshold(role, wy, towerH, heroHot, telA, isLobby, isStandbyHero, 0.0, 0.0);
                if(roomSeed >= occThresh)
                {
                   float3 lightCol = ResolveRoomLightColor(mirrorCell, bldIdU, role, wy, towerH, heroHot, isLobby, isStandbyHero);
@@ -1282,6 +1573,11 @@ internal static class MetropolisShaders
                roughness = ViaductSpineRoughness;
                surfaceAO *= (Ngeo.y < ViaductUndersideNormalY) ? ViaductUndersideAo : ViaductTopAo;
             }
+         }
+         else if(partType > PartNetworkMin)
+         {
+            // Dedicated hardware subsystem wings: Network Comms Array (6), Memory Bank (7), SSD Vault (8), HDD Archive Silo (9)
+            ShadeHardwareWing(partType, input.Uv, telA, telB, telC, time, albedo, metallic, roughness, surfaceAO, emissive);
          }
          else if(partType > PartLouverMin)
          {
@@ -1376,7 +1672,7 @@ internal static class MetropolisShaders
                int2 roomCell = int2((int)floor(cell.x * HalfScale), (int)cell.y);
                float2 uvRoom = float2(frac(grid.x * HalfScale), uvPane.y);
                glassInterior = EvaluateInteriorRoom(
-                  uvRoom, uvPane, roomCell, bldIdU, role, wy, towerH, heroLoad, heroHot,
+                  uvRoom, uvPane, roomCell, bldIdU, role, wy, towerH, heroLoad, heroHot, telA, isStandbyHero,
                   I, T, B, Ngeo, detailFade, time, spike);
             }
          }
@@ -1384,7 +1680,6 @@ internal static class MetropolisShaders
          // Hero tower recessed light coves & optical docking port bezels
          if(partType > PartCoveMin && partType < PartCoveMax)
          {
-            bool isStandbyHero = (role > RoleBackgroundThreshold) && (heroLoad <= StandbyLoadThreshold) && (heroHot < HotActiveThreshold);
             albedo = CoveBezelAlbedo;
             metallic = CoveBezelMetallic;
             roughness = CoveBezelRoughness;
@@ -1431,19 +1726,27 @@ internal static class MetropolisShaders
          float canyonAO = lerp(CanyonAoMin, 1.0, smoothstep(0.0, CanyonAoHeight, wy));
          float totalAO = surfaceAO * canyonAO;
 
-         // Ocean wave-crash splash zone: darkened mirror-wet lower facade and frothy surf spray licking up the walls
+         // Ocean directional wave-impact splash zone using monotonic wave/surf clocks
+         float waveClock = uOceanClocks.x;
+         float surfClock = uOceanClocks.y;
+         float fogClock = uOceanClocks.z;
          float splashFoam = 0.0;
          if(!isViaduct && wy < WaterLevelY + SplashBaseRise + SplashLoadRise + SplashWetMargin)
          {
-            float waveSpeed = SplashWaveSpeedBase + fleetLoad * SplashWaveSpeedLoad;
-            float waveMod = HalfScale + HalfScale * sin(wp.x * SplashWaveFreqA - wp.z * SplashWaveFreqB - time * waveSpeed);
-            float splashNoise = uNoiseTex.Sample(uLinearWrap, float2((wp.x + wp.z) * SplashNoiseUvScale, wy * SplashNoiseUvScale - time * SplashNoiseRiseSpeed * (HalfScale + fleetLoad))).a;
-            float surgeCrest = WaterLevelY + (SplashBaseRise + fleetLoad * SplashLoadRise) * (0.35 + 0.65 * waveMod) * (0.65 + 0.55 * splashNoise);
+            float2 wallNormXZ = normalize(Ngeo.xz + float2(SafeDivEpsilon, 0.0));
+            float2 swellDir0 = normalize(SplashWave0Dir);
+            float2 swellDir1 = normalize(SplashWave1Dir);
+            float windward = SplashWindwardBase + SplashWindwardGain * saturate(dot(-swellDir0, wallNormXZ) * 0.65 + dot(-swellDir1, wallNormXZ) * 0.35);
+            float swellPhase0 = HalfScale + HalfScale * sin(dot(swellDir0, wp.xz) * SplashWave0K - SplashWave0PhaseSpeed * waveClock);
+            float swellPhase1 = HalfScale + HalfScale * sin(dot(swellDir1, wp.xz) * SplashWave1K - SplashWave1PhaseSpeed * waveClock);
+            float waveMod = swellPhase0 * 0.62 + swellPhase1 * 0.38;
+            float splashNoise = uNoiseTex.Sample(uLinearWrap, float2((wp.x + wp.z) * SplashNoiseUvScale, wy * SplashNoiseUvScale - surfClock * SplashNoiseRiseSpeed)).a;
+            float surgeCrest = WaterLevelY + (SplashBaseRise + fleetLoad * SplashLoadRise) * windward * (0.30 + 0.70 * waveMod) * (0.65 + 0.55 * splashNoise);
             float wetZone = smoothstep(surgeCrest + SplashWetMargin, surgeCrest - 0.35, wy);
             albedo *= lerp(1.0, SplashWetAlbedoScale, wetZone);
             roughness = lerp(roughness, SplashWetRoughness, wetZone);
             float foamMask = smoothstep(surgeCrest + 0.65, surgeCrest - 0.85, wy) * smoothstep(0.32, 0.78, splashNoise + (WaterLevelY + 0.9 - wy) * 0.25);
-            splashFoam = saturate(foamMask * (0.38 + 0.62 * fleetLoad));
+            splashFoam = saturate(foamMask * windward * (0.38 + 0.62 * fleetLoad));
          }
 
          float3 dielectricF0 = lerp(DielectricBaseF0, GlassDielectricF0, glassMask);
@@ -1519,9 +1822,8 @@ internal static class MetropolisShaders
          // Dense billowing low-altitude volumetric ground fog blanketing the building bases above the ocean
          float dist = length(camPos - wp);
          float distFog = 1.0 - exp(-pow(max(dist * DistFogDensity, SafeDivEpsilon), DistFogExp));
-         float fogWind = GroundFogWindBase + fleetLoad * GroundFogWindLoad;
-         float fogWispA = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleA + float2(time * fogWind, -time * fogWind * 0.62)).r;
-         float fogWispB = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleB - float2(time * fogWind * 0.74, time * fogWind * 0.88)).g;
+         float fogWispA = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleA + float2(fogClock * GroundFogWindCarrier, -fogClock * GroundFogWindCarrier * 0.62)).r;
+         float fogWispB = uNoiseTex.Sample(uLinearWrap, wp.xz * GroundFogNoiseScaleB - float2(fogClock * GroundFogWindCarrier * 0.74, fogClock * GroundFogWindCarrier * 0.88)).g;
          float fogTurb = fogWispA * GroundFogNoiseWeightA + fogWispB * GroundFogNoiseWeightB;
          float fogCeiling = lerp(GroundFogCeilingMin, GroundFogCeilingMax, fogTurb);
          float heightAboveSea = max(wy - WaterLevelY, 0.0);
@@ -1546,15 +1848,13 @@ internal static class MetropolisShaders
    /// Vertex shader for the load-reactive 6-wave Gerstner ocean mesh with building-base wave surge and reflected ripples.
    /// </summary>
    public const string FloorVertexSource = """
-      static const int MaxBuildingFootprints = 16;
+      static const int MaxBuildingFootprints = 32;
       static const float TwoPi = 6.2831853;
       static const float Gravity = 9.81;
       static const float MinLoadPow = 0.001;
       static const float LoadAmpExp = 1.50;
       static const float AmpScaleCalm = 0.12;
       static const float AmpScaleStorm = 1.75;
-      static const float SpeedScaleCalm = 0.52;
-      static const float SpeedScaleStorm = 1.95;
       static const float SteepScaleCalm = 0.14;
       static const float SteepScaleStorm = 0.80;
       static const float HorizonWaveFadeStart = 300.0;
@@ -1563,19 +1863,14 @@ internal static class MetropolisShaders
       static const float LargeSdfDistance = 999.0;
       static const float WallSurgeDecay = 0.36;
       static const float WallSurgeAmpCalm = 0.28;
-      static const float WallSurgeAmpStorm = 2.25;
-      static const float WallSurgeBaseFactor = 0.45;
-      static const float WallSurgePhaseAmp = 0.55;
-      static const float WallSurgeSpeedBase = 1.65;
-      static const float WallSurgeSpeedLoad = 2.35;
-      static const float2 WallSurgeDir = float2(0.14, -0.11);
-      static const float WallSurgeDistPhase = 0.35;
+      static const float WallSurgeAmpStorm = 2.35;
+      static const float WallSurgeBaseFactor = 0.24;
+      static const float WallSurgeImpactGain = 0.96;
       static const float ReflectRingFreq = 1.75;
-      static const float ReflectRingSpeedBase = 2.40;
-      static const float ReflectRingSpeedLoad = 3.20;
+      static const float ReflectRingCarrierSpeed = 3.10;
       static const float ReflectRingDecay = 0.14;
       static const float ReflectRingAmpCalm = 0.08;
-      static const float ReflectRingAmpStorm = 0.46;
+      static const float ReflectRingAmpStorm = 0.48;
       static const float HalfScale = 0.5;
       static const float SafeLenEpsilon = 1e-5;
 
@@ -1606,6 +1901,7 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
+         float4 uOceanClocks; // x = waveClock, y = surfClock, z = fogClock, w = time
          float4 uBuildingFootprints[MaxBuildingFootprints];
       };
 
@@ -1620,7 +1916,7 @@ internal static class MetropolisShaders
          float3 WorldPos : TEXCOORD0;
          float4 ClipPos  : TEXCOORD1;
          float3 WaveNorm : TEXCOORD2;
-         float2 WaveMeta : TEXCOORD3; // x = vertical displacement, y = crest steepness
+         float3 WaveMeta : TEXCOORD3; // x = vertical displacement, y = crest steepness, z = directional wall impact
       };
 
       // Evaluates the exact signed distance from 2D point p to an axis-aligned box with half-extents b.
@@ -1632,29 +1928,62 @@ internal static class MetropolisShaders
          return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
       }
 
-      // Accumulates one trochoidal Gerstner wave's 3D displacement, tangent derivatives, and crest steepness.
-      // Inputs: wave - (dirX, dirZ, wavelength, baseAmp); baseSteep - wave steepness; xz - rest XZ; time, ampScale, speedScale, steepScale - sea state; disp, tangent, binormal, crest - accumulators.
+      // Evaluates exact signed distance to a box footprint (fp.w >= 0) or circular HDD silo footprint (fp.w < 0).
+      // Inputs: xz - world XZ point; fp - packed (cx, cz, halfW/radius, halfD or -1 sentinel).
+      // Output: signed distance to the footprint perimeter.
+      float SdFootprint2D(float2 xz, float4 fp)
+      {
+         float2 rel = xz - fp.xy;
+         return fp.w < 0.0 ? (length(rel) - fp.z) : SdBox2D(rel, fp.zw);
+      }
+
+      // Computes the exact outward 2D unit boundary normal of a box or circular silo footprint at xz.
+      // Inputs: xz - world XZ point; fp - packed footprint primitive.
+      // Output: unit 2D outward normal pointing away from the structure wall.
+      float2 FootprintNormal2D(float2 xz, float4 fp)
+      {
+         float2 rel = xz - fp.xy;
+         if(fp.w < 0.0)
+         {
+            float len = length(rel);
+            return len > SafeLenEpsilon ? (rel / len) : float2(0.0, 1.0);
+         }
+
+         float2 q = abs(rel) - fp.zw;
+         float2 sgn = float2(rel.x >= 0.0 ? 1.0 : -1.0, rel.y >= 0.0 ? 1.0 : -1.0);
+         if(q.x > 0.0 || q.y > 0.0)
+         {
+            float2 outV = max(q, 0.0) * sgn;
+            float len = length(outV);
+            return len > SafeLenEpsilon ? (outV / len) : float2(0.0, 1.0);
+         }
+
+         return q.x > q.y ? float2(sgn.x, 0.0) : float2(0.0, sgn.y);
+      }
+
+      // Accumulates one trochoidal Gerstner wave's 3D displacement, tangent derivatives, crest steepness, and directional momentum using a monotonic wave clock.
+      // Inputs: wave - (dirX, dirZ, wavelength, baseAmp); baseSteep - wave steepness; xz - rest XZ; waveClock - integrated monotonic clock; ampScale, steepScale - sea state; accumulators.
       void AccumulateGerstnerWave(
          float4 wave,
          float baseSteep,
          float2 xz,
-         float time,
+         float waveClock,
          float ampScale,
-         float speedScale,
          float steepScale,
          inout float3 disp,
          inout float3 tangent,
          inout float3 binormal,
-         inout float crest)
+         inout float crest,
+         inout float2 waveVelXZ)
       {
          float2 dir = normalize(wave.xy);
          float k = TwoPi / wave.z;
-         float c = sqrt(Gravity / k) * speedScale;
+         float c = sqrt(Gravity / k);
          float amp = wave.w * ampScale;
          float q = saturate(baseSteep * steepScale) / max(k * amp, 0.001);
          q = min(q, 1.0 / max(k * amp * 6.0, 0.001));
          float qa = q * amp;
-         float phase = k * (dot(dir, xz) - c * time);
+         float phase = k * (dot(dir, xz) - c * waveClock);
          float s = sin(phase);
          float cs = cos(phase);
 
@@ -1667,52 +1996,66 @@ internal static class MetropolisShaders
          tangent += float3(-dir.x * dir.x * qwa * s, dir.x * wa * cs, -dir.x * dir.y * qwa * s);
          binormal += float3(-dir.x * dir.y * qwa * s, dir.y * wa * cs, -dir.y * dir.y * qwa * s);
          crest += saturate(s) * baseSteep * steepScale;
+         waveVelXZ += dir * (amp * (0.35 + 0.65 * saturate(s)));
       }
 
-      // Displaces the concentric ocean grid with 6 Gerstner waves and building-perimeter wave run-up surge.
+      // Displaces the concentric ocean grid with 6 Gerstner waves and directional building-perimeter wave run-up surge.
       // Inputs: input - rest ocean grid vertex position at mean sea level.
-      // Output: displaced clip/world position, analytic wave normal, wave elevation, and crest steepness.
+      // Output: displaced clip/world position, analytic wave normal, wave elevation, crest steepness, and wall impact energy.
       VSOut MainVS(VSIn input)
       {
          float2 xz = input.Pos.xz;
-         float time = uCamPosTime.w;
+         float waveClock = uOceanClocks.x;
+         float surfClock = uOceanClocks.y;
          float load = saturate(uParams.z);
          int fpCount = min((int)(uParams.w + HalfScale), MaxBuildingFootprints);
 
          float radialFade = 1.0 - smoothstep(HorizonWaveFadeStart, HorizonWaveFadeEnd, length(xz));
          float ampScale = lerp(AmpScaleCalm, AmpScaleStorm, pow(max(load, MinLoadPow), LoadAmpExp)) * radialFade;
-         float speedScale = lerp(SpeedScaleCalm, SpeedScaleStorm, load);
          float steepScale = lerp(SteepScaleCalm, SteepScaleStorm, load) * radialFade;
 
          float3 disp = float3(0.0, 0.0, 0.0);
          float3 tangent = float3(1.0, 0.0, 0.0);
          float3 binormal = float3(0.0, 0.0, 1.0);
          float crest = 0.0;
+         float2 waveVelXZ = float2(0.0, 0.0);
 
-         AccumulateGerstnerWave(Wave0, Wave0Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
-         AccumulateGerstnerWave(Wave1, Wave1Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
-         AccumulateGerstnerWave(Wave2, Wave2Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
-         AccumulateGerstnerWave(Wave3, Wave3Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
-         AccumulateGerstnerWave(Wave4, Wave4Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
-         AccumulateGerstnerWave(Wave5, Wave5Steep, xz, time, ampScale, speedScale, steepScale, disp, tangent, binormal, crest);
+         AccumulateGerstnerWave(Wave0, Wave0Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
+         AccumulateGerstnerWave(Wave1, Wave1Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
+         AccumulateGerstnerWave(Wave2, Wave2Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
+         AccumulateGerstnerWave(Wave3, Wave3Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
+         AccumulateGerstnerWave(Wave4, Wave4Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
+         AccumulateGerstnerWave(Wave5, Wave5Steep, xz, waveClock, ampScale, steepScale, disp, tangent, binormal, crest, waveVelXZ);
 
          float dBuild = LargeSdfDistance;
+         float2 wallNormal = float2(0.0, 1.0);
          [loop]
          for(int i = 0; i < fpCount; i++)
          {
             float4 fp = uBuildingFootprints[i];
             if(fp.z > FootprintMinExtent)
             {
-               dBuild = min(dBuild, SdBox2D(xz - fp.xy, fp.zw));
+               float d = SdFootprint2D(xz, fp);
+               if(d < dBuild)
+               {
+                  dBuild = d;
+                  wallNormal = FootprintNormal2D(xz, fp);
+               }
             }
          }
 
-         float wallContact = exp(-max(dBuild, 0.0) * WallSurgeDecay);
-         float surgePhase = HalfScale + HalfScale * sin(dot(xz, WallSurgeDir) - time * (WallSurgeSpeedBase + load * WallSurgeSpeedLoad) + max(dBuild, 0.0) * WallSurgeDistPhase);
-         float surgeY = wallContact * lerp(WallSurgeAmpCalm, WallSurgeAmpStorm, load) * (WallSurgeBaseFactor + WallSurgePhaseAmp * surgePhase);
-         float reflectRing = sin(max(dBuild, 0.0) * ReflectRingFreq - time * (ReflectRingSpeedBase + load * ReflectRingSpeedLoad))
-            * exp(-max(dBuild, 0.0) * ReflectRingDecay)
-            * lerp(ReflectRingAmpCalm, ReflectRingAmpStorm, load);
+         float velLen = length(waveVelXZ);
+         float2 waveDir = velLen > SafeLenEpsilon ? (waveVelXZ / velLen) : normalize(Wave0.xy);
+         float windward = saturate(dot(-waveDir, wallNormal));
+         float wallImpact = saturate((0.22 + 0.78 * windward) * saturate(0.32 + crest * 0.85 + max(disp.y, 0.0) * 0.45));
+
+         float dPos = max(dBuild, 0.0);
+         float wallContact = exp(-dPos * WallSurgeDecay);
+         float surgeY = wallContact * lerp(WallSurgeAmpCalm, WallSurgeAmpStorm, load) * (WallSurgeBaseFactor + WallSurgeImpactGain * wallImpact);
+         float reflectRing = sin(dPos * ReflectRingFreq - surfClock * ReflectRingCarrierSpeed)
+            * exp(-dPos * ReflectRingDecay)
+            * lerp(ReflectRingAmpCalm, ReflectRingAmpStorm, load)
+            * (0.35 + 0.65 * windward);
 
          disp.y += surgeY + reflectRing;
          float3 worldPos = input.Pos + disp;
@@ -1725,7 +2068,7 @@ internal static class MetropolisShaders
          o.ClipPos = mul(float4(worldPos, 1.0), uVP);
          o.Pos = o.ClipPos;
          o.WaveNorm = waveNorm;
-         o.WaveMeta = float2(disp.y, saturate(crest));
+         o.WaveMeta = float3(disp.y, saturate(crest), wallImpact);
          return o;
       }
       """;
@@ -1734,7 +2077,7 @@ internal static class MetropolisShaders
    /// Pixel shader for the load-reactive midnight ocean with broken skyscraper reflections, subsurface wave glow, crashing building surf, whitecaps, and swirling ground fog.
    /// </summary>
    public const string FloorPixelSource = """
-      static const int MaxBuildingFootprints = 16;
+      static const int MaxBuildingFootprints = 32;
       static const float HalfScale = 0.5;
       static const float InvSqrt2 = 0.7071;
       static const float SafeDivEpsilon = 1e-5;
@@ -1749,8 +2092,6 @@ internal static class MetropolisShaders
       static const float2 CapWind1 = float2( 0.022, -0.016);
       static const float2 CapWind2 = float2(-0.018, -0.028);
       static const float2 CapWind3 = float2( 0.032,  0.020);
-      static const float CapSpeedCalm = 0.45;
-      static const float CapSpeedStorm = 1.65;
       static const float CapSampleEps = 0.011;
       static const float CapStrengthCalm = 0.20;
       static const float CapStrengthStorm = 0.62;
@@ -1803,8 +2144,7 @@ internal static class MetropolisShaders
       static const float SurfApronWidthCalm = 3.20;
       static const float SurfApronWidthStorm = 11.50;
       static const float SurfRingFreq = 1.65;
-      static const float SurfRingSpeedBase = 2.30;
-      static const float SurfRingSpeedLoad = 3.10;
+      static const float SurfRingCarrierSpeed = 3.05;
       static const float SurfLacyMin = 0.34;
       static const float SurfLacyMax = 0.82;
       static const float SurfTightBoost = 0.72;
@@ -1835,8 +2175,7 @@ internal static class MetropolisShaders
       // Swirling low-altitude ground fog veil floating over the ocean surface
       static const float SeaFogNoiseScaleA = 0.0072;
       static const float SeaFogNoiseScaleB = 0.0155;
-      static const float SeaFogWindBase = 0.0045;
-      static const float SeaFogWindLoad = 0.0074;
+      static const float SeaFogWindCarrier = 0.0082;
       static const float SeaFogWeightA = 0.62;
       static const float SeaFogWeightB = 0.38;
       static const float SeaFogBaseVeil = 0.26;
@@ -1869,6 +2208,7 @@ internal static class MetropolisShaders
          float4 uSecondary;
          float4 uAmber;
          float4 uCrimson;
+         float4 uOceanClocks; // x = waveClock, y = surfClock, z = fogClock, w = time
          float4 uBuildingFootprints[MaxBuildingFootprints];
       };
 
@@ -1883,7 +2223,7 @@ internal static class MetropolisShaders
          float3 WorldPos : TEXCOORD0;
          float4 ClipPos  : TEXCOORD1;
          float3 WaveNorm : TEXCOORD2;
-         float2 WaveMeta : TEXCOORD3;
+         float3 WaveMeta : TEXCOORD3; // x = waveY, y = crestSteep, z = wallImpact
       };
 
       // Evaluates the exact signed distance from 2D point p to an axis-aligned box with half-extents b.
@@ -1893,6 +2233,15 @@ internal static class MetropolisShaders
       {
          float2 q = abs(p) - b;
          return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      }
+
+      // Evaluates exact signed distance to a box footprint (fp.w >= 0) or circular HDD silo footprint (fp.w < 0).
+      // Inputs: xz - world XZ point; fp - packed (cx, cz, halfW/radius, halfD or -1 sentinel).
+      // Output: signed distance to the footprint perimeter.
+      float SdFootprint2D(float2 xz, float4 fp)
+      {
+         float2 rel = xz - fp.xy;
+         return fp.w < 0.0 ? (length(rel) - fp.z) : SdBox2D(rel, fp.zw);
       }
 
       // Samples one animated capillary ripple layer and returns finite-difference XZ slope.
@@ -1908,14 +2257,15 @@ internal static class MetropolisShaders
       }
 
       // Shades the dynamic midnight ocean with Gerstner + capillary normals, Fresnel skyscraper reflections,
-      // backlit subsurface crests, building-impact crashing surf foam, wind whitecaps, and drifting ground fog.
-      // Inputs: input - displaced world position, clip position, analytic wave normal, and wave height/crest metadata.
+      // backlit subsurface crests, directional building-impact crashing surf foam, wind whitecaps, and drifting ground fog.
+      // Inputs: input - displaced world position, clip position, analytic wave normal, and wave height/crest/impact metadata.
       // Output: sanitized linear HDR ocean + fog radiance with opaque alpha.
       float4 MainPS(PSIn input) : SV_TARGET
       {
          float2 xz = input.WorldPos.xz;
          float3 camPos = uCamPosTime.xyz;
-         float time = uCamPosTime.w;
+         float surfClock = uOceanClocks.y;
+         float fogClock = uOceanClocks.z;
          float spike = uParams.x;
          float night = uParams.y;
          float load = saturate(uParams.z);
@@ -1925,8 +2275,9 @@ internal static class MetropolisShaders
          float dist = length(camPos - input.WorldPos);
          float waveY = input.WaveMeta.x;
          float crestSteep = input.WaveMeta.y;
+         float wallImpact = input.WaveMeta.z;
 
-         // Per-pixel exact signed distance to nearest building base for crisp crashing surf collars
+         // Per-pixel exact signed distance to nearest tower core, hardware wing, or circular HDD silo
          float dBuild = LargeSdfDistance;
          [loop]
          for(int i = 0; i < fpCount; i++)
@@ -1934,15 +2285,14 @@ internal static class MetropolisShaders
             float4 fp = uBuildingFootprints[i];
             if(fp.z > FootprintMinExtent)
             {
-               dBuild = min(dBuild, SdBox2D(xz - fp.xy, fp.zw));
+               dBuild = min(dBuild, SdFootprint2D(xz, fp));
             }
          }
 
-         // Multi-octave scrolling capillary ripple normal combined with analytic 3D Gerstner normal
-         float capSpeed = lerp(CapSpeedCalm, CapSpeedStorm, load);
-         float2 s1 = SampleCapillarySlope(xz * CapUvScale1, time * CapWind1 * capSpeed);
-         float2 s2 = SampleCapillarySlope(xz * CapUvScale2, time * CapWind2 * capSpeed);
-         float2 s3 = SampleCapillarySlope(xz * CapUvScale3, time * CapWind3 * capSpeed);
+         // Multi-octave scrolling capillary ripple normal driven by monotonic surfClock
+         float2 s1 = SampleCapillarySlope(xz * CapUvScale1, surfClock * CapWind1);
+         float2 s2 = SampleCapillarySlope(xz * CapUvScale2, surfClock * CapWind2);
+         float2 s3 = SampleCapillarySlope(xz * CapUvScale3, surfClock * CapWind3);
          float2 capSlope = s1 * CapOctave1Weight + s2 * CapOctave2Weight + s3 * CapOctave3Weight;
          float capAmp = lerp(CapStrengthCalm, CapStrengthStorm, load) * exp(-dist * CapDistDecay);
          float3 N = normalize(input.WaveNorm + float3(capSlope.x * capAmp, 0.0, capSlope.y * capAmp));
@@ -1991,22 +2341,22 @@ internal static class MetropolisShaders
          float wavePoolShimmer = 0.65 + 0.55 * saturate(N.y * 0.5 + 0.5) + 0.45 * sssMask;
          col += (uCrimson.rgb * bottleneckPool + uBright.rgb * primaryPool + uSecondary.rgb * secondaryPool) * wavePoolShimmer;
 
-         // Crashing whitewater surf & frothy tendrils around every building base + open-sea wind whitecaps
+         // Directional crashing whitewater surf around every building/wing/silo base + open-sea wind whitecaps
          float loadCurve = pow(max(load, 0.001), 1.35);
-         float foamSpeed = lerp(0.55, 1.85, load);
-         float foamN1 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale1 + time * SurfFoamDrift1 * foamSpeed).r;
-         float foamN2 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale2 + time * SurfFoamDrift2 * foamSpeed).g;
-         float foamN3 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale3 + time * SurfFoamDrift3 * foamSpeed).a;
+         float foamN1 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale1 + surfClock * SurfFoamDrift1).r;
+         float foamN2 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale2 + surfClock * SurfFoamDrift2).g;
+         float foamN3 = uNoiseTex.Sample(uLinearWrap, xz * SurfFoamScale3 + surfClock * SurfFoamDrift3).a;
          float foamCell = foamN1 * 0.46 + foamN2 * 0.34 + foamN3 * 0.20;
          float lacyBreakup = smoothstep(0.28, 0.74, foamN2 * 0.55 + foamN3 * 0.45);
 
          float dPos = max(dBuild, 0.0);
-         float innerWidth = lerp(SurfInnerWidthCalm, SurfInnerWidthStorm, loadCurve);
-         float apronWidth = lerp(SurfApronWidthCalm, SurfApronWidthStorm, loadCurve);
-         float surfWave = HalfScale + HalfScale * sin(dPos * SurfRingFreq - time * (SurfRingSpeedBase + load * SurfRingSpeedLoad) + foamN1 * 3.8);
-         float tightCollar = (1.0 - smoothstep(0.0, innerWidth, dPos)) * smoothstep(0.22, 0.72, foamCell * 0.85 + surfWave * 0.30) * (0.45 + 0.55 * lacyBreakup) * SurfTightBoost * (0.42 + 0.58 * loadCurve);
+         float impactBoost = 0.32 + 0.92 * wallImpact;
+         float innerWidth = lerp(SurfInnerWidthCalm, SurfInnerWidthStorm, loadCurve) * (0.72 + 0.48 * wallImpact);
+         float apronWidth = lerp(SurfApronWidthCalm, SurfApronWidthStorm, loadCurve) * (0.68 + 0.52 * wallImpact);
+         float surfWave = HalfScale + HalfScale * sin(dPos * SurfRingFreq - surfClock * SurfRingCarrierSpeed + foamN1 * 3.8);
+         float tightCollar = (1.0 - smoothstep(0.0, innerWidth, dPos)) * smoothstep(0.22, 0.72, foamCell * 0.85 + surfWave * 0.30) * (0.45 + 0.55 * lacyBreakup) * SurfTightBoost * (0.42 + 0.58 * loadCurve) * impactBoost;
          float surgingApron = (1.0 - smoothstep(0.0, apronWidth, dPos)) * smoothstep(SurfLacyMin, SurfLacyMax, foamCell + surfWave * 0.36 - dPos / max(apronWidth, 1.0) * 0.52)
-            * (0.35 + 0.65 * lacyBreakup) * lerp(SurfApronGainCalm, SurfApronGainStorm, loadCurve);
+            * (0.35 + 0.65 * lacyBreakup) * lerp(SurfApronGainCalm, SurfApronGainStorm, loadCurve) * impactBoost;
          float buildingSurf = saturate(tightCollar + surgingApron);
 
          float stormFactor = smoothstep(WhitecapLoadStart, WhitecapLoadFull, load);
@@ -2024,10 +2374,9 @@ internal static class MetropolisShaders
             col = lerp(col, foamCol, totalFoam);
          }
 
-         // Patchy swirling low-altitude sea fog gliding above the water so waves & surf visibly churn underneath
-         float fogWind = SeaFogWindBase + load * SeaFogWindLoad;
-         float fogA = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleA + float2(time * fogWind, -time * fogWind * 0.60)).r;
-         float fogB = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleB - float2(time * fogWind * 0.72, time * fogWind * 0.85)).g;
+         // Patchy swirling low-altitude sea fog driven by monotonic fogClock so waves & surf visibly churn underneath
+         float fogA = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleA + float2(fogClock * SeaFogWindCarrier, -fogClock * SeaFogWindCarrier * 0.60)).r;
+         float fogB = uNoiseTex.Sample(uLinearWrap, xz * SeaFogNoiseScaleB - float2(fogClock * SeaFogWindCarrier * 0.72, fogClock * SeaFogWindCarrier * 0.85)).g;
          float fogPatch = fogA * SeaFogWeightA + fogB * SeaFogWeightB;
          float wallMistBoost = (1.0 - smoothstep(0.0, SeaFogNearWallRange, dPos)) * SeaFogNearWallBoost;
          float seaVeil = saturate(SeaFogBaseVeil + fogPatch * SeaFogPatchAmp + wallMistBoost);
