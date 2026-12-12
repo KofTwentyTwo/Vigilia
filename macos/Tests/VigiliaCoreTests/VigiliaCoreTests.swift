@@ -688,9 +688,9 @@ struct VigiliaCoreTests {
       let local = NodeTelemetry(
          id: "archive", label: "ARCHIVE", os: .macos, isLocal: true, source: .local, status: .online,
          cpuPercent: 24.0, ramPercent: 40.0, ramUsedGb: 12.8, ramTotalGb: 32.0,
-         gpuPercent: nil, activeAgents: 0, sparkline: [],
-         netLinkGbps: nil, netRxMbps: nil, netTxMbps: nil,
-         ssdTotalGb: nil, hddTotalGb: 4_096.0, hddUsedPercent: 55.0
+         gpuPercent: nil, netRxMbps: nil, netTxMbps: nil, netLinkGbps: nil,
+         ssdTotalGb: nil, hddTotalGb: 4_096.0, hddUsedPercent: 55.0,
+         activeAgents: 0, sparkline: []
       )
       let snapshot = VigiliaSnapshot(
          generatedAt: "2026-12-11T12:00:00Z",
@@ -726,9 +726,10 @@ struct VigiliaCoreTests {
       let local = NodeTelemetry(
          id: "lore", label: "LORE", os: .windows, isLocal: true, source: .local, status: .online,
          cpuPercent: 45.0, ramPercent: 50.0, ramUsedGb: 64.0, ramTotalGb: 128.0,
-         gpuPercent: 40.0, activeAgents: 1, sparkline: [],
-         netLinkGbps: 10.0, ssdTotalGb: 4_096.0, ssdUsedPercent: 60.0,
-         hddTotalGb: 16_384.0, hddUsedPercent: 70.0
+         gpuPercent: 40.0, netLinkGbps: 10.0,
+         ssdTotalGb: 4_096.0, ssdUsedPercent: 60.0,
+         hddTotalGb: 16_384.0, hddUsedPercent: 70.0,
+         activeAgents: 1, sparkline: []
       )
       let snapshot = VigiliaSnapshot(
          generatedAt: "2026-12-11T12:00:00Z",
@@ -757,8 +758,8 @@ struct VigiliaCoreTests {
          let node = NodeTelemetry(
             id: "h1", label: "HOST", os: .macos, isLocal: true, source: .local, status: .online,
             cpuPercent: 20.0, ramPercent: 30.0, ramUsedGb: 19.2, ramTotalGb: 64.0,
-            gpuPercent: nil, activeAgents: 0, sparkline: [],
-            netLinkGbps: net, ssdTotalGb: ssd, hddTotalGb: hdd
+            gpuPercent: nil, netLinkGbps: net, ssdTotalGb: ssd, hddTotalGb: hdd,
+            activeAgents: 0, sparkline: []
          )
          let snap = VigiliaSnapshot(
             generatedAt: "2026-12-11T12:00:00Z",
@@ -791,8 +792,9 @@ struct VigiliaCoreTests {
       let idleLocal = NodeTelemetry(
          id: "idle", label: "IDLE", os: .macos, isLocal: true, source: .local, status: .online,
          cpuPercent: 0.0, ramPercent: 10.0, ramUsedGb: 6.4, ramTotalGb: 64.0,
-         gpuPercent: 0.0, activeAgents: 0, sparkline: [],
-         ramActivityMbps: 400.0, netLinkGbps: 10.0, netRxMbps: 500.0, netTxMbps: 0.0
+         ramActivityMbps: 400.0, gpuPercent: 0.0,
+         netRxMbps: 500.0, netTxMbps: 0.0, netLinkGbps: 10.0,
+         activeAgents: 0, sparkline: []
       )
       let standby = NodeTelemetry(
          id: "standby", label: "GROGU", os: .macos, isLocal: false, source: .t3Linked, status: .t3LinkedNoTelemetry,
@@ -829,8 +831,8 @@ struct VigiliaCoreTests {
       let local = NodeTelemetry(
          id: "silo", label: "SILO", os: .macos, isLocal: true, source: .local, status: .online,
          cpuPercent: 30.0, ramPercent: 40.0, ramUsedGb: 25.6, ramTotalGb: 64.0,
-         gpuPercent: nil, activeAgents: 0, sparkline: [],
-         hddTotalGb: 4_096.0, hddUsedPercent: 50.0
+         gpuPercent: nil, hddTotalGb: 4_096.0, hddUsedPercent: 50.0,
+         activeAgents: 0, sparkline: []
       )
       let snapshot = VigiliaSnapshot(
          generatedAt: "2026-12-11T12:00:00Z",
