@@ -629,13 +629,13 @@ struct VigiliaCoreTests {
    func aggregateFleetLoadCoversFullSnapshot() {
       let local = NodeTelemetry(
          id: "local", label: "LOCAL", os: .macos, isLocal: true, source: .local, status: .online,
-         cpuPercent: 10.0, ramPercent: 20.0, ramUsedGb: 12.0, ramTotalGb: 64.0,
+         cpuPercent: 10.0, ramPercent: 10.0, ramUsedGb: 6.4, ramTotalGb: 64.0,
          gpuPercent: 10.0, activeAgents: 0, sparkline: []
       )
       func onlinePeer(_ id: String, load: Double) -> NodeTelemetry {
          NodeTelemetry(
             id: id, label: id.uppercased(), os: .linux, isLocal: false, source: .t3Linked, status: .online,
-            cpuPercent: load, ramPercent: 20.0, ramUsedGb: 8.0, ramTotalGb: 32.0,
+            cpuPercent: load, ramPercent: 10.0, ramUsedGb: 3.2, ramTotalGb: 32.0,
             gpuPercent: load, activeAgents: 0, sparkline: []
          )
       }
