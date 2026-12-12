@@ -359,8 +359,6 @@ public final class ConfigureSheetController: NSObject {
          : .missionControl
       let updated = VigiliaSettings(
          paletteId: workingSettings.paletteId,
-         cameraMode: resolvedCamera,
-         cameraSpeed: resolvedSpeed,
          hudDensity: resolvedDensity,
          showBuildingCallouts: calloutsCheckbox.state == .on,
          showFpsCounter: fpsCounterCheckbox.state == .on,
@@ -368,7 +366,9 @@ public final class ConfigureSheetController: NSObject {
          multiMonitorMode: monitorPopup.indexOfSelectedItem == Layout.roleAwarePopupIndex ? .roleAware : .mirror,
          daemonUrl: daemonURLField.stringValue,
          targetFps: fpsControl.selectedSegment == Layout.ecoFpsSegmentIndex ? VigiliaSettings.ecoFps : VigiliaSettings.standardFps,
-         demoMode: demoCheckbox.state == .on
+         demoMode: demoCheckbox.state == .on,
+         cameraMode: resolvedCamera,
+         cameraSpeed: resolvedSpeed
       )
       workingSettings = updated
       onSave(updated)

@@ -172,7 +172,7 @@ fn spawn_peer_poll_task(
    })
 }
 
-/// Builds a live [`VigiliaSnapshot`] from the latest local hardware sample, T3 SQLite poll,
+/// Builds a live [`VigiliaSnapshot`] from the latest local hardware sample, T3 `SQLite` poll,
 /// cached remote peer telemetry, and synthesized mission digest.
 #[allow(clippy::too_many_arguments)]
 fn assemble_live_snapshot(

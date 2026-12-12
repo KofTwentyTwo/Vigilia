@@ -904,7 +904,7 @@ struct VigiliaCoreTests {
          opsStream: []
       )
 
-      manager.update(snapshot: activeSnap, dt: 0.0, now: now, redacted: false)
+      manager.update(snapshot: activeSnap, deltaSeconds: 0.0, now: now)
       guard let parcel = manager.parcels.first(where: { $0.entityKey == "thread:thr-mac-1" }) else {
          Issue.record("Expected satellite parcel to spawn for active thread")
          return
@@ -914,27 +914,27 @@ struct VigiliaCoreTests {
       #expect(parcel.sinkOffsetY < 0.0)
 
       for i in 1...60 {
-         manager.update(snapshot: activeSnap, dt: 0.1, now: now.addingTimeInterval(Double(i) * 0.1), redacted: false)
+         manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(Double(i) * 0.1))
       }
       #expect(manager.parcels[assignedSlot].phase == .active)
       #expect(manager.parcels[assignedSlot].powerLevel > 0.98)
 
       for i in 1...24 {
-         manager.update(snapshot: emptySnap, dt: 0.5, now: now.addingTimeInterval(6.0 + Double(i) * 0.5), redacted: false)
+         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(6.0 + Double(i) * 0.5))
       }
       #expect(manager.parcels[assignedSlot].phase == .weathering)
       #expect(manager.parcels[assignedSlot].decayFactor > 0.15)
       #expect(manager.parcels[assignedSlot].calloutOpacity == 0.0)
 
       for i in 1...48 {
-         manager.update(snapshot: emptySnap, dt: 0.5, now: now.addingTimeInterval(18.0 + Double(i) * 0.5), redacted: false)
+         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(18.0 + Double(i) * 0.5))
       }
       #expect(manager.parcels[assignedSlot].phase == .submerging)
       #expect(manager.parcels[assignedSlot].sinkOffsetY < -1.0)
 
       // Re-awaken same thread in place
       for i in 1...60 {
-         manager.update(snapshot: activeSnap, dt: 0.1, now: now.addingTimeInterval(42.0 + Double(i) * 0.1), redacted: false)
+         manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(42.0 + Double(i) * 0.1))
       }
       #expect(manager.parcels[assignedSlot].phase == .active)
       #expect(manager.parcels[assignedSlot].decayFactor < 0.05)
@@ -945,7 +945,7 @@ struct VigiliaCoreTests {
       let front = HeroCitadelBinding(
          slotIndex: 0, shaderRole: 1.0, position: SIMD3<Float>(0.0, 0.0, 0.0),
          height: 90.0, spireTop: 100.0, radius: 12.0,
-         displayName: "FRONT", metricsSummary: "CPU 40%", tone: .primary,
+         displayName: "FRONT", metricsSummary: "CPU 40%", tone: .accent,
          normalizedLoad: 0.4, isOffline: false, isStandby: false, isBottlenecked: false
       )
       let rear = HeroCitadelBinding(

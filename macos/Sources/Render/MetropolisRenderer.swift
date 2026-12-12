@@ -1318,9 +1318,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       )
       satelliteLifecycle.update(
          snapshot: resolvedSnapForLifecycle,
-         dt: dt,
-         now: Date(),
-         redacted: config.settings.redactedMode
+         deltaSeconds: dt,
+         now: Date()
       )
       let heroBindings = MetropolisSceneMath.bindHeroCitadels(
          from: resolvedSnapForLifecycle,

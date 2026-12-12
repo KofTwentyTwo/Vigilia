@@ -60,6 +60,8 @@ public struct SatelliteParcelState: Sendable, Equatable {
    public var baseHeight: Float = 24.0
    /// Current organic lifecycle phase.
    public var phase: SatellitePhase = .empty
+   /// True when this parcel currently hosts an emerging, active, decaying, or evicting pavilion.
+   public var isOccupied: Bool { phase != .empty }
    /// Normalized emergence progress in `[0, 1]`.
    public var elevation: Float = 0.0
    /// Normalized interior illumination power level in `[0, 1]`.
