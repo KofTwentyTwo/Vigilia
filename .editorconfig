@@ -1,10 +1,8 @@
-# KofTwentyTwo .NET code style (standards: K22-CODE-CS): the Kingsrook code style
-# (https://github.com/QRun-IO/qqq/blob/develop/CODE_STYLE.md) applied to C#.
-# Copy to the repository root. Severities of "warning" fail the build because the
-# companion Directory.Build.props sets TreatWarningsAsErrors and EnforceCodeStyleInBuild,
-# so local `dotnet build` and CI enforce exactly the same rules. The resharper_* keys
-# apply the Kingsrook blank-line rules in Rider and ReSharper, which .NET's own
-# formatter cannot express.
+# KofTwentyTwo .editorconfig: every language in one file (standards: K22-CODE-07 and
+# the per-language profiles).
+#
+# Kingsrook layout: 3-space indentation, never tabs. Exceptions are languages whose
+# formatter is fixed by the ecosystem (Go, Terraform/OpenTofu) and YAML.
 root = true
 
 [*]
@@ -13,20 +11,32 @@ end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
-# Kingsrook: always 3 spaces, never tabs.
 indent_size = 3
 tab_width = 3
-
-# YAML stays at 2: the YAML ecosystem (GitHub Actions, Dependabot) assumes it.
-[*.{yml,yaml}]
-indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
 
-# Windows-only script formats require CRLF.
+[*.{yml,yaml}]
+indent_size = 2
+
 [*.{cmd,bat}]
 end_of_line = crlf
+
+# Shell: shfmt reads these keys (K22-CODE-SH-02).
+[*.{sh,bash}]
+binary_next_line = true
+switch_case_indent = true
+space_redirects = true
+function_next_line = true
+
+# Rust: rustfmt reads rustfmt.toml (tab_spaces = 3); editors read this.
+[*.rs]
+indent_size = 3
+
+# Swift: swift-format reads .swift-format (3 spaces); editors read this.
+[*.swift]
+indent_size = 3
 
 [*.cs]
 #### Formatting (IDE0055 makes every rule below a build error) ####

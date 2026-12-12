@@ -1,0 +1,11 @@
+title = "Vigilia gitleaks configuration (K22-REPO-04)"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic non-secret JWT and Bearer fixture strings used strictly to unit-test and fuzz-test the secret scrubber."
+paths = [
+   '''^daemon/src/scrubber\.rs$''',
+   '''^daemon/tests/fuzz_corpus\.rs$'''
+]

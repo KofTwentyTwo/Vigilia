@@ -3,90 +3,91 @@ using Vigilia.Core;
 namespace Vigilia.Windows;
 
 /// <summary>
-/// Modal configuration dialog allowing the user to customize theme, multi-monitor layout, daemon endpoint, and frame rate.
+/// Native Windows 11 Fluent Settings dialog allowing the user to customize visual theme, HUD density,
+/// multi-monitor layout, privacy toggles, daemon endpoint, and frame rate, plus launch About &amp; Updates.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
-   private const int FormWidth = 460;
-   private const int FormHeight = 452;
-   private const float BaseFontSize = 9.5f;
-   private const float HeaderFontSize = 10.5f;
-   private const int LeftMargin = 22;
-   private const int HeaderTop = 16;
-   private const int HeaderWidth = 416;
-   private const int HeaderHeight = 24;
-   private const int ThemeRowY = 54;
-   private const int HudDensityRowY = 94;
-   private const int MultiMonitorRowY = 134;
-   private const int DaemonUrlRowY = 174;
-   private const int FpsRowY = 214;
-   private const int CalloutsRowY = 256;
-   private const int FpsCounterRowY = 288;
-   private const int RedactedRowY = 320;
-   private const int DemoModeRowY = 352;
-   private const int InputColumnX = 176;
-   private const int InputVerticalOffset = -3;
-   private const int InputWidth = 260;
-   private const int InputHeight = 25;
-   private const int LabelWidth = 144;
-   private const int LabelHeight = 22;
-   private const int CheckBoxWidth = 416;
-   private const int CheckBoxHeight = 24;
-   private const int SaveButtonX = 256;
-   private const int CancelButtonX = 350;
-   private const int ActionButtonY = 402;
-   private const int ActionButtonWidth = 86;
-   private const int ActionButtonHeight = 30;
+   private const int FormWidth = 640;
+   private const int FormHeight = 756;
+   private const int OuterMargin = 20;
+   private const int CardWidth = FormWidth - (OuterMargin * 2);
+   private const int HeaderTitleY = 16;
+   private const int HeaderSubtitleY = 52;
+   private const int SectionGap = 14;
+   private const int SectionLabelHeight = 22;
+   private const int RowHeight = 54;
+   private const int CardPaddingX = 16;
+   private const int ComboWidth = 236;
+   private const int ComboHeight = 28;
+   private const int SwatchGap = 10;
+   private const int SwatchWidth = 48;
+   private const int ToggleWidth = 82;
+   private const int FooterHeight = 62;
+   private const int ButtonWidth = 96;
+   private const int AboutButtonWidth = 128;
+   private const int ButtonHeight = 32;
+   private const int ButtonGap = 10;
+   private const float HeaderFontSize = 16.0f;
+   private const float SectionFontSize = 9.5f;
+   private const float BodyFontSize = 9.0f;
+   private const float SubtitleFontSize = 8.25f;
    private const int DefaultOptionIndex = 0;
    private const int SecondaryOptionIndex = 1;
    private const int EcoTargetFps = 30;
    private const int StandardTargetFps = 60;
    private const int EcoFpsThreshold = 35;
+   private const string PrimaryFontFamily = "Segoe UI";
    private const string DefaultDaemonUrl = "http://127.0.0.1:19773";
 
-   private static readonly Color s_formBackColor = Color.FromArgb(10, 16, 26);
-   private static readonly Color s_formForeColor = Color.FromArgb(223, 245, 255);
-   private static readonly Color s_accentColor = Color.FromArgb(56, 216, 255);
-   private static readonly Color s_inputBackColor = Color.FromArgb(16, 26, 40);
-   private static readonly Color s_checkForeColor = Color.FromArgb(200, 232, 248);
-   private static readonly Color s_labelForeColor = Color.FromArgb(164, 204, 228);
-   private static readonly Color s_saveButtonBackColor = Color.FromArgb(22, 68, 96);
-   private static readonly Color s_cancelButtonBackColor = Color.FromArgb(20, 28, 40);
-   private static readonly Color s_cancelButtonForeColor = Color.FromArgb(170, 198, 216);
-   private static readonly Color s_cancelButtonBorderColor = Color.FromArgb(62, 86, 112);
+   private readonly Win11ThemePalette _palette;
+   private readonly Font _headerFont = new(PrimaryFontFamily, HeaderFontSize, FontStyle.Bold);
+   private readonly Font _sectionFont = new(PrimaryFontFamily, SectionFontSize, FontStyle.Bold);
+   private readonly Font _bodyFont = new(PrimaryFontFamily, BodyFontSize, FontStyle.Regular);
+   private readonly Font _subtitleFont = new(PrimaryFontFamily, SubtitleFontSize, FontStyle.Regular);
 
    private readonly ComboBox _themeCombo;
    private readonly ComboBox _hudDensityCombo;
-   private readonly CheckBox _calloutsCheck;
-   private readonly CheckBox _fpsCounterCheck;
-   private readonly CheckBox _redactedCheck;
    private readonly ComboBox _multiMonitorCombo;
-   private readonly TextBox _daemonUrlText;
+   private readonly FluentToggleSwitch _calloutsToggle;
+   private readonly FluentToggleSwitch _fpsCounterToggle;
+   private readonly FluentToggleSwitch _redactedToggle;
    private readonly ComboBox _fpsCombo;
-   private readonly CheckBox _demoModeCheck;
+   private readonly TextBox _daemonUrlText;
+   private readonly FluentToggleSwitch _demoModeToggle;
 
    /// <summary>
-   /// Initializes the settings dialog pre-populated with the user's current <see cref="VigiliaSettings"/>.
+   /// Initializes the Windows 11 Settings dialog pre-populated with <paramref name="currentSettings"/>.
    /// </summary>
-   public SettingsForm(VigiliaSettings currentSettings)
+   /// <param name="currentSettings">Current persisted Vigilia settings.</param>
+   /// <param name="forceDarkOverride">Optional explicit Dark/Light override used for visual verification.</param>
+   public SettingsForm(VigiliaSettings currentSettings, bool? forceDarkOverride = null)
    {
+      _palette = Win11ThemePalette.Resolve(forceDarkOverride);
       ConfigureFormChrome();
 
-      AddHeaderTitle();
-      _themeCombo = AddThemeControl(currentSettings, ThemeRowY);
-      _hudDensityCombo = AddHudDensityControl(currentSettings, HudDensityRowY);
-      _multiMonitorCombo = AddMultiMonitorControl(currentSettings, MultiMonitorRowY);
-      _daemonUrlText = AddDaemonUrlControl(currentSettings, DaemonUrlRowY);
-      _fpsCombo = AddFpsControl(currentSettings, FpsRowY);
-      _calloutsCheck = AddCheckControl("Show Building Callouts (floating 3D tower labels)", CalloutsRowY, currentSettings.ShowBuildingCallouts);
-      _fpsCounterCheck = AddCheckControl("Show FPS / HDR Counter (per-display top-right readout)", FpsCounterRowY, currentSettings.ShowFpsCounter);
-      _redactedCheck = AddCheckControl("Public / Redacted Mode (mask hostnames, branches & ops)", RedactedRowY, currentSettings.RedactedMode);
-      _demoModeCheck = AddCheckControl("Demo Mode Preview (built-in synthetic fleet telemetry)", DemoModeRowY, currentSettings.DemoMode);
-      AddActionButtons();
+      AddHeader();
+
+      int cursorY = 86;
+      AddSectionHeading("Appearance", cursorY);
+      cursorY += SectionLabelHeight + 4;
+      (_themeCombo, _hudDensityCombo, _multiMonitorCombo) = BuildAppearanceCard(currentSettings, cursorY);
+      cursorY += (RowHeight * 3) + SectionGap;
+
+      AddSectionHeading("Overlay & Privacy", cursorY);
+      cursorY += SectionLabelHeight + 4;
+      (_calloutsToggle, _fpsCounterToggle, _redactedToggle) = BuildOverlayCard(currentSettings, cursorY);
+      cursorY += (RowHeight * 3) + SectionGap;
+
+      AddSectionHeading("Telemetry & Performance", cursorY);
+      cursorY += SectionLabelHeight + 4;
+      (_fpsCombo, _daemonUrlText, _demoModeToggle) = BuildTelemetryCard(currentSettings, cursorY);
+
+      AddFooterButtons();
    }
 
    /// <summary>
-   /// Constructs a new <see cref="VigiliaSettings"/> instance from the dialog's current control values.
+   /// Constructs an updated <see cref="VigiliaSettings"/> record from the dialog's current control values.
    /// </summary>
    public VigiliaSettings BuildUpdatedSettings()
    {
@@ -96,7 +97,6 @@ internal sealed class SettingsForm : Form
       HudDensityPreset hudPreset = _hudDensityCombo.SelectedItem is HudDensityItem densityItem
          ? densityItem.Preset
          : HudDensityPreset.MissionControl;
-
       string daemonUrl = string.IsNullOrWhiteSpace(_daemonUrlText.Text)
          ? DefaultDaemonUrl
          : _daemonUrlText.Text.Trim();
@@ -105,203 +105,249 @@ internal sealed class SettingsForm : Form
       {
          PaletteId = paletteId,
          HudDensity = VigiliaSettings.ToConfigValue(hudPreset),
-         ShowBuildingCallouts = _calloutsCheck.Checked,
-         ShowFpsCounter = _fpsCounterCheck.Checked,
-         RedactedMode = _redactedCheck.Checked,
+         ShowBuildingCallouts = _calloutsToggle.Checked,
+         ShowFpsCounter = _fpsCounterToggle.Checked,
+         RedactedMode = _redactedToggle.Checked,
          MultiMonitorMode = _multiMonitorCombo.SelectedIndex == SecondaryOptionIndex ? "mirror" : "role_aware",
          DaemonUrl = daemonUrl,
          TargetFps = _fpsCombo.SelectedIndex == SecondaryOptionIndex ? EcoTargetFps : StandardTargetFps,
-         DemoMode = _demoModeCheck.Checked,
+         DemoMode = _demoModeToggle.Checked,
       };
    }
 
+   /// <inheritdoc />
+   protected override void OnHandleCreated(EventArgs e)
+   {
+      base.OnHandleCreated(e);
+      NativeWin32.ApplyWindows11Chrome(Handle, _palette.IsDark, _palette.WindowBack);
+   }
+
+   /// <inheritdoc />
+   protected override void Dispose(bool disposing)
+   {
+      if(disposing)
+      {
+         _headerFont.Dispose();
+         _sectionFont.Dispose();
+         _bodyFont.Dispose();
+         _subtitleFont.Dispose();
+      }
+
+      base.Dispose(disposing);
+   }
+
    /// <summary>
-   /// Configures the dialog window style, dimensions, dark theme colors, and base font.
+   /// Configures dialog dimensions, DPI scaling, icon, and Fluent surface colors.
    /// </summary>
    private void ConfigureFormChrome()
    {
-      Text = "Vigilia // Mainframe Metropolis Settings";
+      Text = "Vigilia Settings";
       FormBorderStyle = FormBorderStyle.FixedDialog;
       MaximizeBox = false;
       MinimizeBox = false;
       StartPosition = FormStartPosition.CenterScreen;
+      AutoScaleMode = AutoScaleMode.Dpi;
       ClientSize = new Size(FormWidth, FormHeight);
-      BackColor = s_formBackColor;
-      ForeColor = s_formForeColor;
-      Font = new Font("Segoe UI", BaseFontSize, FontStyle.Regular);
+      BackColor = _palette.WindowBack;
+      ForeColor = _palette.PrimaryText;
+      Font = _bodyFont;
+      Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
    }
 
    /// <summary>
-   /// Adds the stylized monospace title header label at the top of the settings dialog.
+   /// Adds the clean Windows 11 Settings title and version subtitle header.
    /// </summary>
-   private void AddHeaderTitle()
+   private void AddHeader()
    {
-      var titleLabel = new Label
+      Controls.Add(new Label
       {
-         Text = "VIGILIA // GRAND MAINFRAME METROPOLIS",
-         Location = new Point(LeftMargin, HeaderTop),
-         Size = new Size(HeaderWidth, HeaderHeight),
-         ForeColor = s_accentColor,
-         Font = new Font("Consolas", HeaderFontSize, FontStyle.Bold),
-      };
-      Controls.Add(titleLabel);
+         Text = "Vigilia Settings",
+         Location = new Point(OuterMargin, HeaderTitleY),
+         Size = new Size(CardWidth, 34),
+         Font = _headerFont,
+         ForeColor = _palette.PrimaryText,
+         BackColor = Color.Transparent,
+         UseMnemonic = false,
+      });
+
+      Controls.Add(new Label
+      {
+         Text = $"Customize visual theme, telemetry HUD, and local daemon · v{AboutDialog.ResolveRunningVersion()}",
+         Location = new Point(OuterMargin, HeaderSubtitleY),
+         Size = new Size(CardWidth, 22),
+         Font = _subtitleFont,
+         ForeColor = _palette.SecondaryText,
+         BackColor = Color.Transparent,
+         UseMnemonic = false,
+      });
    }
 
    /// <summary>
-   /// Adds the color-palette selector combo box and selects the currently configured palette.
+   /// Adds a section heading label above a grouped Fluent Settings card.
    /// </summary>
-   private ComboBox AddThemeControl(VigiliaSettings currentSettings, int y)
+   private void AddSectionHeading(string title, int y)
    {
-      AddFieldLabel("Theme", LeftMargin, y);
-      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
+      Controls.Add(new Label
+      {
+         Text = title,
+         Location = new Point(OuterMargin + 2, y),
+         Size = new Size(CardWidth, SectionLabelHeight),
+         Font = _sectionFont,
+         ForeColor = _palette.PrimaryText,
+         BackColor = Color.Transparent,
+         UseMnemonic = false,
+      });
+   }
+
+   /// <summary>
+   /// Builds the Appearance card with Theme (+ live color swatches), HUD Density, and Multi-Monitor selectors.
+   /// </summary>
+   private (ComboBox Theme, ComboBox Hud, ComboBox Multi) BuildAppearanceCard(VigiliaSettings settings, int topY)
+   {
+      FluentCardPanel card = CreateCard(topY, rows: 3);
+
+      // Row 0: Color Theme + live swatch preview
+      AddRowText(card, 0, "Color theme", "Skyline palette and accent lighting", reserveWidth: ComboWidth + SwatchGap + SwatchWidth);
+      var resolved = CyberdeckPalette.Resolve(settings.PaletteId);
+      var swatch = new PaletteSwatchPreview(_palette, resolved)
+      {
+         Location = new Point(CardWidth - CardPaddingX - ComboWidth - SwatchGap - SwatchWidth, 18),
+      };
+      ComboBox themeCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, 12, ComboWidth);
       foreach(CyberdeckPalette p in CyberdeckPalette.All)
       {
-         combo.Items.Add(new PaletteItem(p.Id, p.Name));
+         themeCombo.Items.Add(new PaletteItem(p.Id, p.Name));
       }
 
-      var resolvedPalette = CyberdeckPalette.Resolve(currentSettings.PaletteId);
-      for(int i = 0; i < combo.Items.Count; i++)
+      SelectPaletteItem(themeCombo, resolved.Id);
+      themeCombo.SelectedIndexChanged += (_, _) =>
       {
-         if(combo.Items[i] is PaletteItem item && string.Equals(item.Id, resolvedPalette.Id, StringComparison.OrdinalIgnoreCase))
+         if(themeCombo.SelectedItem is PaletteItem item)
          {
-            combo.SelectedIndex = i;
-            break;
+            swatch.SetPalette(CyberdeckPalette.Resolve(item.Id));
          }
-      }
+      };
+      card.Controls.Add(swatch);
+      card.Controls.Add(themeCombo);
 
-      if(combo.SelectedIndex < DefaultOptionIndex)
-      {
-         combo.SelectedIndex = DefaultOptionIndex;
-      }
+      // Row 1: HUD Density
+      AddRowText(card, 1, "HUD density", "Telemetry overlay detail over the 3D skyline");
+      ComboBox hudCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, RowHeight + 12, ComboWidth);
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.MissionControl, "Mission Control (Full)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Compact, "Compact (Slim)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Cinematic, "Cinematic (Callouts Only)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Pure3D, "Pure 3D (No HUD)"));
+      SelectHudDensityItem(hudCombo, settings.ResolvedHudDensity);
+      card.Controls.Add(hudCombo);
 
-      Controls.Add(combo);
-      return combo;
+      // Row 2: Multi-Monitor Layout
+      AddRowText(card, 2, "Multi-monitor layout", "Span one panoramic scene or repeat per screen");
+      ComboBox multiCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (RowHeight * 2) + 12, ComboWidth);
+      multiCombo.Items.Add("Unified Panoramic Span");
+      multiCombo.Items.Add("Mirror Per Monitor");
+      multiCombo.SelectedIndex = settings.IsMirrorMode ? SecondaryOptionIndex : DefaultOptionIndex;
+      card.Controls.Add(multiCombo);
+
+      Controls.Add(card);
+      return (themeCombo, hudCombo, multiCombo);
    }
 
    /// <summary>
-   /// Adds the HUD telemetry density preset selector combo box and selects the currently configured preset.
+   /// Builds the Overlay &amp; Privacy card with Windows 11 pill toggle switches.
    /// </summary>
-   private ComboBox AddHudDensityControl(VigiliaSettings currentSettings, int y)
+   private (FluentToggleSwitch Callouts, FluentToggleSwitch Fps, FluentToggleSwitch Redacted) BuildOverlayCard(VigiliaSettings settings, int topY)
    {
-      AddFieldLabel("HUD Density", LeftMargin, y);
-      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
-      combo.Items.Add(new HudDensityItem(HudDensityPreset.MissionControl, "Mission Control (Full Telemetry)"));
-      combo.Items.Add(new HudDensityItem(HudDensityPreset.Compact, "Compact (Slim Telemetry)"));
-      combo.Items.Add(new HudDensityItem(HudDensityPreset.Cinematic, "Cinematic (Spire Callouts Only)"));
-      combo.Items.Add(new HudDensityItem(HudDensityPreset.Pure3D, "Pure 3D (No HUD)"));
+      FluentCardPanel card = CreateCard(topY, rows: 3);
 
-      HudDensityPreset activePreset = currentSettings.ResolvedHudDensity;
-      for(int i = 0; i < combo.Items.Count; i++)
-      {
-         if(combo.Items[i] is HudDensityItem item && item.Preset == activePreset)
-         {
-            combo.SelectedIndex = i;
-            break;
-         }
-      }
+      FluentToggleSwitch callouts = AddToggleRow(card, 0, "Building callouts", "Show floating 3D labels above host towers", settings.ShowBuildingCallouts);
+      FluentToggleSwitch fps = AddToggleRow(card, 1, "FPS & HDR counter", "Show live frame rate and HDR status in top-right", settings.ShowFpsCounter);
+      FluentToggleSwitch redacted = AddToggleRow(card, 2, "Public / redacted mode", "Mask hostnames, Tailscale IPs, branches, and ops", settings.RedactedMode);
 
-      if(combo.SelectedIndex < DefaultOptionIndex)
-      {
-         combo.SelectedIndex = DefaultOptionIndex;
-      }
-
-      Controls.Add(combo);
-      return combo;
+      Controls.Add(card);
+      return (callouts, fps, redacted);
    }
 
    /// <summary>
-   /// Adds the multi-monitor layout selector combo box.
+   /// Builds the Telemetry &amp; Performance card with Frame Rate, Daemon Endpoint, and Demo Mode toggle.
    /// </summary>
-   private ComboBox AddMultiMonitorControl(VigiliaSettings currentSettings, int y)
+   private (ComboBox Fps, TextBox DaemonUrl, FluentToggleSwitch Demo) BuildTelemetryCard(VigiliaSettings settings, int topY)
    {
-      AddFieldLabel("Multi-Monitor", LeftMargin, y);
-      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
-      combo.Items.Add("Unified Panoramic Span (Single Scene Across Displays)");
-      combo.Items.Add("Mirror (Repeat Scene Per Monitor)");
-      combo.SelectedIndex = currentSettings.IsMirrorMode ? SecondaryOptionIndex : DefaultOptionIndex;
-      Controls.Add(combo);
-      return combo;
-   }
+      FluentCardPanel card = CreateCard(topY, rows: 3);
 
-   /// <summary>
-   /// Adds the daemon SSE endpoint URL text input field.
-   /// </summary>
-   private TextBox AddDaemonUrlControl(VigiliaSettings currentSettings, int y)
-   {
-      AddFieldLabel("Daemon URL", LeftMargin, y);
-      var box = new TextBox
+      AddRowText(card, 0, "Frame rate", "Match display refresh rate or cap at 30 FPS eco");
+      ComboBox fpsCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, 12, ComboWidth);
+      fpsCombo.Items.Add("Native Refresh (VSync)");
+      fpsCombo.Items.Add("30 FPS Eco");
+      fpsCombo.SelectedIndex = settings.NormalizedFps <= EcoFpsThreshold ? SecondaryOptionIndex : DefaultOptionIndex;
+      card.Controls.Add(fpsCombo);
+
+      AddRowText(card, 1, "Daemon endpoint", "Local vigilia-daemon SSE address");
+      var urlBox = new TextBox
       {
-         Location = new Point(InputColumnX, y + InputVerticalOffset),
-         Size = new Size(InputWidth, InputHeight),
-         BackColor = s_inputBackColor,
-         ForeColor = s_formForeColor,
+         Location = new Point(CardWidth - CardPaddingX - ComboWidth, RowHeight + 13),
+         Size = new Size(ComboWidth, ComboHeight),
+         BackColor = _palette.ControlBack,
+         ForeColor = _palette.PrimaryText,
          BorderStyle = BorderStyle.FixedSingle,
-         Text = currentSettings.DaemonUrl,
+         Font = _bodyFont,
+         Text = settings.DaemonUrl,
       };
-      Controls.Add(box);
-      return box;
+      card.Controls.Add(urlBox);
+
+      FluentToggleSwitch demo = AddToggleRow(card, 2, "Demo mode preview", "Use built-in synthetic fleet telemetry", settings.DemoMode);
+
+      Controls.Add(card);
+      return (fpsCombo, urlBox, demo);
    }
 
    /// <summary>
-   /// Adds the target frame-rate selector combo box.
+   /// Adds the footer hairline and About Vigilia, Save, and Cancel buttons.
    /// </summary>
-   private ComboBox AddFpsControl(VigiliaSettings currentSettings, int y)
+   private void AddFooterButtons()
    {
-      AddFieldLabel("Frame Rate", LeftMargin, y);
-      ComboBox combo = CreateDarkComboBox(InputColumnX, y + InputVerticalOffset, InputWidth);
-      combo.Items.Add("Native Refresh (VSync)");
-      combo.Items.Add("30 FPS Eco");
-      combo.SelectedIndex = currentSettings.NormalizedFps <= EcoFpsThreshold ? SecondaryOptionIndex : DefaultOptionIndex;
-      Controls.Add(combo);
-      return combo;
-   }
-
-   /// <summary>
-   /// Adds a dark-styled checkbox control at the specified vertical offset.
-   /// </summary>
-   private CheckBox AddCheckControl(string text, int y, bool isChecked)
-   {
-      var box = new CheckBox
+      Controls.Add(new Panel
       {
-         Text = text,
-         Location = new Point(LeftMargin, y),
-         Size = new Size(CheckBoxWidth, CheckBoxHeight),
-         Checked = isChecked,
-         ForeColor = s_checkForeColor,
-      };
-      Controls.Add(box);
-      return box;
-   }
+         Location = new Point(0, FormHeight - FooterHeight),
+         Size = new Size(FormWidth, 1),
+         BackColor = _palette.Divider,
+      });
 
-   /// <summary>
-   /// Adds the flat-styled Save and Cancel buttons and wires dialog accept/cancel defaults.
-   /// </summary>
-   private void AddActionButtons()
-   {
-      var saveButton = new Button
+      int buttonY = FormHeight - FooterHeight + ((FooterHeight - ButtonHeight) / 2);
+      int cancelX = FormWidth - OuterMargin - ButtonWidth;
+      int saveX = cancelX - ButtonGap - ButtonWidth;
+
+      var aboutButton = new FluentButton(_palette, isPrimary: false)
+      {
+         Text = "About Vigilia…",
+         Location = new Point(OuterMargin, buttonY),
+         Size = new Size(AboutButtonWidth, ButtonHeight),
+         Font = _bodyFont,
+      };
+      aboutButton.Click += (_, _) =>
+      {
+         using var about = new AboutDialog(_palette);
+         about.ShowDialog(this);
+      };
+      Controls.Add(aboutButton);
+
+      var saveButton = new FluentButton(_palette, isPrimary: true)
       {
          Text = "Save",
          DialogResult = DialogResult.OK,
-         Location = new Point(SaveButtonX, ActionButtonY),
-         Size = new Size(ActionButtonWidth, ActionButtonHeight),
-         FlatStyle = FlatStyle.Flat,
-         BackColor = s_saveButtonBackColor,
-         ForeColor = s_formForeColor,
+         Location = new Point(saveX, buttonY),
+         Size = new Size(ButtonWidth, ButtonHeight),
+         Font = _bodyFont,
       };
-      saveButton.FlatAppearance.BorderColor = s_accentColor;
       Controls.Add(saveButton);
 
-      var cancelButton = new Button
+      var cancelButton = new FluentButton(_palette, isPrimary: false)
       {
          Text = "Cancel",
          DialogResult = DialogResult.Cancel,
-         Location = new Point(CancelButtonX, ActionButtonY),
-         Size = new Size(ActionButtonWidth, ActionButtonHeight),
-         FlatStyle = FlatStyle.Flat,
-         BackColor = s_cancelButtonBackColor,
-         ForeColor = s_cancelButtonForeColor,
+         Location = new Point(cancelX, buttonY),
+         Size = new Size(ButtonWidth, ButtonHeight),
+         Font = _bodyFont,
       };
-      cancelButton.FlatAppearance.BorderColor = s_cancelButtonBorderColor;
       Controls.Add(cancelButton);
 
       AcceptButton = saveButton;
@@ -309,34 +355,147 @@ internal sealed class SettingsForm : Form
    }
 
    /// <summary>
-   /// Adds a left-aligned field caption label for a settings row.
+   /// Creates a rounded Fluent Settings card with <paramref name="rows"/> evenly spaced rows and internal hairlines.
    /// </summary>
-   private void AddFieldLabel(string text, int x, int y)
+   private FluentCardPanel CreateCard(int topY, int rows)
    {
-      var label = new Label
+      var card = new FluentCardPanel(_palette)
       {
-         Text = text,
-         Location = new Point(x, y),
-         Size = new Size(LabelWidth, LabelHeight),
-         ForeColor = s_labelForeColor,
+         Location = new Point(OuterMargin, topY),
+         Size = new Size(CardWidth, rows * RowHeight),
       };
-      Controls.Add(label);
+      for(int r = 1; r < rows; r++)
+      {
+         card.AddRowDivider(r * RowHeight);
+      }
+
+      return card;
    }
 
    /// <summary>
-   /// Creates a flat dark-themed drop-down list combo box positioned at the given coordinates.
+   /// Adds primary title and muted subtitle labels to a specific row inside a Fluent card.
    /// </summary>
-   private static ComboBox CreateDarkComboBox(int x, int y, int width)
+   private void AddRowText(FluentCardPanel card, int rowIndex, string title, string subtitle, int reserveWidth = ComboWidth)
    {
-      return new ComboBox
+      int baseY = rowIndex * RowHeight;
+      int textWidth = CardWidth - reserveWidth - (CardPaddingX * 3);
+      card.Controls.Add(new Label
+      {
+         Text = title,
+         Location = new Point(CardPaddingX, baseY + 8),
+         Size = new Size(textWidth, 20),
+         Font = _bodyFont,
+         ForeColor = _palette.PrimaryText,
+         BackColor = _palette.CardBack,
+         UseMnemonic = false,
+      });
+      card.Controls.Add(new Label
+      {
+         Text = subtitle,
+         Location = new Point(CardPaddingX, baseY + 29),
+         Size = new Size(textWidth, 18),
+         Font = _subtitleFont,
+         ForeColor = _palette.SecondaryText,
+         BackColor = _palette.CardBack,
+         UseMnemonic = false,
+      });
+   }
+
+   /// <summary>
+   /// Adds a settings row paired with a right-aligned Windows 11 pill toggle switch.
+   /// </summary>
+   private FluentToggleSwitch AddToggleRow(FluentCardPanel card, int rowIndex, string title, string subtitle, bool isChecked)
+   {
+      AddRowText(card, rowIndex, title, subtitle, reserveWidth: ToggleWidth);
+      var toggle = new FluentToggleSwitch(_palette, isChecked)
+      {
+         Location = new Point(CardWidth - CardPaddingX - ToggleWidth, (rowIndex * RowHeight) + 15),
+         Font = _subtitleFont,
+      };
+      card.Controls.Add(toggle);
+      return toggle;
+   }
+
+   /// <summary>
+   /// Creates a theme-styled drop-down selector aligned cleanly inside a Fluent Settings card.
+   /// </summary>
+   private ComboBox CreateFluentCombo(int x, int y, int width)
+   {
+      var combo = new ComboBox
       {
          Location = new Point(x, y),
-         Size = new Size(width, InputHeight),
+         Size = new Size(width, ComboHeight),
          DropDownStyle = ComboBoxStyle.DropDownList,
+         DrawMode = DrawMode.OwnerDrawFixed,
+         ItemHeight = 22,
          FlatStyle = FlatStyle.Flat,
-         BackColor = s_inputBackColor,
-         ForeColor = s_formForeColor,
+         BackColor = _palette.ControlBack,
+         ForeColor = _palette.PrimaryText,
+         Font = _bodyFont,
       };
+      combo.DrawItem += OnDrawComboItem;
+      return combo;
+   }
+
+   /// <summary>
+   /// Renders each combo box item using the active Windows 11 Light or Dark Fluent surface colors.
+   /// </summary>
+   private void OnDrawComboItem(object? sender, DrawItemEventArgs e)
+   {
+      if(sender is not ComboBox combo || e.Index < 0)
+      {
+         return;
+      }
+
+      bool selected = (e.State & DrawItemState.Selected) != DrawItemState.None && (e.State & DrawItemState.ComboBoxEdit) == DrawItemState.None;
+      Color back = selected ? _palette.Accent : _palette.ControlBack;
+      Color fore = selected ? _palette.AccentText : _palette.PrimaryText;
+      using var bgBrush = new SolidBrush(back);
+      e.Graphics.FillRectangle(bgBrush, e.Bounds);
+
+      string label = combo.Items[e.Index]?.ToString() ?? string.Empty;
+      Rectangle textRect = new(e.Bounds.X + 6, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 10), e.Bounds.Height);
+      TextRenderer.DrawText(e.Graphics, label, _bodyFont, textRect, fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+   }
+
+   /// <summary>
+   /// Selects the palette combo item matching <paramref name="paletteId"/>.
+   /// </summary>
+   private static void SelectPaletteItem(ComboBox combo, string paletteId)
+   {
+      for(int i = 0; i < combo.Items.Count; i++)
+      {
+         if(combo.Items[i] is PaletteItem item && string.Equals(item.Id, paletteId, StringComparison.OrdinalIgnoreCase))
+         {
+            combo.SelectedIndex = i;
+            return;
+         }
+      }
+
+      if(combo.Items.Count > 0)
+      {
+         combo.SelectedIndex = DefaultOptionIndex;
+      }
+   }
+
+   /// <summary>
+   /// Selects the HUD density combo item matching <paramref name="preset"/>.
+   /// </summary>
+   private static void SelectHudDensityItem(ComboBox combo, HudDensityPreset preset)
+   {
+      for(int i = 0; i < combo.Items.Count; i++)
+      {
+         if(combo.Items[i] is HudDensityItem item && item.Preset == preset)
+         {
+            combo.SelectedIndex = i;
+            return;
+         }
+      }
+
+      if(combo.Items.Count > 0)
+      {
+         combo.SelectedIndex = DefaultOptionIndex;
+      }
    }
 
    /// <summary>

@@ -20,8 +20,8 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
     MTL_FAST_MATH: YES
     MTL_LANGUAGE_REVISION: Metal30
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "7"
 
 targets:
   VigiliaCore:
@@ -90,6 +90,7 @@ targets:
       - path: Sources/Shaders
       - path: Sources/Render
       - path: Sources/PreviewApp
+      - path: Sources/Saver/ConfigureSheetController.swift
     resources:
       - path: Sources/Resources/Fonts
         buildPhase: resources
@@ -108,8 +109,8 @@ targets:
     info:
       path: Sources/PreviewApp/Info.plist
       properties:
-        CFBundleName: $(PRODUCT_NAME)
-        CFBundleDisplayName: Vigilia Preview
+        CFBundleName: Vigilia
+        CFBundleDisplayName: Vigilia
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

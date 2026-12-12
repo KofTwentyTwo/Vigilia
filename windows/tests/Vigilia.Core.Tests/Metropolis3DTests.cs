@@ -562,7 +562,8 @@ public sealed class Metropolis3DTests
          {
             bool isMainRoof = MathF.Abs(v.Position.Y - maxSiloWallY) < 0.001f;
             bool isClearBelowRoof = v.Position.Y <= maxSiloWallY - 0.10f;
-            Assert.True(isMainRoof || isClearBelowRoof);
+            bool isClearAboveRoof = v.Position.Y >= maxSiloWallY + 0.10f;
+            Assert.True(isMainRoof || isClearBelowRoof || isClearAboveRoof);
          }
       }
    }

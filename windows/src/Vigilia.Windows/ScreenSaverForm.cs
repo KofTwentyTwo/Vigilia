@@ -42,11 +42,14 @@ internal sealed class ScreenSaverForm : Form
    private CyberdeckPalette _palette;
    private MetropolisCameraMode _cameraMode;
    private HudDensityPreset _hudDensity;
-   private readonly bool _showBuildingCallouts;
-   private readonly bool _showFpsCounter;
+   private bool _showBuildingCallouts;
+   private bool _showFpsCounter;
    private bool _redacted;
    private bool _forceBottleneckSpike;
    private bool _forceNightWatch;
+   private bool _isBorderlessFullscreen;
+   private FormWindowState _savedWindowState = FormWindowState.Normal;
+   private Rectangle _savedWindowBounds;
    private int _pendingWidth;
    private int _pendingHeight;
    private bool _cursorHidden;
@@ -106,6 +109,10 @@ internal sealed class ScreenSaverForm : Form
       if(_launchMode == LaunchMode.Preview && _previewParentHwnd != NoParentHwnd)
       {
          AttachToPreviewParent();
+      }
+      else if(_launchMode == LaunchMode.Windowed)
+      {
+         NativeWin32.ApplyWindows11Chrome(Handle, useDarkMode: true, s_backgroundColor);
       }
    }
 
@@ -203,7 +210,7 @@ internal sealed class ScreenSaverForm : Form
 
       if(_launchMode == LaunchMode.Windowed)
       {
-         HandleWindowedHotkey(e.KeyCode);
+         HandleWindowedKeyEvent(e);
       }
    }
 
@@ -251,11 +258,11 @@ internal sealed class ScreenSaverForm : Form
       }
       else
       {
-         Text = "Vigilia // Grand Mainframe Metropolis";
          FormBorderStyle = FormBorderStyle.Sizable;
          StartPosition = FormStartPosition.CenterScreen;
          ClientSize = new Size(WindowedDefaultWidth, WindowedDefaultHeight);
          MinimumSize = new Size(WindowedMinWidth, WindowedMinHeight);
+         RefreshWindowTitle();
       }
    }
 
@@ -376,16 +383,49 @@ internal sealed class ScreenSaverForm : Form
    }
 
    /// <summary>
-   /// Handles interactive camera, palette, HUD density, surge, night-watch, redaction, and exit hotkeys in windowed mode.
+   /// Handles interactive camera, palette, HUD density, settings, fullscreen, surge, night-watch, redaction, and exit hotkeys in desktop monitor mode.
    /// </summary>
-   private void HandleWindowedHotkey(Keys key)
+   private void HandleWindowedKeyEvent(KeyEventArgs e)
    {
-      if(key == Keys.Escape)
+      if(e.Control && e.KeyCode == Keys.Oemcomma)
       {
+         OpenSettingsDialog();
+         return;
+      }
+
+      if(e.KeyCode == Keys.F11)
+      {
+         ToggleBorderlessFullscreen();
+         return;
+      }
+
+      if(e.KeyCode == Keys.C)
+      {
+         OpenSettingsDialog();
+         return;
+      }
+
+      if(e.KeyCode == Keys.Escape)
+      {
+         if(_isBorderlessFullscreen)
+         {
+            ToggleBorderlessFullscreen();
+            return;
+         }
+
          _requestExit();
          return;
       }
 
+      ApplyWindowedRenderHotkey(e.KeyCode);
+      RefreshWindowTitle();
+   }
+
+   /// <summary>
+   /// Mutates interactive camera, palette, HUD, surge, night-watch, and redaction flags under the render state lock.
+   /// </summary>
+   private void ApplyWindowedRenderHotkey(Keys key)
+   {
       lock(_stateLock)
       {
          switch(key)
@@ -419,6 +459,71 @@ internal sealed class ScreenSaverForm : Form
                break;
          }
       }
+   }
+
+   /// <summary>
+   /// Opens the native Windows 11 Settings dialog and applies saved appearance and overlay changes live.
+   /// </summary>
+   private void OpenSettingsDialog()
+   {
+      var current = VigiliaSettings.Load();
+      using var dialog = new SettingsForm(current);
+      if(dialog.ShowDialog(this) != DialogResult.OK)
+      {
+         return;
+      }
+
+      VigiliaSettings updated = dialog.BuildUpdatedSettings();
+      updated.Save();
+      lock(_stateLock)
+      {
+         _palette = CyberdeckPalette.Resolve(updated.PaletteId);
+         _hudDensity = updated.ResolvedHudDensity;
+         _showBuildingCallouts = updated.ShowBuildingCallouts;
+         _showFpsCounter = updated.ShowFpsCounter;
+         _redacted = updated.RedactedMode;
+      }
+
+      RefreshWindowTitle();
+   }
+
+   /// <summary>
+   /// Toggles borderless fullscreen monitoring on the current display without enabling mouse-wake exit.
+   /// </summary>
+   private void ToggleBorderlessFullscreen()
+   {
+      if(!_isBorderlessFullscreen)
+      {
+         _savedWindowState = WindowState;
+         _savedWindowBounds = Bounds;
+         WindowState = FormWindowState.Normal;
+         FormBorderStyle = FormBorderStyle.None;
+         Bounds = Screen.FromControl(this).Bounds;
+         _isBorderlessFullscreen = true;
+      }
+      else
+      {
+         FormBorderStyle = FormBorderStyle.Sizable;
+         Bounds = _savedWindowBounds;
+         WindowState = _savedWindowState;
+         _isBorderlessFullscreen = false;
+      }
+   }
+
+   /// <summary>
+   /// Updates the desktop monitor title bar with the active theme, camera mode, and interactive shortcuts.
+   /// </summary>
+   private void RefreshWindowTitle()
+   {
+      string paletteName;
+      string cameraName;
+      lock(_stateLock)
+      {
+         paletteName = _palette.Name;
+         cameraName = _cameraMode.ToString();
+      }
+
+      Text = $"Vigilia — Live Fleet Monitor · {paletteName} · {cameraName}  (C Settings · F11 Fullscreen · 1/2/3 Cam · T Theme · H HUD)";
    }
 
    /// <summary>

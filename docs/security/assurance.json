@@ -1,0 +1,19 @@
+{
+   "schemaVersion": 1,
+   "badge": {
+      "applicability": "not-applicable",
+      "reason": "Internal tier repository hosted on self-hosted Gitea; OpenSSF Best Practices enrollment is scoped to public Product repositories.",
+      "evidence": "docs/security/best-practices.md"
+   },
+   "fuzzing": {
+      "applicability": "required",
+      "reason": "vigilia-daemon parses remote peer JSON payloads, T3 Code SQLite payload_json blobs, and arbitrary command text through the secret scrubber.",
+      "targets": [
+         "daemon/fuzz/fuzz_targets/fuzz_protocol_and_scrubber.rs",
+         "daemon/tests/fuzz_corpus.rs"
+      ],
+      "command": "cargo test --locked",
+      "workflow": ".gitea/workflows/build.yaml",
+      "evidence": "docs/security/fuzzing.md"
+   }
+}

@@ -24,6 +24,8 @@ launchctl bootout "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || true
 rm -f "$PLIST_PATH"
 rm -f "$HOME/.local/bin/vigilia-daemon"
 rm -rf "$HOME/Library/Screen Savers/Vigilia.saver"
+rm -rf "$HOME/Applications/Vigilia.app"
+rm -rf "$HOME/Applications/Vigilia Preview.app"
 rm -rf "$HOME/Applications/VigiliaPreview.app"
 
 if [[ "$PURGE_CONFIG" == "true" ]]; then

@@ -49,23 +49,24 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
    private var window: NSWindow?
    private var metalView: PreviewMetalView?
    private var renderer: MetropolisRenderer?
+   private var configureController: ConfigureSheetController?
    private var settings: VigiliaSettings
    private var telemetryTask: Task<Void, Never>?
 
-   /// Loads persisted Vigilia settings and enables Demo Mode by default for standalone preview sessions.
+   /// Loads persisted Vigilia settings so the desktop monitoring app connects to live fleet telemetry by default.
    override init() {
       let store = VigiliaSettingsStore(suiteName: VigiliaSettings.moduleIdentifier)
-      var loaded = store.load()
-      loaded.demoMode = true
       self.settingsStore = store
-      self.settings = loaded
+      self.settings = store.load()
       super.init()
    }
 
-   /// Creates the dark-mode Metal window, configures EDR rendering, initializes `MetropolisRenderer`, and starts telemetry polling.
+   /// Creates the dark-mode Metal window, installs the macOS menu bar, initializes `MetropolisRenderer`, and starts telemetry polling.
    func applicationDidFinishLaunching(_ notification: Notification) {
+      setupMainMenu()
+
       guard let device = MTLCreateSystemDefaultDevice() else {
-         logger.error("Metal GPU device unavailable; exiting VigiliaPreview")
+         logger.error("Metal GPU device unavailable; exiting Vigilia")
          NSApp.terminate(nil)
          return
       }
@@ -78,6 +79,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
          defer: false
       )
       win.center()
+      win.collectionBehavior = [.fullScreenPrimary]
       win.appearance = NSAppearance(named: .darkAqua)
       win.backgroundColor = NSColor(
          red: Constants.windowBackgroundRed,
@@ -99,7 +101,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
 
       guard let metropolisRenderer = MetropolisRenderer(view: mtkView, settings: settings) else {
-         logger.error("Failed to initialize MetropolisRenderer in VigiliaPreview")
+         logger.error("Failed to initialize MetropolisRenderer in Vigilia")
          NSApp.terminate(nil)
          return
       }
@@ -121,6 +123,110 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       refreshWindowTitle()
       startTelemetryPump()
    }
+
+   /// Builds the standard macOS application menu bar with About, Settings (⌘,), View camera/theme controls, and Full Screen (⌃⌘F).
+   private func setupMainMenu() {
+      let mainMenu = NSMenu()
+
+      let appMenuItem = NSMenuItem()
+      mainMenu.addItem(appMenuItem)
+      let appMenu = NSMenu(title: "Vigilia")
+      appMenu.addItem(withTitle: "About Vigilia", action: #selector(openAboutPanel), keyEquivalent: "")
+      appMenu.addItem(NSMenuItem.separator())
+      appMenu.addItem(withTitle: "Settings…", action: #selector(openSettingsSheet), keyEquivalent: ",")
+      appMenu.addItem(NSMenuItem.separator())
+      appMenu.addItem(withTitle: "Hide Vigilia", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+      appMenu.addItem(withTitle: "Quit Vigilia", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+      appMenuItem.submenu = appMenu
+
+      let viewMenuItem = NSMenuItem()
+      mainMenu.addItem(viewMenuItem)
+      let viewMenu = NSMenu(title: "View")
+      viewMenu.addItem(withTitle: "Flythrough Camera", action: #selector(selectFlythroughCamera), keyEquivalent: "1")
+      viewMenu.addItem(withTitle: "Grand Aerial Camera", action: #selector(selectAerialCamera), keyEquivalent: "2")
+      viewMenu.addItem(withTitle: "Canyon Dive Camera", action: #selector(selectCanyonCamera), keyEquivalent: "3")
+      viewMenu.addItem(NSMenuItem.separator())
+      viewMenu.addItem(withTitle: "Next Color Theme", action: #selector(cycleColorTheme), keyEquivalent: "t")
+      viewMenu.addItem(withTitle: "Cycle HUD Density", action: #selector(cycleHudDensity), keyEquivalent: "h")
+      viewMenu.addItem(withTitle: "Toggle Redacted Mode", action: #selector(toggleRedactedMode), keyEquivalent: "r")
+      viewMenu.addItem(withTitle: "Toggle Demo Mode", action: #selector(toggleDemoMode), keyEquivalent: "d")
+      viewMenu.addItem(NSMenuItem.separator())
+      let fullScreenItem = NSMenuItem(
+         title: "Enter Full Screen",
+         action: #selector(NSWindow.toggleFullScreen(_:)),
+         keyEquivalent: "f"
+      )
+      fullScreenItem.keyEquivalentModifierMask = [.command, .control]
+      viewMenu.addItem(fullScreenItem)
+      viewMenuItem.submenu = viewMenu
+
+      let windowMenuItem = NSMenuItem()
+      mainMenu.addItem(windowMenuItem)
+      let windowMenu = NSMenu(title: "Window")
+      windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+      windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+      windowMenuItem.submenu = windowMenu
+
+      NSApp.mainMenu = mainMenu
+      NSApp.windowsMenu = windowMenu
+   }
+
+   /// Presents the standard macOS About Vigilia panel with James Maes / KofTwentyTwo attribution.
+   @objc private func openAboutPanel() {
+      let credits = NSAttributedString(
+         string: "Created by James Maes · KofTwentyTwo\nhttps://git.kof22.com/KofTwentyTwo/Vigilia\n100% local HDR 3D Mainframe Metropolis monitor & screen saver."
+      )
+      NSApp.orderFrontStandardAboutPanel(options: [
+         .credits: credits
+      ])
+   }
+
+   /// Opens the native Vigilia Settings sheet and applies saved changes live to the desktop monitor window.
+   @objc private func openSettingsSheet() {
+      guard let window else {
+         return
+      }
+      let controller = configureController ?? ConfigureSheetController(
+         initialSettings: settings,
+         onSave: { [weak self] updated in
+            self?.applyUpdatedSettings(updated)
+         }
+      )
+      configureController = controller
+      controller.reload(with: settings)
+      window.beginSheet(controller.window)
+   }
+
+   /// Persists updated settings and pushes them immediately to the Metal renderer, refresh rate, and telemetry client.
+   private func applyUpdatedSettings(_ updated: VigiliaSettings) {
+      settings = updated
+      settingsStore.save(updated)
+      metalView?.preferredFramesPerSecond = resolvePreferredFramesPerSecond()
+      renderer?.updateSettings(updated)
+      syncClientSettings()
+      refreshWindowTitle()
+   }
+
+   /// Switches the desktop monitor camera to Flythrough mode.
+   @objc private func selectFlythroughCamera() { handleShortcut("1") }
+
+   /// Switches the desktop monitor camera to Grand Aerial mode.
+   @objc private func selectAerialCamera() { handleShortcut("2") }
+
+   /// Switches the desktop monitor camera to Canyon Dive mode.
+   @objc private func selectCanyonCamera() { handleShortcut("3") }
+
+   /// Cycles to the next hardware color theme.
+   @objc private func cycleColorTheme() { handleShortcut("t") }
+
+   /// Cycles to the next HUD density preset.
+   @objc private func cycleHudDensity() { handleShortcut("h") }
+
+   /// Toggles Public / Redacted privacy mode.
+   @objc private func toggleRedactedMode() { handleShortcut("r") }
+
+   /// Toggles between Live fleet telemetry and synthetic Demo mode.
+   @objc private func toggleDemoMode() { handleShortcut("d") }
 
    /// Terminates the preview application immediately when its main window is closed.
    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -220,7 +326,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       let nightTag = renderer.nightWatchOverride ? " · NIGHT" : ""
       let spikeTag = renderer.spikeOverride ? " · SPIKE" : ""
       let redactTag = settings.redactedMode ? " · REDACTED" : ""
-      window?.title = "Vigilia Preview — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) · \(settings.hudDensity.shortTag) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (1/2/3 Cam · T Theme · H Hud · S Spike · N Night · R Redact · D Demo)"
+      window?.title = "Vigilia — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) · \(settings.hudDensity.shortTag) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (⌘, Settings · 1/2/3 Cam · T Theme · H Hud · D Demo)"
    }
 }
 
@@ -417,22 +523,21 @@ enum VigiliaPreviewMain {
 
       do {
          let result = try renderer.runBenchmark(width: options.width, height: options.height, frames: options.frames)
-         print(
-            String(
-               format: "Vigilia GPU Benchmark [%@] %dx%d (internal %dx%d), %d frames: pipelined %.3f ms/frame | %.1f FPS uncapped (total %.3fs) | serial %.3f ms/frame | %.1f FPS",
-               result.deviceName,
-               result.drawableWidth,
-               result.drawableHeight,
-               result.internalWidth,
-               result.internalHeight,
-               result.frameCount,
-               result.pipelinedAvgFrameMs,
-               result.pipelinedFps,
-               result.pipelinedTotalSeconds,
-               result.serialAvgFrameMs,
-               result.serialFps
-            )
+         let summary = String(
+            format: "Vigilia GPU Benchmark [%@] %dx%d (internal %dx%d), %d frames: pipelined %.3f ms/frame | %.1f FPS uncapped (total %.3fs) | serial %.3f ms/frame | %.1f FPS\n",
+            result.deviceName,
+            result.drawableWidth,
+            result.drawableHeight,
+            result.internalWidth,
+            result.internalHeight,
+            result.frameCount,
+            result.pipelinedAvgFrameMs,
+            result.pipelinedFps,
+            result.pipelinedTotalSeconds,
+            result.serialAvgFrameMs,
+            result.serialFps
          )
+         fputs(summary, stdout)
       } catch {
          fputs("ERROR: Benchmark failed: \(error.localizedDescription)\n", stderr)
          exit(EXIT_FAILURE)
@@ -459,7 +564,7 @@ enum VigiliaPreviewMain {
             height: options.height,
             elapsedSeconds: options.elapsedSeconds
          )
-         print("Captured Metal frame -> \(options.outputPath) (\(options.width)x\(options.height))")
+         fputs("Captured Metal frame -> \(options.outputPath) (\(options.width)x\(options.height))\n", stdout)
       } catch {
          fputs("ERROR: Capture failed: \(error.localizedDescription)\n", stderr)
          exit(EXIT_FAILURE)

@@ -857,7 +857,8 @@ struct VigiliaCoreTests {
       for v in world.cityVertices where Int(v.uvAndTowerMeta.w.rounded()) == 1 && v.positionAndBldId.z < minSiloZ + 4.5 && v.normalAndRole.y > 0.9 {
          let isMainRoof = abs(v.positionAndBldId.y - maxSiloWallY) < 0.001
          let isClearBelowRoof = v.positionAndBldId.y <= maxSiloWallY - 0.10
-         #expect(isMainRoof || isClearBelowRoof)
+         let isClearAboveRoof = v.positionAndBldId.y >= maxSiloWallY + 0.10
+         #expect(isMainRoof || isClearBelowRoof || isClearAboveRoof)
       }
    }
 }

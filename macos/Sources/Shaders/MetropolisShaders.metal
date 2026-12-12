@@ -591,13 +591,15 @@ inline float computeOccupancyThreshold(
 }
 
 /**
- * Evaluates PBR material and live telemetry emissive radiance for Network, Memory, SSD, and HDD architectural attachments.
- * - partType, uv, telA, telB, time, u: subsystem part ID, normalized wing UV, telemetry vectors, time, and uniforms.
- * - albedo, metallic, roughness, surfaceAO, emissive: shaded material outputs.
+ * Evaluates photorealistic architectural PBR glass, concrete, steel, and telecom radome materials for hardware annexes.
+ * Hardware load and activity are expressed strictly through realistic interior window illumination and pinpoint aviation/telecom strobes.
  */
 inline void shadeHardwareWing(
    float partType,
    float2 uv,
+   float3 wp,
+   float wy,
+   uint bldIdU,
    float4 telA,
    float4 telB,
    float4 telC,
@@ -607,90 +609,124 @@ inline void shadeHardwareWing(
    thread float &metallic,
    thread float &roughness,
    thread float &surfaceAO,
-   thread float3 &emissive
+   thread float3 &emissive,
+   thread float &glassMask,
+   thread float3 &glassInterior
 ) {
    float v = clamp(uv.y, 0.0f, 1.0f);
    surfaceAO = 1.0f;
    emissive = float3(0.0f);
+   glassMask = 0.0f;
+   glassInterior = float3(0.0f);
 
-   if (partType > kPartHddMin) {
-      float hddUsed = clamp(telC.z, 0.0f, 1.0f);
-      float hddAct = clamp(telC.w, 0.0f, 1.0f);
-      float platterGrid = v * kHddPlatterCount;
-      float platterIdx = floor(platterGrid);
-      float platterF = fract(platterGrid);
-      float deckSlot = smoothstep(kHddPlatterEdgeLow, kHddPlatterEdgeLow + 0.08f, platterF)
-         * smoothstep(kHddPlatterEdgeHigh, kHddPlatterEdgeHigh - 0.08f, platterF);
-      float filled = smoothstep(hddUsed + kHddFillFeather, hddUsed - kHddFillFeather, v);
-      float dir = (fmod(platterIdx, 2.0f) < kHalfScale) ? 1.0f : -1.0f;
-      float spinBand = pow(kHalfScale + kHalfScale * sin((uv.x * kTwoPi) - time * kHddSpinCarrierSpeed * dir + platterIdx * kHddPlatterPhaseStep), kHddSpinSharpness);
-
-      albedo = kHddChassisAlbedo;
-      metallic = kHddChassisMetallic;
-      roughness = kHddChassisRoughness;
-      surfaceAO = mix(0.58f, 1.0f, 1.0f - deckSlot * 0.45f);
-      emissive = kHddFillColor * deckSlot * filled * kHddFillGain
-         + kHddSeekColor * deckSlot * spinBand * (0.20f + filled * 0.80f) * (0.14f + hddAct * kHddSpinGain)
-         + kHddFillColor * deckSlot * (1.0f - filled) * kHddUnlitEdgeGain;
-   } else if (partType > kPartSsdMin) {
-      float ssdUsed = clamp(telC.x, 0.0f, 1.0f);
-      float ssdAct = clamp(telC.y, 0.0f, 1.0f);
-      float bayGrid = v * kSsdBayCount;
-      float bayIdx = floor(bayGrid);
-      float bayF = fract(bayGrid);
-      float baySlot = smoothstep(kSsdBayEdgeLow, kSsdBayEdgeLow + 0.07f, bayF)
-         * smoothstep(kSsdBayEdgeHigh, kSsdBayEdgeHigh - 0.07f, bayF);
-      float filled = smoothstep(ssdUsed + kSsdFillFeather, ssdUsed - kSsdFillFeather, v);
-      float3 fillCol = mix(kSsdFillColor, u.amberAndPadding.xyz, smoothstep(kSsdHighFillStart, kSsdHighFillEnd, ssdUsed));
-      float strobeWave = pow(kHalfScale + kHalfScale * sin(v * kSsdStrobeFreq - time * kSsdStrobeCarrierSpeed + hash12(float2(bayIdx, 3.7f)) * kTwoPi), kSsdStrobeSharpness);
-      float meniscus = exp(-pow((v - ssdUsed) * kMemMeniscusSharpness, 2.0f));
-
-      albedo = kSsdChassisAlbedo;
-      metallic = kSsdChassisMetallic;
-      roughness = kSsdChassisRoughness;
-      surfaceAO = mix(0.62f, 1.0f, 1.0f - baySlot * 0.40f);
-      emissive = fillCol * baySlot * filled * kSsdFillGain
-         + kSsdStrobeColor * baySlot * strobeWave * (0.10f + ssdAct * kSsdStrobeGain)
-         + kSsdStrobeColor * meniscus * 0.55f
-         + fillCol * baySlot * (1.0f - filled) * kSsdUnlitEdgeGain;
-   } else if (partType > kPartMemoryMin) {
-      float ramLoad = clamp(telA.z, 0.0f, 1.0f);
-      float ramAct = clamp(telA.w, 0.0f, 1.0f);
-      float slotF = fract(v * kMemSlotCount);
-      float slotMask = smoothstep(kMemSlotEdgeLow, kMemSlotEdgeLow + 0.07f, slotF)
-         * smoothstep(kMemSlotEdgeHigh, kMemSlotEdgeHigh - 0.07f, slotF);
-      float filled = smoothstep(ramLoad + kMemFillFeather, ramLoad - kMemFillFeather, v);
-      float3 memCol = mix(kMemNormalColor, u.amberAndPadding.xyz, smoothstep(kMemWarnStart, kMemWarnEnd, ramLoad));
-      memCol = mix(memCol, u.crimsonAndPadding.xyz, smoothstep(kMemCritStart, kMemCritEnd, ramLoad));
-      float busWave = kHalfScale + kHalfScale * sin(v * kTwoPi * kMemBusPulseFreq - time * kMemBusPulseSpeed);
-      float busPulse = kMemBusPulseBase + (kMemBusPulseIdleAmp + ramAct * kMemBusPulseActAmp) * busWave;
-      float meniscus = exp(-pow((v - ramLoad) * kMemMeniscusSharpness, 2.0f));
-
-      albedo = kMemChassisAlbedo;
-      metallic = kMemChassisMetallic;
-      roughness = kMemChassisRoughness;
-      surfaceAO = mix(0.60f, 1.0f, 1.0f - slotMask * 0.42f);
-      emissive = memCol * slotMask * filled * kMemFillGain * busPulse
-         + mix(memCol, u.brightAndPadding.xyz, 0.55f) * slotMask * filled * pow(busWave, 4.0f) * ramAct * kMemBusBurstGain
-         + mix(memCol, u.brightAndPadding.xyz, kHalfScale) * meniscus * kMemMeniscusGain
-         + memCol * slotMask * (1.0f - filled) * kMemUnlitEdgeGain;
-   } else {
+   if (partType < kPartMemoryMin) {
+      // Rooftop Telecom Radomes & Cellular Panels: weathered matte composite housings + authentic pinpoint aviation & link micro-LEDs
       float netRx = clamp(telB.x, 0.0f, 1.0f);
       float netTx = clamp(telB.y, 0.0f, 1.0f);
       float netPeak = max(netRx, netTx);
-      float ringWave = kHalfScale + kHalfScale * sin(v * kNetRingFreq * kTwoPi);
-      float upPulse = pow(kHalfScale + kHalfScale * sin(v * kNetWaveCount * kTwoPi - time * kNetWaveCarrierSpeed), kNetWaveSharpness);
-      float dnPulse = pow(kHalfScale + kHalfScale * sin(v * kNetWaveCount * kTwoPi + time * kNetWaveCarrierSpeed * kNetDownlinkSpeedRatio), kNetWaveSharpness);
-      float beacon = smoothstep(kNetBeaconStartUv, 1.0f, v) * (0.45f + 0.55f * (kHalfScale + kHalfScale * sin(time * kNetBeaconCarrierSpeed)) * (0.35f + 0.65f * netPeak));
+      float panelSeam = smoothstep(0.06f, 0.14f, abs(fract(uv.x * 2.0f) - 0.5f))
+         * smoothstep(0.06f, 0.14f, abs(fract(v * 3.0f) - 0.5f));
+      albedo = float3(0.095f, 0.105f, 0.120f) * (0.90f + 0.10f * panelSeam);
+      metallic = 0.10f;
+      roughness = 0.56f;
+      surfaceAO = 0.78f + 0.22f * panelSeam;
 
-      albedo = kNetArrayAlbedo;
-      metallic = kNetArrayMetallic;
-      roughness = kNetArrayRoughness;
-      surfaceAO = 0.72f + 0.28f * ringWave;
-      float txGain = kNetIdleGain * 0.5f + netTx * kNetActiveGain;
-      float rxGain = kNetIdleGain * 0.5f + netRx * kNetActiveGain;
-      emissive = (kNetUplinkColor * upPulse * txGain + kNetDownlinkColor * dnPulse * rxGain) * (0.55f + 0.45f * ringWave)
-         + mix(u.primaryAndPadding.xyz, u.brightAndPadding.xyz, kHalfScale) * beacon * kNetBeaconGain;
+      float topTip = smoothstep(0.90f, 0.99f, v);
+      float avPulse = 0.35f + 0.65f * pow(0.5f + 0.5f * sin(time * 2.1f + float(bldIdU) * 1.4f), 2.0f);
+      emissive += float3(1.0f, 0.14f, 0.06f) * topTip * avPulse * 1.25f;
+
+      float2 ledPos = float2(0.84f, 0.50f);
+      float2 dLed = float2((fract(uv.x) - ledPos.x) * 3.5f, (fract(v * 4.0f) - ledPos.y) * 3.5f);
+      float ledDot = exp(-dot(dLed, dLed) * 28.0f) * (1.0f - topTip);
+      float txBlink = pow(0.5f + 0.5f * sin(time * 4.6f + v * 12.0f), 4.0f) * netTx;
+      float rxBlink = pow(0.5f + 0.5f * sin(time * 3.7f - v * 12.0f + 1.9f), 4.0f) * netRx;
+      emissive += (float3(0.76f, 0.88f, 0.98f) * (0.04f + txBlink * 0.45f) + float3(0.95f, 0.97f, 1.0f) * (rxBlink * 0.38f))
+         * ledDot * (0.30f + 0.70f * netPeak);
+      return;
+   }
+
+   // Shared world-space architectural curtain-wall glazing for Memory (+X), SSD (-X), and HDD (-Z) annexes
+   bool isHdd = partType > kPartHddMin;
+   bool isSsd = !isHdd && (partType > kPartSsdMin);
+
+   float horizCoord = wp.x + wp.z;
+   float floorH = isHdd ? 1.85f : 1.65f;
+   float bayW = isHdd ? 1.55f : 1.25f;
+   float2 grid = float2(horizCoord / bayW, wy / floorH);
+   float2 cell = floor(grid);
+   float2 f = fract(grid);
+   float2 fw = max(fwidth(grid), float2(0.002f, 0.002f));
+   float maxFw = max(fw.x, fw.y);
+   float mullionVis = 1.0f - smoothstep(0.28f, 0.72f, maxFw);
+
+   float mullionW = isHdd ? 0.065f : 0.105f;
+   float spandrelBot = isHdd ? 0.30f : 0.22f;
+   float spandrelTop = isHdd ? 0.86f : 0.90f;
+   float aaX = max(fw.x * 1.35f, 0.018f);
+   float aaY = max(fw.y * 1.35f, 0.018f);
+   float gx = smoothstep(mullionW - aaX, mullionW + aaX, f.x)
+      * smoothstep(1.0f - mullionW + aaX, 1.0f - mullionW - aaX, f.x);
+   float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
+      * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
+   float avgGlass = (1.0f - 2.0f * mullionW) * (spandrelTop - spandrelBot);
+   float roofBandFade = smoothstep(0.995f, 0.96f, v) * smoothstep(0.005f, 0.025f, v);
+   glassMask = mix(avgGlass, gx * gy, mullionVis) * roofBandFade;
+
+   float3 frameAlbedo = isHdd
+      ? float3(0.052f, 0.050f, 0.048f)
+      : (isSsd ? float3(0.030f, 0.036f, 0.044f) : (u.metalBaseAndPadding.xyz * 1.35f + float3(0.022f, 0.028f, 0.038f)));
+   float frameMetallic = isHdd ? 0.16f : 0.78f;
+   float frameRoughness = isHdd ? 0.68f : 0.34f;
+
+   albedo = mix(frameAlbedo, float3(0.011f, 0.018f, 0.028f), glassMask);
+   metallic = mix(frameMetallic, 0.04f, glassMask);
+   roughness = clamp(mix(frameRoughness, 0.12f, glassMask) + (1.0f - mullionVis) * 0.18f, 0.12f, 0.85f);
+   surfaceAO = mix(0.86f, 1.0f, glassMask);
+
+   if (glassMask <= 0.01f) {
+      return;
+   }
+
+   int2 roomCell = int2(int(floor(cell.x * 0.5f)), int(cell.y));
+   uint wingSalt = uint(rint(partType));
+   float roomSeed = hashInt(roomCell.x, roomCell.y, bldIdU + wingSalt * 17u, kSaltRoomSeed);
+   float brightSeed = hashInt(roomCell.x, roomCell.y, bldIdU + wingSalt * 23u, kSaltRoomBrightness);
+   float2 uvPane = clamp(
+      float2((f.x - mullionW) / max(1.0f - 2.0f * mullionW, 0.1f), (f.y - spandrelBot) / max(spandrelTop - spandrelBot, 0.1f)),
+      0.0f,
+      1.0f
+   );
+   float interiorDepth = mix(0.55f, 1.0f, smoothstep(0.0f, 0.85f, uvPane.y)) * (0.82f + 0.18f * (1.0f - abs(uvPane.x - 0.5f) * 1.4f));
+
+   if (isHdd) {
+      float hddUsed = clamp(telC.z, 0.0f, 1.0f);
+      float hddAct = clamp(telC.w, 0.0f, 1.0f);
+      float occupied = smoothstep(hddUsed + 0.06f, hddUsed - 0.04f, v);
+      float litRoom = smoothstep(0.24f, 0.34f, roomSeed) * occupied;
+      float sweep = 0.82f + 0.18f * hddAct * pow(0.5f + 0.5f * sin((uv.x * kTwoPi) - time * 1.8f + cell.y * 0.9f), 2.5f);
+      float3 warmInterior = mix(kRoomWarmAlabaster, kRoomWarmTungsten, 0.55f) * (0.48f + 0.38f * brightSeed) * interiorDepth * sweep;
+      glassInterior = mix(kDarkInteriorBase, warmInterior, litRoom);
+   } else if (isSsd) {
+      float ssdUsed = clamp(telC.x, 0.0f, 1.0f);
+      float ssdAct = clamp(telC.y, 0.0f, 1.0f);
+      float occupied = smoothstep(ssdUsed + 0.06f, ssdUsed - 0.04f, v);
+      float litRoom = smoothstep(0.22f, 0.32f, roomSeed) * occupied;
+      float rackActivity = 0.86f + 0.14f * ssdAct * pow(0.5f + 0.5f * sin(time * 5.2f + roomSeed * kTwoPi + cell.y * 1.7f), 3.0f);
+      float3 vaultCol = mix(kRoomCoolSlateBlue, float3(0.76f, 0.88f, 0.86f), 0.45f);
+      vaultCol = mix(vaultCol, kRoomWarmTungsten, smoothstep(0.82f, 0.96f, ssdUsed) * 0.55f);
+      float3 vaultInterior = vaultCol * (0.52f + 0.40f * brightSeed) * interiorDepth * rackActivity;
+      glassInterior = mix(kDarkInteriorBase, vaultInterior, litRoom);
+   } else {
+      float ramLoad = clamp(telA.z, 0.0f, 1.0f);
+      float ramAct = clamp(telA.w, 0.0f, 1.0f);
+      float occupied = smoothstep(ramLoad + 0.06f, ramLoad - 0.04f, v);
+      float litRoom = smoothstep(0.20f, 0.30f, roomSeed) * occupied;
+      float churn = 0.88f + 0.12f * ramAct * (0.5f + 0.5f * sin(time * 3.1f + roomSeed * kTwoPi + cell.y * 1.3f));
+      float3 memTint = mix(kRoomCoolSlateBlue, kRoomWarmAlabaster, 0.25f);
+      memTint = mix(memTint, kRoomWarmTungsten, smoothstep(0.75f, 0.90f, ramLoad) * 0.65f);
+      memTint = mix(memTint, kRoomBottleneckOrange, smoothstep(0.88f, 0.98f, ramLoad) * 0.55f);
+      float3 memInterior = memTint * (0.54f + 0.40f * brightSeed) * interiorDepth * churn;
+      glassInterior = mix(kDarkInteriorBase, memInterior, litRoom);
    }
 }
 
@@ -1582,8 +1618,10 @@ fragment float4 buildingFragment(
          float wingRough;
          float wingAo;
          float3 wingEmissive;
-         shadeHardwareWing(partType, in.uv, telA, telB, telC, time, u, wingAlb, wingMet, wingRough, wingAo, wingEmissive);
-         mirrorCol += wingEmissive * (1.0f - night * kNightEmissiveDim);
+         float wingGlassMask;
+         float3 wingInterior;
+         shadeHardwareWing(partType, in.uv, pEval, wy, bldIdU, telA, telB, telC, time, u, wingAlb, wingMet, wingRough, wingAo, wingEmissive, wingGlassMask, wingInterior);
+         mirrorCol += (wingEmissive + wingInterior * wingGlassMask * kMirrorInteriorScale) * (1.0f - night * kNightEmissiveDim);
       } else if (!isViaduct && partType <= kPartPilasterMin && isWall > kHalfScale) {
          int2 mirrorCell = int2(int(floor(in.uv.x / kMirrorRoomGridX)), int(floor(wy / kMirrorRoomGridY)));
          float roomSeed = hashInt(mirrorCell.x, mirrorCell.y, bldIdU, kSaltRoomSeed);
@@ -1643,8 +1681,8 @@ fragment float4 buildingFragment(
          surfaceAO *= (Ngeo.y < kViaductUndersideNormalY) ? kViaductUndersideAo : kViaductTopAo;
       }
    } else if (partType > kPartNetworkMin) {
-      // Dedicated hardware subsystem wings: Network Comms Array (6), Memory Bank (7), SSD Vault (8), HDD Archive Silo (9)
-      shadeHardwareWing(partType, in.uv, telA, telB, telC, time, u, albedo, metallic, roughness, surfaceAO, emissive);
+      // Photorealistic architectural annexes: Telecom Radomes (6), Memory Glass Annex (7), SSD Vault Annex (8), HDD Rotunda (9)
+      shadeHardwareWing(partType, in.uv, pEval, wy, bldIdU, telA, telB, telC, time, u, albedo, metallic, roughness, surfaceAO, emissive, glassMask, glassInterior);
    } else if (partType > kPartLouverMin) {
       // Dark matte anodized steel architectural mechanical louvers & chiller penthouses
       float louverFreq = wy * kLouverHeightFreq;
@@ -2398,53 +2436,53 @@ fragment float4 floorFragment(
 constant float kHwyCongRouteLo = 0.38f;
 constant float kHwyCongRouteHi = 0.94f;
 constant float kHwyDistFadeDecay = 0.0034f;
-constant float kHwyTermFadeIn = 0.14f;
-constant float kHwyTermFadeOut = 0.86f;
-constant float kHwySoftEdgeInner = 0.12f;
-constant float kHwyVeilSharpness = 3.8f;
-constant float kHwyCoreSharpness = 14.0f;
-constant float kHwyCoreWeight = 0.36f;
+constant float kHwyTermFadeIn = 0.24f;
+constant float kHwyTermFadeOut = 0.76f;
+constant float kHwySoftEdgeInner = 0.04f;
+constant float kHwyVeilSharpness = 1.65f;
+constant float kHwyCoreSharpness = 3.2f;
+constant float kHwyCoreWeight = 0.08f;
 constant float kConduitFlagThreshold = 0.5f;
-constant float kHwyConduitFlowSpeed = 2.4f;
-constant float kHwyRibbonFlowSpeed = 1.8f;
+constant float kHwyConduitFlowSpeed = 1.65f;
+constant float kHwyRibbonFlowSpeed = 1.25f;
 constant float kHwyCongSlowdown = 0.45f;
-constant float kHwyWispADFreq = 1.45f;
-constant float kHwyWispASWaveFreq = 0.035f;
-constant float kHwyWispATimeWave = 0.55f;
-constant float kHwyWispAWaveAmp = 0.35f;
-constant float kHwyWispASScale = 0.055f;
-constant float kHwyWispBDFreq = 2.40f;
-constant float kHwyWispBSWaveFreq = 0.048f;
-constant float kHwyWispBTimeWave = 0.42f;
-constant float kHwyWispBWaveAmp = 0.30f;
-constant float kHwyWispBSScale = 0.110f;
-constant float kHwyWispBFlowScale = 1.45f;
+constant float kHwyWispADFreq = 1.15f;
+constant float kHwyWispASWaveFreq = 0.028f;
+constant float kHwyWispATimeWave = 0.42f;
+constant float kHwyWispAWaveAmp = 0.45f;
+constant float kHwyWispASScale = 0.042f;
+constant float kHwyWispBDFreq = 1.85f;
+constant float kHwyWispBSWaveFreq = 0.038f;
+constant float kHwyWispBTimeWave = 0.34f;
+constant float kHwyWispBWaveAmp = 0.40f;
+constant float kHwyWispBSScale = 0.078f;
+constant float kHwyWispBFlowScale = 1.35f;
 constant float kHwyWispBPhaseOffset = 7.3f;
-constant float kHwyOrganicLo = 0.18f;
-constant float kHwyOrganicHi = 0.88f;
-constant float kHwyWispAWeight = 0.62f;
-constant float kHwyWispBWeight = 0.38f;
+constant float kHwyOrganicLo = 0.24f;
+constant float kHwyOrganicHi = 0.86f;
+constant float kHwyWispAWeight = 0.60f;
+constant float kHwyWispBWeight = 0.40f;
 constant float3 kHwyPrimaryIceTint = float3(0.76f, 0.90f, 1.0f);
 constant float kHwyPrimaryTintMix = 0.30f;
 constant float kLaneSecondaryMin = 0.5f;
 constant float kLaneSecondaryMax = 1.5f;
 constant float kLaneCongestedMin = 1.5f;
 constant float kHwySecondaryMix = 0.42f;
-constant float kHwyAmberGain = 0.88f;
-constant float kHwyCrimsonGain = 1.10f;
-constant float kHwyMirrorScale = 0.36f;
-constant float kHwyVeilBase = 0.30f;
-constant float kHwyVeilOrganicAmp = 0.60f;
-constant float kHwyCoreBase = 0.38f;
-constant float kHwyCoreOrganicAmp = 0.62f;
-constant float kHwyConduitAlphaGain = 0.28f;
-constant float kHwyRibbonAlphaGain = 0.20f;
-constant float kHwyAlphaDiscardMin = 0.003f;
-constant float kHwyConduitColorGain = 0.38f;
-constant float kHwyRibbonColorGain = 0.26f;
+constant float kHwyAmberGain = 0.84f;
+constant float kHwyCrimsonGain = 1.02f;
+constant float kHwyMirrorScale = 0.30f;
+constant float kHwyVeilBase = 0.14f;
+constant float kHwyVeilOrganicAmp = 0.86f;
+constant float kHwyCoreBase = 0.18f;
+constant float kHwyCoreOrganicAmp = 0.82f;
+constant float kHwyConduitAlphaGain = 0.16f;
+constant float kHwyRibbonAlphaGain = 0.12f;
+constant float kHwyAlphaDiscardMin = 0.002f;
+constant float kHwyConduitColorGain = 0.24f;
+constant float kHwyRibbonColorGain = 0.17f;
 constant float kHwySpikeBoost = 0.14f;
 constant float kHwyNightDim = 0.22f;
-constant float kHwyHdrMax = 0.65f;
+constant float kHwyHdrMax = 0.45f;
 
 /**
  * Rasterizer output for gossamer optical energy connection ribbons.
@@ -2569,24 +2607,24 @@ fragment float4 highwayFragment(
 // ---------------------------------------------------------------------------
 // 5. INSTANCED LUMINOUS DATA PACKETS
 // ---------------------------------------------------------------------------
-constant float kPacketTailEnd = 0.88f;
-constant float kPacketTailPow = 2.1f;
-constant float kPacketTailHeadCut = 0.86f;
-constant float kPacketHeadCenter = 0.86f;
-constant float kPacketHeadSharpness = 8.5f;
-constant float kPacketAcrossCoreSharpness = 3.4f;
-constant float kPacketAcrossHaloSharpness = 1.8f;
-constant float kPacketEdgeXInner = 0.45f;
-constant float kPacketEdgeYInner = 0.72f;
-constant float kPacketTailWeight = 0.48f;
-constant float kPacketHeadWeight = 0.76f;
-constant float kPacketDistFadeDecay = 0.0028f;
-constant float3 kPacketHotCoreWhite = float3(0.92f, 0.96f, 1.0f);
-constant float kPacketHotCoreMix = 0.42f;
-constant float kPacketColorGain = 0.56f;
-constant float kPacketHdrMax = 1.05f;
-constant float kPacketAlphaGain = 0.46f;
-constant float kPacketAlphaDiscardMin = 0.004f;
+constant float kPacketTailEnd = 0.72f;
+constant float kPacketTailPow = 1.35f;
+constant float kPacketTailHeadCut = 0.58f;
+constant float kPacketHeadCenter = 0.62f;
+constant float kPacketHeadSharpness = 2.1f;
+constant float kPacketAcrossCoreSharpness = 1.35f;
+constant float kPacketAcrossHaloSharpness = 0.92f;
+constant float kPacketEdgeXInner = 0.08f;
+constant float kPacketEdgeYInner = 0.12f;
+constant float kPacketTailWeight = 0.42f;
+constant float kPacketHeadWeight = 0.54f;
+constant float kPacketDistFadeDecay = 0.0030f;
+constant float3 kPacketHotCoreWhite = float3(0.84f, 0.92f, 0.98f);
+constant float kPacketHotCoreMix = 0.26f;
+constant float kPacketColorGain = 0.28f;
+constant float kPacketHdrMax = 0.52f;
+constant float kPacketAlphaGain = 0.22f;
+constant float kPacketAlphaDiscardMin = 0.003f;
 
 /**
  * Rasterizer output for velocity-aligned billboarded optical data packet motes.
@@ -2694,58 +2732,58 @@ constant float kShockSwirl2SpinScale = 1.4f;
 constant float kShockSwirl2RadTwist = 3.0f;
 constant float kShockSwirl2RadFreq = 9.0f;
 constant float kShockSwirl2TimeSpeed = 0.8f;
-constant float kShockRing1Center = 0.34f;
-constant float kShockRing1Sharpness = 18.0f;
-constant float kShockRing2Center = 0.62f;
-constant float kShockRing2Sharpness = 14.0f;
-constant float kShockRing3Center = 0.86f;
-constant float kShockRing3Sharpness = 13.0f;
-constant float kShockWaveBaseSpeed = 0.28f;
-constant float kShockWaveSpikeSpeed = 0.14f;
+constant float kShockRing1Center = 0.42f;
+constant float kShockRing1Sharpness = 3.8f;
+constant float kShockRing2Center = 0.66f;
+constant float kShockRing2Sharpness = 3.4f;
+constant float kShockRing3Center = 0.82f;
+constant float kShockRing3Sharpness = 3.6f;
+constant float kShockWaveBaseSpeed = 0.16f;
+constant float kShockWaveSpikeSpeed = 0.10f;
 constant float kShockWaveParamOffset = 0.33f;
-constant float kShockPulseStartR = 0.24f;
-constant float kShockPulseSpanR = 0.72f;
-constant float kShockPulseSharpness = 22.0f;
-constant float kShockArcLo = 0.28f;
-constant float kShockArcHi = 0.82f;
-constant float kShockArcSwirl1Weight = 0.68f;
-constant float kShockArcSwirl2Weight = 0.42f;
-constant float kShockRing1Weight = 1.20f;
-constant float kShockRing2Weight = 1.00f;
-constant float kShockRing3Weight = 0.72f;
-constant float kShockPulseWeight = 1.25f;
-constant float kShockBodyBase = 0.50f;
-constant float kShockBodyArcGain = 0.80f;
-constant float kShockHaloOuterFade = 0.28f;
-constant float kShockHaloInnerFade = 0.35f;
-constant float kShockHaloWeight = 0.36f;
-constant float kShockIntensityBase = 0.72f;
-constant float kShockIntensitySpike = 0.30f;
-constant float kShockColorRing1Mix = 0.40f;
-constant float kShockColorPulseMix = 0.55f;
-constant float kShockColorSwirl2Mix = 0.22f;
-constant float kShockColorGain = 0.92f;
-constant float kShockHdrMax = 1.55f;
-constant float kShockAlphaScale = 0.62f;
-constant float kShockAlphaDiscardMin = 0.004f;
+constant float kShockPulseStartR = 0.26f;
+constant float kShockPulseSpanR = 0.68f;
+constant float kShockPulseSharpness = 4.4f;
+constant float kShockArcLo = 0.24f;
+constant float kShockArcHi = 0.84f;
+constant float kShockArcSwirl1Weight = 0.62f;
+constant float kShockArcSwirl2Weight = 0.38f;
+constant float kShockRing1Weight = 0.58f;
+constant float kShockRing2Weight = 0.46f;
+constant float kShockRing3Weight = 0.30f;
+constant float kShockPulseWeight = 0.52f;
+constant float kShockBodyBase = 0.16f;
+constant float kShockBodyArcGain = 0.84f;
+constant float kShockHaloOuterFade = 0.18f;
+constant float kShockHaloInnerFade = 0.42f;
+constant float kShockHaloWeight = 0.48f;
+constant float kShockIntensityBase = 0.42f;
+constant float kShockIntensitySpike = 0.24f;
+constant float kShockColorRing1Mix = 0.35f;
+constant float kShockColorPulseMix = 0.42f;
+constant float kShockColorSwirl2Mix = 0.28f;
+constant float kShockColorGain = 0.52f;
+constant float kShockHdrMax = 0.72f;
+constant float kShockAlphaScale = 0.28f;
+constant float kShockAlphaDiscardMin = 0.003f;
 
-constant float kHaloInnerRadius = 0.42f;
-constant float kHaloSpinBase = 0.42f;
-constant float kHaloSpinParam = 0.22f;
-constant float kHaloMainCenter = 0.82f;
-constant float kHaloMainSharpness = 42.0f;
-constant float kHaloSubCenter = 0.68f;
-constant float kHaloSubSharpness = 55.0f;
-constant float kHaloSubWeight = 0.58f;
-constant float kHaloSegLo = -0.3f;
-constant float kHaloSegHi = 0.6f;
-constant float kHaloSegFreq = 3.0f;
-constant float kHaloSegAmp = 0.65f;
-constant float kHaloSegBase = 0.35f;
-constant float kHaloDiscardMin = 0.015f;
-constant float kHaloColorGain = 1.15f;
-constant float kHaloHdrMax = 1.45f;
-constant float kHaloAlphaGain = 0.78f;
+constant float kHaloInnerRadius = 0.24f;
+constant float kHaloSpinBase = 0.16f;
+constant float kHaloSpinParam = 0.08f;
+constant float kHaloMainCenter = 0.66f;
+constant float kHaloMainSharpness = 3.4f;
+constant float kHaloSubCenter = 0.52f;
+constant float kHaloSubSharpness = 3.8f;
+constant float kHaloSubWeight = 0.48f;
+constant float kHaloSegLo = -0.55f;
+constant float kHaloSegHi = 0.75f;
+constant float kHaloSegFreq = 2.0f;
+constant float kHaloSegAmp = 0.52f;
+constant float kHaloSegBase = 0.48f;
+constant float kHaloDiscardMin = 0.004f;
+constant float kHaloColorGain = 0.44f;
+constant float kHaloHdrMax = 0.58f;
+constant float kHaloAlphaGain = 0.28f;
 
 constant float kGodRayHorizPow = 2.2f;
 constant float kGodRayVertFadeIn = 0.28f;
@@ -2914,15 +2952,21 @@ fragment float4 ringFragment(
       if (r > 1.0f || r < kHaloInnerRadius) {
          discard_fragment();
       }
+      // Soft cloud/mist atmospheric halo swirling around the spire (zero hard ring lines)
       float a = ang + time * (kHaloSpinBase + fxParam * kHaloSpinParam);
+      float radialFeather = smoothstep(1.0f, 0.70f, r) * smoothstep(kHaloInnerRadius, kHaloInnerRadius + 0.28f, r);
       float rMain = exp(-pow((r - kHaloMainCenter) * kHaloMainSharpness, 2.0f));
       float rSub = exp(-pow((r - kHaloSubCenter) * kHaloSubSharpness, 2.0f)) * kHaloSubWeight;
-      float segMask = smoothstep(kHaloSegLo, kHaloSegHi, sin(a * kHaloSegFreq + fxParam * kDoubleScale)) * kHaloSegAmp + kHaloSegBase;
-      float val = (rMain + rSub) * segMask;
+      float2 cloudUvA = float2(a * 0.42f + fxParam * 1.7f, r * 1.4f - time * 0.06f) * kFxNoiseTexScale;
+      float2 cloudUvB = float2(-a * 0.68f + time * 0.05f, r * 2.2f + fxParam * 2.3f) * kFxFineNoiseTexScale;
+      float wisp = noiseTex.sample(wrapSamp, cloudUvA).r * 0.60f + noiseTex.sample(wrapSamp, cloudUvB).g * 0.40f;
+      float cloudMod = smoothstep(0.22f, 0.84f, wisp);
+      float segMask = smoothstep(kHaloSegLo, kHaloSegHi, sin(a * kHaloSegFreq + fxParam * 1.6f)) * kHaloSegAmp + kHaloSegBase;
+      float val = (rMain + rSub) * radialFeather * cloudMod * segMask;
       if (val < kHaloDiscardMin) {
          discard_fragment();
       }
-      float3 col = sanitizeHdr(mix(colorA, colorB, rMain) * val * kHaloColorGain, kHaloHdrMax);
+      float3 col = sanitizeHdr(mix(colorA, colorB, wisp * 0.65f) * val * kHaloColorGain, kHaloHdrMax);
       return float4(col, clamp(val * kHaloAlphaGain, 0.0f, 1.0f));
    } else if (fxType == kFxTypeGodRay) {
       float horizFade = pow(max(kEpsilon, 1.0f - abs(p.x)), kGodRayHorizPow);

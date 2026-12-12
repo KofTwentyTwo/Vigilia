@@ -18,10 +18,10 @@ Encoded in `MetropolisVertex.Meta.W` (Windows HLSL) and `CityVertex.uvAndTowerMe
 | `3` | Accent Cove | Subtle recessed facade lighting coves and docking-port optical apertures. |
 | `4` | Steel Lattice | Unlit structural truss skeleton reserved strictly for genuinely `offline` peers (`role >= 4.5`). |
 | `5` | Mechanical Core | Anodized horizontal HVAC/mechanical louver bands. |
-| `6` | Network Comms Array | Rooftop phased-array transceiver mast & stacked dishes (emitted **only** when `netLinkGbps > 0` or live RX/TX traffic is non-zero). Upward cyan waves driven by `netTxActivity`; downward ice-white waves driven by `netRxActivity`. |
-| `7` | Memory Bank Wing | `+X` stacked DIMM-blade monolith (emitted **only** when `ramTotalGb > 0`). Bottom-to-top fill gauge driven by `ramLoad` (cyan → amber → crimson); traveling memory-bus pulse intensity driven by `ramActivity`. |
-| `8` | SSD / NVMe Vault | `-X` dual angular flash pods (emitted **only** when `ssdTotalGb > 0`). Bottom-to-top emerald-teal fill gauge driven by `ssdUsedLoad`; rapid vertical flash I/O strobe driven by `ssdActivity`. |
-| `9` | HDD Archive Silo | Rear `-Z` octagonal platter silo(s) (emitted **only** when `hddTotalGb > 0`; twin silos at `hddTotalGb >= 8192` GiB). Warm amber fill gauge driven by `hddUsedLoad`; rotating magnetic platter-spin & seek-head sweeps driven by `hddActivity`. |
+| `6` | Network Telecom Radomes | Rooftop dark mechanical telecom penthouse, slender steel broadcast mast, and matte fiberglass microwave radomes & cellular panels (emitted **only** when `netLinkGbps > 0` or live RX/TX traffic is non-zero). Matte weathered composite shading with pinpoint aviation-red tip beacon and tiny recessed TX/RX link micro-LEDs. |
+| `7` | Memory Bank Annex | `+X` stepped smoked-glass architectural annex with vertical steel brise-soleil piers, mid-height mechanical floor, and rooftop chiller penthouse (emitted **only** when `ramTotalGb > 0`). Full PBR curtain-wall glass with floor-by-floor realistic interior room illumination driven by `ramLoad` and subtle internal rack flicker driven by `ramActivity`. |
+| `8` | SSD / NVMe Vault Annexes | `-X` twin staggered smoked-glass data-vault podium towers with corner pilasters and rooftop chillers (emitted **only** when `ssdTotalGb > 0`). Full PBR curtain-wall glazing with realistic interior vault illumination up to `ssdUsedLoad` and subtle internal rack micro-activity driven by `ssdActivity`. |
+| `9` | HDD Archive Rotunda | Rear `-Z` octagonal architectural concrete & smoked-glass ribbon-window drum tower(s) with non-coplanar floor-slab rings and recessed rooftop crown (emitted **only** when `hddTotalGb > 0`; twin rotundas at `hddTotalGb >= 8192` GiB). Warm tungsten interior illumination up to `hddUsedLoad` with subtle rotating interior light sweep driven by `hddActivity`. |
 
 ---
 

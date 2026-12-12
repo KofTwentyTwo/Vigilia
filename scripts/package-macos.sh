@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Builds and packages polished native macOS consumer installers for Vigilia:
 #   - dist/Vigilia-<version>-macOS.pkg  (Native macOS Installer.app wizard with Welcome/License/Finish)
-#   - dist/Vigilia-<version>-macOS.dmg  (Clean Apple-style disk image containing ONLY Install Vigilia.pkg & Vigilia Preview.app)
+#   - dist/Vigilia-<version>-macOS.dmg  (Clean Apple-style disk image containing Install Vigilia.pkg & Vigilia.app)
 #   - dist/SHA256SUMS.txt
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -52,7 +52,7 @@ echo "[2/6] Building & verifying Rust vigilia-daemon (release)..."
    cargo build --release --locked
 )
 
-echo "[3/6] Testing & building macOS Vigilia.saver and Vigilia Preview.app (Release)..."
+echo "[3/6] Testing & building macOS Vigilia.saver and Vigilia.app (Release)..."
 (
    cd "$REPO_ROOT/macos"
    if [[ "$SKIP_TESTS" != "1" ]]; then
@@ -140,7 +140,7 @@ cp -f "$DAEMON_BUILT" "$STAGE_DIR/bin/vigilia-daemon"
 chmod +x "$STAGE_DIR/bin/vigilia-daemon"
 cp -R "$SAVER_BUILT" "$STAGE_DIR/Vigilia.saver"
 if [[ -d "$PREVIEW_BUILT" ]]; then
-   cp -R "$PREVIEW_BUILT" "$STAGE_DIR/Vigilia Preview.app"
+   cp -R "$PREVIEW_BUILT" "$STAGE_DIR/Vigilia.app"
 fi
 
 echo "[4/6] Building native macOS Installer Wizard (${PKG_PATH})..."
@@ -157,7 +157,7 @@ cp -f "$DAEMON_BUILT" "$PKG_ROOT/.local/bin/vigilia-daemon"
 chmod +x "$PKG_ROOT/.local/bin/vigilia-daemon"
 cp -R "$SAVER_BUILT" "$PKG_ROOT/Library/Screen Savers/Vigilia.saver"
 if [[ -d "$PREVIEW_BUILT" ]]; then
-   cp -R "$PREVIEW_BUILT" "$PKG_ROOT/Applications/Vigilia Preview.app"
+   cp -R "$PREVIEW_BUILT" "$PKG_ROOT/Applications/Vigilia.app"
 fi
 
 cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
@@ -167,12 +167,13 @@ USER_HOME="$HOME"
 PLIST="$USER_HOME/Library/LaunchAgents/com.koftwentytwo.vigilia.daemon.plist"
 mkdir -p "$USER_HOME/Library/LaunchAgents" "$USER_HOME/Library/Logs"
 
-# Clean up legacy pre-0.1.0 bundle name without space if present
+# Clean up legacy pre-0.5.0 preview bundle names if present
 rm -rf "$USER_HOME/Applications/VigiliaPreview.app" 2>/dev/null || true
+rm -rf "$USER_HOME/Applications/Vigilia Preview.app" 2>/dev/null || true
 
 # Clear quarantine attributes on freshly installed bundles
 xattr -dr com.apple.quarantine "$USER_HOME/Library/Screen Savers/Vigilia.saver" 2>/dev/null || true
-xattr -dr com.apple.quarantine "$USER_HOME/Applications/Vigilia Preview.app" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$USER_HOME/Applications/Vigilia.app" 2>/dev/null || true
 xattr -dr com.apple.quarantine "$USER_HOME/.local/bin/vigilia-daemon" 2>/dev/null || true
 
 cat > "$PLIST" <<PLISTEOF
@@ -241,7 +242,7 @@ li { margin-bottom: 6px; }
    <li><strong>100% Local &amp; Private:</strong> Uses only local machine sensors with zero AI tokens or cloud uploads.</li>
    <li><strong>OLED-Safe Design:</strong> A floating status overlay glides gently across your displays to prevent burn-in.</li>
 </ul>
-<p>This installer adds the <strong>Vigilia</strong> screen saver, the optional <strong>Vigilia Preview</strong> app, and the lightweight background telemetry service for your user account — no administrator password required.</p>
+<p>This installer adds the <strong>Vigilia</strong> screen saver, the standalone <strong>Vigilia</strong> desktop monitor app in your Applications folder, and the lightweight background telemetry service for your user account — no administrator password required.</p>
 </body>
 </html>
 EOF
@@ -265,7 +266,7 @@ li { margin-bottom: 6px; }
    <li>Scroll to the bottom and select <strong>Vigilia</strong>.</li>
    <li>Click <strong>Options&hellip;</strong> to pick your color theme or multi-monitor preference.</li>
 </ol>
-<p>You can also open <strong>Vigilia Preview</strong> from your Applications folder to test themes and camera angles in a window at any time.</p>
+<p>You can also launch <strong>Vigilia</strong> directly from your Applications folder anytime to monitor your live fleet on your desktop (or fullscreen on a dedicated display).</p>
 </body>
 </html>
 EOF
@@ -334,7 +335,7 @@ DMG_SRC="$WORK_TMP/dmg-contents"
 mkdir -p "$DMG_SRC"
 cp -f "$PKG_PATH" "$DMG_SRC/Install Vigilia.pkg"
 if [[ -d "$PREVIEW_BUILT" ]]; then
-   cp -R "$PREVIEW_BUILT" "$DMG_SRC/Vigilia Preview.app"
+   cp -R "$PREVIEW_BUILT" "$DMG_SRC/Vigilia.app"
 fi
 
 # Apply the custom Vigilia icon directly onto "Install Vigilia.pkg" so Finder displays a crisp emblem

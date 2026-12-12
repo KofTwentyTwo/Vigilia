@@ -2,10 +2,10 @@
 ; Per-user unprivileged installation (zero UAC admin prompt required)
 
 #ifndef MyAppVersion
-   #define MyAppVersion "0.2.0"
+   #define MyAppVersion "0.5.0"
 #endif
 #ifndef StageDir
-   #define StageDir "..\..\dist\vigilia-0.2.0-win-x64"
+   #define StageDir "..\..\dist\vigilia-0.5.0-win-x64"
 #endif
 #ifndef OutputDir
    #define OutputDir "..\..\dist"
@@ -29,7 +29,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\..\LICENSE
 SetupIconFile=..\..\assets\icons\vigilia.ico
 UninstallDisplayIcon={app}\bin\saver\Vigilia.exe
-UninstallDisplayName=Vigilia Screen Saver
+UninstallDisplayName=Vigilia
 WizardStyle=modern
 WizardImageFile=..\..\assets\icons\vigilia-wizard-sidebar.bmp
 WizardSmallImageFile=..\..\assets\icons\vigilia-wizard-small.bmp
@@ -46,6 +46,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "activatescreensaver"; Description: "Set Vigilia as my active Windows screen saver"; GroupDescription: "Screen Saver Options:"
 Name: "startatlogon"; Description: "Start the local Vigilia telemetry service automatically at sign-in"; GroupDescription: "Background Service:"
+Name: "desktopicon"; Description: "Create a desktop shortcut for Vigilia (Live Fleet Monitor)"; GroupDescription: "Additional Shortcuts:"; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\bin\vigilia-daemon.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
@@ -53,9 +54,10 @@ Source: "{#StageDir}\bin\saver\*"; DestDir: "{app}\bin\saver"; Flags: ignorevers
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Vigilia Screen Saver Settings"; Filename: "{app}\bin\saver\Vigilia.scr"; Parameters: "/c"; IconFilename: "{app}\bin\saver\Vigilia.exe"
-Name: "{group}\Vigilia Windowed Preview"; Filename: "{app}\bin\saver\Vigilia.exe"; Parameters: "--windowed"; IconFilename: "{app}\bin\saver\Vigilia.exe"
+Name: "{group}\Vigilia"; Filename: "{app}\bin\saver\Vigilia.exe"; Parameters: "--windowed"; IconFilename: "{app}\bin\saver\Vigilia.exe"; Comment: "Launch Vigilia Live Fleet Monitor"
+Name: "{group}\Vigilia Settings"; Filename: "{app}\bin\saver\Vigilia.scr"; Parameters: "/c"; IconFilename: "{app}\bin\saver\Vigilia.exe"; Comment: "Configure Vigilia theme, HUD, and telemetry"
 Name: "{group}\Uninstall Vigilia"; Filename: "{uninstallexe}"
+Name: "{userdesktop}\Vigilia"; Filename: "{app}\bin\saver\Vigilia.exe"; Parameters: "--windowed"; IconFilename: "{app}\bin\saver\Vigilia.exe"; Tasks: desktopicon; Comment: "Launch Vigilia Live Fleet Monitor"
 
 [Registry]
 Root: HKCU; Subkey: "Control Panel\Desktop"; ValueType: string; ValueName: "SCRNSAVE.EXE"; ValueData: "{app}\bin\saver\Vigilia.scr"; Tasks: activatescreensaver
@@ -64,7 +66,7 @@ Root: HKCU; Subkey: "Control Panel\Desktop"; ValueType: string; ValueName: "Scre
 [Run]
 Filename: "schtasks.exe"; Parameters: "/Create /F /SC ONLOGON /TN ""VigiliaTelemetryDaemon"" /TR ""\""{app}\bin\vigilia-daemon.exe\"""" /RL LIMITED"; Flags: runhidden waituntilterminated; Tasks: startatlogon
 Filename: "schtasks.exe"; Parameters: "/Run /TN ""VigiliaTelemetryDaemon"""; Flags: runhidden waituntilterminated; Tasks: startatlogon; StatusMsg: "Starting local Vigilia telemetry service..."
-Filename: "{app}\bin\saver\Vigilia.exe"; Parameters: "--windowed"; Description: "Launch Vigilia Preview now"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\bin\saver\Vigilia.exe"; Parameters: "--windowed"; Description: "Launch Vigilia Live Fleet Monitor now"; Flags: nowait postinstall skipifsilent unchecked
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/F /IM vigilia-daemon.exe"; Flags: runhidden waituntilterminated; RunOnceId: "StopVigiliaDaemon"

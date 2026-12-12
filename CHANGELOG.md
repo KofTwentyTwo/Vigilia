@@ -4,6 +4,27 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-12
+
+### Added
+- **Standalone Live Desktop Fleet Monitor App (Windows Start Menu & macOS Applications):**
+  - **Windows:** Installed directly into **Start Menu → Vigilia** (plus optional Desktop shortcut) launching straight into **LIVE** fleet telemetry monitoring with a dark Windows 11 title bar, **`F11`** borderless fullscreen monitoring (without mouse-wake exit), and **`C` / `Ctrl+,`** live Settings dialog hotkeys.
+  - **macOS:** Installed directly into **`~/Applications/Vigilia.app`** (and included inside the `.dmg`, cleaning up legacy `Vigilia Preview.app` / `VigiliaPreview.app` bundles), opening straight into **LIVE** fleet telemetry with a full macOS menu bar (**About Vigilia**, **Settings… `⌘,`**, **View** camera/theme/HUD/Demo shortcuts, and native Full Screen **`⌃⌘F`**).
+- **Native Windows 11 Fluent Settings & About Dialog (`SettingsForm`, `AboutDialog`, `UpdateChecker`):**
+  - Rebuilt the Windows screen saver configuration dialog with native Windows 11 DWM Mica backdrop, rounded window corners, automatic Light/Dark mode matching Windows system preferences, grouped rounded Settings cards, live theme palette color swatches, and custom Windows 11 pill toggle switches.
+  - Added a dedicated Windows 11 **About Vigilia** dialog accessible from Settings featuring James Maes / KofTwentyTwo attribution, the running version, a live **Check for updates** check against Gitea Releases, and a scrollable Open-Source Libraries & Tools credits card.
+- **KofTwentyTwo Standards Alignment (`v1.0`):**
+  - Aligned repository configs and governance with `KofTwentyTwo/standards`: polyglot `.editorconfig`, `daemon/rustfmt.toml` (3-space Kingsrook formatting), `daemon/deny.toml`, `macos/.swift-format`, `macos/.swiftlint.yml`, `macos/Package.resolved`, `.gitleaks.toml`, `SECURITY.md`, `docs/security/assurance.json`, and `docs/security/best-practices.md`.
+
+### Changed
+- **Photorealistic Architectural Hardware Annexes & Rooftop Telecom Penthouses (Windows & macOS 1:1 Parity):**
+  - Replaced neon CGI-style hardware add-ons with completely realistic skyscraper architecture matching the main smoked-glass curtain walls, anodized steel pilasters, recessed mechanical louver floors, and rooftop chiller penthouses.
+  - Rebuilt the rooftop Network Comms Array (`PartType 6`) into a dark mechanical telecom penthouse, slender steel broadcast mast, and compact matte fiberglass microwave radome drums & cellular panels with tiny authentic aviation-red and link micro-LED strobes (zero glowing exterior slabs).
+  - Rebuilt the `+X` Memory Bank Annex (`PartType 7`), `-X` SSD/NVMe Vault Annexes (`PartType 8`), and rear `-Z` HDD Archive Rotunda (`PartType 9`) with true PBR smoked-glass curtain walls, `fwidth`-antialiased mullions/spandrels, sky/cloud Fresnel reflections, and subtle realistic interior floor-by-floor server/office room illumination reflecting live utilization and activity.
+- **Soft Volumetric Mist Halos & Ethereal Inter-Building Currents (Windows & macOS 1:1 Parity):**
+  - Replaced sharp wireframe-like orbital rings and concentric shockwaves with wide, heavily feathered swirling cloud/mist halos driven by multi-octave FBM noise and low translucent opacity.
+  - Widened inter-building connections (`2.4×`) and removed hard core laser lines so network conduits and data pulses flow across the skyline like drifting luminous mist currents and soft vaporous puffs.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

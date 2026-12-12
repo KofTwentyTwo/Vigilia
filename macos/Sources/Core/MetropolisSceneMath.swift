@@ -2112,23 +2112,23 @@ public enum MetropolisSceneMath {
       static let satStartHeightCap: Float = 22.0
       static let satEndHeightRatio: Float = 0.68
       static let satArchHeight: Float = 6.5
-      static let satWidth: Float = 1.05
+      static let satWidth: Float = 2.65
 
       static let primaryStartHeightRatio: Float = 0.58
       static let primaryEndHeightRatio: Float = 0.62
       static let primaryArchHeight: Float = 11.5
-      static let primaryStandbyWidth: Float = 1.05
-      static let primaryActiveWidth: Float = 1.45
+      static let primaryStandbyWidth: Float = 2.45
+      static let primaryActiveWidth: Float = 3.45
 
       static let auxStartHeightRatio: Float = 0.36
       static let auxEndHeightRatio: Float = 0.40
       static let auxArchHeight: Float = 7.0
-      static let auxWidth: Float = 1.25
+      static let auxWidth: Float = 2.95
 
       static let maxPeerMeshLinks = 2
       static let meshHeightRatio: Float = 0.50
       static let meshArchHeight: Float = 10.0
-      static let meshWidth: Float = 1.15
+      static let meshWidth: Float = 2.75
 
       static let satelliteDockOffset: Float = 4.4
       static let citadelDockRadiusRatio: Float = 0.85
@@ -2221,53 +2221,78 @@ public enum MetropolisSceneMath {
       }
    }
 
-   /// Appends the rooftop phased-array Network Comms Crown scaled by reported link capability in Gbps.
+   /// Appends a realistic rooftop telecom equipment penthouse, slender structural broadcast mast,
+   /// and compact matte microwave drum radomes & cellular panels scaled by reported link capability in Gbps.
    private static func appendNetworkCommsArray(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, id: Float, role: Float, ws: Float) {
       let linkNorm = min(1.0, max(0.0, log2(max(HardwareScaleConstants.minNetArrayLinkGbps, binding.netLinkGbps)) / HardwareWingConstants.netLinkLogSpan))
-      let arrayH = (HardwareWingConstants.netMinHeight + linkNorm * HardwareWingConstants.netHeightSpan) * ws
+      let clampedWs = min(HardwareScaleConstants.maxWidthScale, max(HardwareScaleConstants.minWidthScale, ws))
+      let arrayH = (HardwareWingConstants.netMinHeight + linkNorm * HardwareWingConstants.netHeightSpan) * clampedWs
       let cx = binding.position.x
       let cz = binding.position.z + HardwareWingConstants.netOffsetZ * ws
       let baseY = binding.height
 
-      mb.addNormalizedBox(
-         cx: cx, y0: baseY, cz: cz,
-         w: HardwareWingConstants.netMastWidth * ws, h: arrayH, d: HardwareWingConstants.netMastWidth * ws,
-         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.networkArray,
-         vMin: 0.0, vMax: 1.0
-      )
+      // Dark architectural rooftop telecom penthouse enclosure + parapet cap
+      let pentW = (2.6 + linkNorm * 0.8) * ws
+      let pentD: Float = 2.3 * ws
+      let pentH: Float = 2.1 * clampedWs
+      mb.addBox(cx: cx, y0: baseY, cz: cz, w: pentW, h: pentH, d: pentD, bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: baseY + pentH, cz: cz, w: pentW + 0.24 * ws, h: 0.32, d: pentD + 0.24 * ws, bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
 
-      let finH = arrayH * HardwareWingConstants.netFinHeightRatio
-      let finOff = HardwareWingConstants.netFinOffset * ws
+      // Slender dark-steel structural broadcast mast + pinnacle aviation tip
+      let mastBaseY = baseY + pentH + 0.32
+      let mastW: Float = 0.28 * clampedWs
+      mb.addBox(cx: cx, y0: mastBaseY, cz: cz, w: mastW, h: arrayH, d: mastW, bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
       mb.addNormalizedBox(
-         cx: cx - finOff, y0: baseY, cz: cz,
-         w: HardwareWingConstants.netFinWidth * ws, h: finH, d: HardwareWingConstants.netFinDepth * ws,
-         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
-         vMin: 0.0, vMax: HardwareWingConstants.netFinHeightRatio
-      )
-      mb.addNormalizedBox(
-         cx: cx + finOff, y0: baseY, cz: cz,
-         w: HardwareWingConstants.netFinWidth * ws, h: finH, d: HardwareWingConstants.netFinDepth * ws,
-         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
-         vMin: 0.0, vMax: HardwareWingConstants.netFinHeightRatio
+         cx: cx, y0: mastBaseY + arrayH * 0.88, cz: cz,
+         w: mastW * 0.72, h: arrayH * 0.14, d: mastW * 0.72,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.networkArray,
+         vMin: 0.88, vMax: 1.0
       )
 
       let tiers = computeNetworkArrayTiers(netLinkGbps: binding.netLinkGbps)
       for t in 0..<tiers {
-         let vFrac = Float(t + 1) / Float(tiers + 1)
-         let dishSize = max(HardwareWingConstants.netDishMinSize, HardwareWingConstants.netBaseDishSize - Float(t) * HardwareWingConstants.netDishStepTaper) * ws
-         let dishY = baseY + vFrac * arrayH
+         let vFrac = (Float(t) + 0.85) / (Float(tiers) + 0.65)
+         let mountY = mastBaseY + vFrac * arrayH * 0.76
+         let collarSpan = max(0.95, 1.55 - Float(t) * 0.14) * ws
+         mb.addBox(cx: cx, y0: mountY, cz: cz, w: collarSpan, h: 0.22, d: collarSpan, bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+
+         let panelOffset = collarSpan * ProjectionConstants.half + 0.14 * ws
+         let panelW: Float = 0.24 * clampedWs
+         let panelH = max(1.05, 1.55 - Float(t) * 0.12) * clampedWs
+         let panelD: Float = 0.42 * clampedWs
+         let vTop = min(0.86, vFrac + HardwareWingConstants.netDishUvSpan)
          mb.addNormalizedBox(
-            cx: cx, y0: dishY, cz: cz,
-            w: dishSize, h: HardwareWingConstants.netDishThickness, d: dishSize,
-            bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.networkArray,
-            vMin: vFrac, vMax: min(1.0, vFrac + HardwareWingConstants.netDishUvSpan)
+            cx: cx + panelOffset, y0: mountY - panelH * 0.30, cz: cz,
+            w: panelW, h: panelH, d: panelD,
+            bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
+            vMin: vFrac, vMax: vTop
          )
+         mb.addNormalizedBox(
+            cx: cx - panelOffset, y0: mountY - panelH * 0.30, cz: cz,
+            w: panelW, h: panelH, d: panelD,
+            bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
+            vMin: vFrac, vMax: vTop
+         )
+
+         if t % 2 == 0 {
+            let drumR = max(0.38, 0.56 - Float(t) * 0.05) * clampedWs
+            mb.addNormalizedBox(
+               cx: cx, y0: mountY - drumR * 0.5, cz: cz + panelOffset + drumR * 0.35,
+               w: drumR * 1.5, h: drumR * 1.5, d: drumR * 0.85,
+               bldId: id, role: role, towerH: binding.height, partType: PartType.networkArray, roofType: PartType.roofOrTrim,
+               vMin: vFrac, vMax: vTop
+            )
+         }
       }
    }
 
-   /// Appends the +X side Memory Bank Monolith Wing with DIMM-blade structural fins and a bottom-to-top normalized RAM gauge core.
+   /// Appends the +X side stepped architectural Memory Bank Annex with smoked-glass curtain walls,
+   /// mid-height mechanical floor, vertical brise-soleil piers, and rooftop mechanical penthouse.
    private static func appendMemoryBankWing(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
       let geom = computeMemoryWingGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+      let mechY = geom.height * 0.54
+      let mechH = min(1.45, geom.height * 0.08)
+
       mb.addNormalizedBox(
          cx: geom.centerX, y0: 0.0, cz: geom.centerZ,
          w: geom.width, h: geom.height, d: geom.depth,
@@ -2275,36 +2300,51 @@ public enum MetropolisSceneMath {
          vMin: 0.0, vMax: 1.0
       )
       mb.addBox(
+         cx: geom.centerX, y0: mechY, cz: geom.centerZ,
+         w: geom.width + 0.14 * ws, h: mechH, d: geom.depth + 0.14 * ws,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
+      )
+      mb.addBox(
          cx: geom.centerX, y0: geom.height, cz: geom.centerZ,
-         w: geom.width * HardwareWingConstants.memCapWidthRatio, h: HardwareWingConstants.memCapHeight, d: geom.depth * HardwareWingConstants.memCapDepthRatio,
+         w: geom.width + 0.18 * ws, h: 0.42, d: geom.depth + 0.18 * ws,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+      )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.height + 0.42, cz: geom.centerZ,
+         w: geom.width * 0.72, h: HardwareWingConstants.memCapHeight * 1.35, d: geom.depth * 0.76,
          bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
 
-      let bladeX = geom.centerX + geom.width * ProjectionConstants.half + HardwareWingConstants.memBladeOutset * ProjectionConstants.half
-      let bladeW = HardwareWingConstants.memBladeWidth * ws
+      let bladeX = geom.centerX + geom.width * ProjectionConstants.half + HardwareWingConstants.memBladeOutset * 0.38
+      let bladeW = max(0.24, HardwareWingConstants.memBladeWidth * 0.72 * ws)
       for b in 0..<geom.bladeCount {
          let t: Float = geom.bladeCount > 1 ? (Float(b) / Float(geom.bladeCount - 1)) - ProjectionConstants.half : 0.0
          let bz = geom.centerZ + t * (geom.depth - bladeW)
          mb.addBox(
             cx: bladeX, y0: 0.0, cz: bz,
-            w: HardwareWingConstants.memBladeOutset + bladeW, h: geom.height, d: bladeW,
+            w: HardwareWingConstants.memBladeOutset * 0.85 + bladeW, h: geom.height, d: bladeW,
             bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
          )
       }
    }
 
-   /// Appends the -X side angular SSD/NVMe Solid-State Vault Pods scaled by total flash storage capacity.
+   /// Appends the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes with smoked-glass facades,
+   /// structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
    private static func appendSsdVaultPods(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
       let geom = computeSsdVaultGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
+      let primaryZ = binding.position.z + geom.zOffset
+      let secondaryZ = binding.position.z - geom.zOffset
+      let secW = geom.podWidth * HardwareWingConstants.ssdSecondaryWidthRatio
+
       mb.addNormalizedBox(
-         cx: geom.centerX, y0: 0.0, cz: binding.position.z + geom.zOffset,
+         cx: geom.centerX, y0: 0.0, cz: primaryZ,
          w: geom.podWidth, h: geom.primaryHeight, d: geom.podDepth,
          bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
          vMin: 0.0, vMax: 1.0
       )
       mb.addNormalizedBox(
-         cx: geom.centerX, y0: 0.0, cz: binding.position.z - geom.zOffset,
-         w: geom.podWidth * HardwareWingConstants.ssdSecondaryWidthRatio, h: geom.secondaryHeight, d: geom.podDepth,
+         cx: geom.centerX, y0: 0.0, cz: secondaryZ,
+         w: secW, h: geom.secondaryHeight, d: geom.podDepth,
          bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
          vMin: 0.0, vMax: 1.0
       )
@@ -2312,23 +2352,44 @@ public enum MetropolisSceneMath {
       let collarW = geom.podWidth + HardwareWingConstants.ssdCollarOutset * ws
       let collarD = geom.podDepth + HardwareWingConstants.ssdCollarOutset * ws
       mb.addBox(
-         cx: geom.centerX, y0: geom.primaryHeight * HardwareWingConstants.ssdCollarMidRatio, cz: binding.position.z + geom.zOffset,
+         cx: geom.centerX, y0: geom.primaryHeight * HardwareWingConstants.ssdCollarMidRatio, cz: primaryZ,
+         w: collarW, h: HardwareWingConstants.ssdCollarHeight * 1.45, d: collarD,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
+      )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.primaryHeight, cz: primaryZ,
          w: collarW, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
          bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: geom.centerX, y0: geom.primaryHeight, cz: binding.position.z + geom.zOffset,
-         w: collarW, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
-         bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
+         cx: geom.centerX, y0: geom.primaryHeight + HardwareWingConstants.ssdCollarHeight, cz: primaryZ,
+         w: geom.podWidth * 0.68, h: 1.35, d: geom.podDepth * 0.68,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: geom.centerX, y0: geom.secondaryHeight, cz: binding.position.z - geom.zOffset,
+         cx: geom.centerX, y0: geom.secondaryHeight, cz: secondaryZ,
          w: collarW * HardwareWingConstants.ssdSecondaryWidthRatio, h: HardwareWingConstants.ssdCollarHeight, d: collarD,
          bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
       )
+      mb.addBox(
+         cx: geom.centerX, y0: geom.secondaryHeight + HardwareWingConstants.ssdCollarHeight, cz: secondaryZ,
+         w: secW * 0.66, h: 1.10, d: geom.podDepth * 0.66,
+         bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
+      )
+
+      appendProudCornerPilasters(
+         to: &mb, cx: geom.centerX, cz: primaryZ,
+         wallHalfW: geom.podWidth * ProjectionConstants.half, wallHalfD: geom.podDepth * ProjectionConstants.half,
+         y0: 0.0, height: geom.primaryHeight, size: 0.34 * ws, bldId: id, role: role, towerH: binding.height
+      )
+      appendProudCornerPilasters(
+         to: &mb, cx: geom.centerX, cz: secondaryZ,
+         wallHalfW: secW * ProjectionConstants.half, wallHalfD: geom.podDepth * ProjectionConstants.half,
+         y0: 0.0, height: geom.secondaryHeight, size: 0.30 * ws, bldId: id, role: role, towerH: binding.height
+      )
    }
 
-   /// Appends one or twin rear (-Z) octagonal HDD Archive Silos banded with structural rings for hosts with spinning disk arrays.
+   /// Appends one or twin rear (-Z) octagonal architectural HDD Archive Rotunda Towers banded with floor-slab rings.
    private static func appendHddArchiveSilos(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfD: Float, id: Float, role: Float, ws: Float) {
       let geom = computeHddSiloGeometry(binding: binding, baseHalfD: baseHalfD, ws: ws)
       if geom.isTwin {
@@ -2348,7 +2409,7 @@ public enum MetropolisSceneMath {
       }
    }
 
-   /// Emits a single octagonal HDD platter silo with non-coplanar horizontal structural steel banding rings.
+   /// Emits a single octagonal architectural HDD Archive Rotunda with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
    private static func appendSingleHddSilo(
       to mb: inout CityMeshBuilder,
       cx: Float,
@@ -2375,6 +2436,12 @@ public enum MetropolisSceneMath {
             )
          }
       }
+      mb.addOctagonalSilo(
+         cx: cx, y0: height, cz: cz,
+         radius: radius * 0.60, height: min(1.65, height * 0.08),
+         sides: HardwareWingConstants.hddSides,
+         bldId: id, role: role, towerH: towerH, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
+      )
    }
 
    /// Appends a sleek two-tier smoked-glass workload pavilion with mechanical louver core, proud pilasters, and spire.
@@ -2774,19 +2841,19 @@ public enum MetropolisSceneMath {
       static let busNormalLenBase: Float = 6.0
       static let busNormalLenRange: Float = 7.2
 
-      static let conduitBurstWidthBase: Float = 0.13
-      static let conduitBurstWidthRange: Float = 0.05
-      static let conduitNormalWidthBase: Float = 0.09
-      static let conduitNormalWidthRange: Float = 0.04
-      static let busBurstWidthBase: Float = 0.16
-      static let busBurstWidthRange: Float = 0.06
-      static let busNormalWidthBase: Float = 0.11
-      static let busNormalWidthRange: Float = 0.05
+      static let conduitBurstWidthBase: Float = 0.42
+      static let conduitBurstWidthRange: Float = 0.22
+      static let conduitNormalWidthBase: Float = 0.34
+      static let conduitNormalWidthRange: Float = 0.18
+      static let busBurstWidthBase: Float = 0.46
+      static let busBurstWidthRange: Float = 0.24
+      static let busNormalWidthBase: Float = 0.36
+      static let busNormalWidthRange: Float = 0.20
 
-      static let burstBrightnessBase: Float = 1.55
-      static let burstBrightnessRange: Float = 0.75
-      static let normalBrightnessBase: Float = 0.95
-      static let normalBrightnessRange: Float = 0.65
+      static let burstBrightnessBase: Float = 0.92
+      static let burstBrightnessRange: Float = 0.45
+      static let normalBrightnessBase: Float = 0.62
+      static let normalBrightnessRange: Float = 0.38
 
       static let defaultScratchWidth: Float = 0.12
       static let spikeSpeedGain: Float = 0.75

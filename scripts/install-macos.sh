@@ -43,7 +43,10 @@ if [[ -n "$PREBUILT_DIR" ]]; then
    PREBUILT_ABS="$(cd "$PREBUILT_DIR" && pwd)"
    DAEMON_SRC="$PREBUILT_ABS/bin/vigilia-daemon"
    SAVER_SRC="$PREBUILT_ABS/Vigilia.saver"
-   PREVIEW_SRC="$PREBUILT_ABS/VigiliaPreview.app"
+   PREVIEW_SRC="$PREBUILT_ABS/Vigilia.app"
+   if [[ ! -d "$PREVIEW_SRC" ]]; then
+      PREVIEW_SRC="$PREBUILT_ABS/VigiliaPreview.app"
+   fi
 
    if [[ ! -x "$DAEMON_SRC" ]]; then
       echo "Error: prebuilt vigilia-daemon not found at $DAEMON_SRC" >&2
@@ -65,9 +68,9 @@ if [[ -n "$PREBUILT_DIR" ]]; then
    xattr -dr com.apple.quarantine "$SAVER_DIR/Vigilia.saver" 2>/dev/null || true
 
    if [[ -d "$PREVIEW_SRC" ]]; then
-      rm -rf "$APP_DIR/VigiliaPreview.app"
-      cp -R "$PREVIEW_SRC" "$APP_DIR/VigiliaPreview.app"
-      xattr -dr com.apple.quarantine "$APP_DIR/VigiliaPreview.app" 2>/dev/null || true
+      rm -rf "$APP_DIR/VigiliaPreview.app" "$APP_DIR/Vigilia Preview.app" "$APP_DIR/Vigilia.app"
+      cp -R "$PREVIEW_SRC" "$APP_DIR/Vigilia.app"
+      xattr -dr com.apple.quarantine "$APP_DIR/Vigilia.app" 2>/dev/null || true
    fi
 else
    echo "[1/4] Building Rust vigilia-daemon (release)..."
@@ -96,9 +99,9 @@ else
    xattr -dr com.apple.quarantine "$SAVER_DIR/Vigilia.saver" 2>/dev/null || true
 
    if [[ -d "$PREVIEW_BUILT" ]]; then
-      rm -rf "$APP_DIR/VigiliaPreview.app"
-      cp -R "$PREVIEW_BUILT" "$APP_DIR/VigiliaPreview.app"
-      xattr -dr com.apple.quarantine "$APP_DIR/VigiliaPreview.app" 2>/dev/null || true
+      rm -rf "$APP_DIR/VigiliaPreview.app" "$APP_DIR/Vigilia Preview.app" "$APP_DIR/Vigilia.app"
+      cp -R "$PREVIEW_BUILT" "$APP_DIR/Vigilia.app"
+      xattr -dr com.apple.quarantine "$APP_DIR/Vigilia.app" 2>/dev/null || true
    fi
 fi
 
@@ -141,7 +144,7 @@ echo ""
 echo "Vigilia installed cleanly on macOS!"
 echo "  Daemon:       $BIN_DIR/vigilia-daemon (LaunchAgent active, healthy=$HEALTHY)"
 echo "  Screen Saver: $SAVER_DIR/Vigilia.saver"
-if [[ -d "$APP_DIR/VigiliaPreview.app" ]]; then
-   echo "  Preview App:  $APP_DIR/VigiliaPreview.app"
+if [[ -d "$APP_DIR/Vigilia.app" ]]; then
+   echo "  Desktop App:  $APP_DIR/Vigilia.app"
 fi
 echo "  Next step:    Open System Settings -> Screen Saver and select 'Vigilia'."

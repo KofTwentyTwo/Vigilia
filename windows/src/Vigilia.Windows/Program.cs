@@ -44,9 +44,24 @@ internal static class Program
       }
 
       ApplicationConfiguration.Initialize();
+      Application.SetColorMode(SystemColorMode.System);
 
       var options = ScreenSaverLaunchOptions.Parse(args);
       var settings = VigiliaSettings.Load();
+
+      string? captureSettingsPath = GetFlagValue(args, "--capture-settings");
+      if(!string.IsNullOrWhiteSpace(captureSettingsPath))
+      {
+         CaptureDialogScreenshot(captureSettingsPath, settings, captureAbout: false, forceLight: HasFlag(args, "--light"));
+         return ExitCodeSuccess;
+      }
+
+      string? captureAboutPath = GetFlagValue(args, "--capture-about");
+      if(!string.IsNullOrWhiteSpace(captureAboutPath))
+      {
+         CaptureDialogScreenshot(captureAboutPath, settings, captureAbout: true, forceLight: HasFlag(args, "--light"));
+         return ExitCodeSuccess;
+      }
 
       if(HasFlag(args, "--benchmark"))
       {
@@ -176,6 +191,49 @@ internal static class Program
       }
 
       return false;
+   }
+
+   /// <summary>
+   /// Reads the string value following a CLI flag (e.g. <c>--capture-settings out.png</c>), if present.
+   /// </summary>
+   private static string? GetFlagValue(string[] args, string flag)
+   {
+      for(int i = 0; i < args.Length - 1; i++)
+      {
+         if(string.Equals(args[i].Trim(), flag, StringComparison.OrdinalIgnoreCase))
+         {
+            return args[i + 1];
+         }
+      }
+
+      return null;
+   }
+
+   /// <summary>
+   /// Renders the Windows 11 Settings or About dialog offscreen to a PNG file for visual verification.
+   /// </summary>
+   private static void CaptureDialogScreenshot(string outputPath, VigiliaSettings settings, bool captureAbout, bool forceLight)
+   {
+      bool forceDark = !forceLight;
+      using Form form = captureAbout
+         ? new AboutDialog(Win11ThemePalette.Resolve(forceDark))
+         : new SettingsForm(settings, forceDark);
+      form.StartPosition = FormStartPosition.Manual;
+      form.Location = new Point(OffscreenHostCoordinate, OffscreenHostCoordinate);
+      form.ShowInTaskbar = false;
+      form.Show();
+      form.PerformLayout();
+      Application.DoEvents();
+      using var bmp = new Bitmap(form.Width, form.Height);
+      form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
+      form.Close();
+      string? dir = Path.GetDirectoryName(outputPath);
+      if(!string.IsNullOrWhiteSpace(dir))
+      {
+         Directory.CreateDirectory(dir);
+      }
+
+      bmp.Save(outputPath, System.Drawing.Imaging.ImageFormat.Png);
    }
 
    /// <summary>

@@ -194,20 +194,20 @@ public static class MetropolisSceneBuilder
    private const float SatelliteRouteAltitudeStepY = 3.0f;
    private const float SatelliteRouteEndHeightRatio = 0.68f;
    private const float SatelliteRouteArchHeight = 5.5f;
-   private const float SatelliteRouteWidth = 1.05f;
+   private const float SatelliteRouteWidth = 2.65f;
 
    private const float PeerPrimaryRouteStartRatio = 0.58f;
    private const float PeerPrimaryRouteEndRatio = 0.62f;
    private const float PeerPrimaryRouteArchHeight = 11.5f;
-   private const float PeerStandbyRouteWidth = 1.00f;
-   private const float PeerActiveRouteWidth = 1.45f;
+   private const float PeerStandbyRouteWidth = 2.45f;
+   private const float PeerActiveRouteWidth = 3.45f;
    private const float PeerSecondaryRouteStartRatio = 0.36f;
    private const float PeerSecondaryRouteEndRatio = 0.38f;
    private const float PeerSecondaryRouteArchHeight = 6.0f;
-   private const float PeerSecondaryRouteWidth = 1.25f;
+   private const float PeerSecondaryRouteWidth = 2.95f;
    private const float PeerMeshRouteHeightRatio = 0.50f;
    private const float PeerMeshRouteArchHeight = 10.0f;
-   private const float PeerMeshRouteWidth = 1.15f;
+   private const float PeerMeshRouteWidth = 2.75f;
 
    private const float RouteDockRadiusRatio = 0.85f;
    private const float RouteControlSpanRatio = 0.28f;
@@ -233,12 +233,12 @@ public static class MetropolisSceneBuilder
    private const float PacketSpeedJitter = 0.045f;
    private const float PacketReferenceRouteLength = 95f;
    private const float PacketMinRouteLength = 35f;
-   private const float PacketBaseLength = 4.2f;
-   private const float PacketLengthJitter = 4.0f;
-   private const float PacketBaseWidth = 0.14f;
-   private const float PacketWidthJitter = 0.08f;
-   private const float PacketBaseBrightness = 0.62f;
-   private const float PacketBrightnessJitter = 0.42f;
+   private const float PacketBaseLength = 5.4f;
+   private const float PacketLengthJitter = 4.6f;
+   private const float PacketBaseWidth = 0.42f;
+   private const float PacketWidthJitter = 0.24f;
+   private const float PacketBaseBrightness = 0.48f;
+   private const float PacketBrightnessJitter = 0.32f;
 
    private const float PacketBaseSpeedMul = 0.88f;
    private const float PacketSpikeSpeedBoost = 0.45f;
@@ -311,18 +311,8 @@ public static class MetropolisSceneBuilder
    private const float NetArrayLinkLogSpan = 4.6f;
    private const float NetArrayMinHeight = 6.5f;
    private const float NetArrayHeightSpan = 6.8f;
-   private const float NetArrayMastWidth = 0.56f;
-   private const float NetArrayBaseDishSize = 3.2f;
-   private const float NetArrayDishStepTaper = 0.42f;
-   private const float NetArrayDishMinSize = 1.4f;
-   private const float NetArrayDishThickness = 0.48f;
    private const float NetArrayMinTiers = 2.0f;
    private const float NetArrayTierSpan = 3.0f;
-   private const float NetArrayFinOffset = 1.55f;
-   private const float NetArrayFinWidth = 0.30f;
-   private const float NetArrayFinDepth = 0.95f;
-   private const float NetArrayFinHeightRatio = 0.78f;
-
    private const float MemoryWingMinRamLog = 3.0f;
    private const float MemoryWingRamLogSpan = 6.0f;
    private const float MemoryWingMinRamGb = 8.0f;
@@ -1439,70 +1429,114 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Builds the rooftop phased-array Network Communications Crown scaled by reported link capability in Gbps.
+   /// Builds a realistic architectural rooftop telecom equipment penthouse, slender structural broadcast mast,
+   /// and discrete matte microwave radome drums &amp; cellular panels scaled by reported link capability in Gbps.
    /// </summary>
    private static void AddNetworkCommsArray(MeshAccumulator mb, MetropolisHeroSlot slot, float netLinkGbps, float id, float role, float ws)
    {
       float linkNorm = Math.Clamp((MathF.Log2(MathF.Max(MinNetArrayLinkGbps, netLinkGbps)) - NetArrayLinkLogMin) / NetArrayLinkLogSpan, 0f, 1f);
-      float arrayH = (NetArrayMinHeight + (linkNorm * NetArrayHeightSpan)) * Math.Clamp(ws, MinWidthScale, MaxWidthScale);
+      float clampedWs = Math.Clamp(ws, MinWidthScale, MaxWidthScale);
+      float arrayH = (NetArrayMinHeight + (linkNorm * NetArrayHeightSpan)) * clampedWs;
       float cx = slot.Position.X;
       float cz = slot.Position.Z + (NetArrayOffsetZ * ws);
       float baseY = slot.Height;
 
-      mb.AddNormalizedBox(cx, baseY, cz, NetArrayMastWidth * ws, arrayH, NetArrayMastWidth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeNetworkArray, 0f, 1f);
+      // Dark architectural rooftop telecom penthouse enclosure + parapet cap
+      float pentW = (2.6f + (linkNorm * 0.8f)) * ws;
+      float pentD = 2.3f * ws;
+      float pentH = 2.1f * clampedWs;
+      mb.AddBox(cx, baseY, cz, pentW, pentH, pentD, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(cx, baseY + pentH, cz, pentW + (0.24f * ws), 0.32f, pentD + (0.24f * ws), id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
 
-      float finH = arrayH * NetArrayFinHeightRatio;
-      float finOff = NetArrayFinOffset * ws;
-      mb.AddNormalizedBox(cx - finOff, baseY, cz, NetArrayFinWidth * ws, finH, NetArrayFinDepth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeStructuralTrim, 0f, NetArrayFinHeightRatio);
-      mb.AddNormalizedBox(cx + finOff, baseY, cz, NetArrayFinWidth * ws, finH, NetArrayFinDepth * ws, id, role, slot.Height, PartTypeNetworkArray, PartTypeStructuralTrim, 0f, NetArrayFinHeightRatio);
+      // Slender dark-steel structural broadcast mast rising cleanly from penthouse roof
+      float mastBaseY = baseY + pentH + 0.32f;
+      float mastW = 0.28f * clampedWs;
+      mb.AddBox(cx, mastBaseY, cz, mastW, arrayH, mastW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddNormalizedBox(cx, mastBaseY + (arrayH * 0.88f), cz, mastW * 0.72f, arrayH * 0.14f, mastW * 0.72f, id, role, slot.Height, PartTypeNetworkArray, PartTypeNetworkArray, 0.88f, 1.0f);
 
+      // Compact matte architectural cellular panels & microwave drum radomes mounted on dark-steel brackets
       int tiers = ComputeNetworkArrayTiers(netLinkGbps);
       for(int t = 0; t < tiers; t++)
       {
-         float vFrac = (t + 1f) / (tiers + 1f);
-         float dishSize = MathF.Max(NetArrayDishMinSize, NetArrayBaseDishSize - (t * NetArrayDishStepTaper)) * ws;
-         float dishY = baseY + (vFrac * arrayH);
-         mb.AddNormalizedBox(cx, dishY, cz, dishSize, NetArrayDishThickness, dishSize, id, role, slot.Height, PartTypeNetworkArray, PartTypeNetworkArray, vFrac, MathF.Min(1f, vFrac + 0.08f));
+         float vFrac = (t + 0.85f) / (tiers + 0.65f);
+         float mountY = mastBaseY + (vFrac * arrayH * 0.76f);
+         float collarSpan = MathF.Max(0.95f, 1.55f - (t * 0.14f)) * ws;
+         mb.AddBox(cx, mountY, cz, collarSpan, 0.22f, collarSpan, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+
+         float panelOffset = (collarSpan * HalfFactor) + (0.14f * ws);
+         float panelW = 0.24f * clampedWs;
+         float panelH = MathF.Max(1.05f, 1.55f - (t * 0.12f)) * clampedWs;
+         float panelD = 0.42f * clampedWs;
+         float vTop = MathF.Min(0.86f, vFrac + 0.08f);
+         mb.AddNormalizedBox(cx + panelOffset, mountY - (panelH * 0.30f), cz, panelW, panelH, panelD, id, role, slot.Height, PartTypeNetworkArray, RoofTypeStructural, vFrac, vTop);
+         mb.AddNormalizedBox(cx - panelOffset, mountY - (panelH * 0.30f), cz, panelW, panelH, panelD, id, role, slot.Height, PartTypeNetworkArray, RoofTypeStructural, vFrac, vTop);
+
+         if(t % 2 == 0)
+         {
+            // Compact cylindrical-style octagonal microwave drum radome protruding from mast face
+            float drumR = MathF.Max(0.38f, 0.56f - (t * 0.05f)) * clampedWs;
+            mb.AddNormalizedBox(cx, mountY - (drumR * 0.5f), cz + panelOffset + (drumR * 0.35f), drumR * 1.5f, drumR * 1.5f, drumR * 0.85f, id, role, slot.Height, PartTypeNetworkArray, RoofTypeStructural, vFrac, vTop);
+         }
       }
    }
 
    /// <summary>
-   /// Builds the +X side Memory Bank Monolith Wing with DIMM-blade structural fins and a bottom-to-top normalized RAM gauge core.
+   /// Builds the +X side stepped architectural Memory Bank Annex with smoked-glass curtain walls,
+   /// mid-height mechanical floor, vertical brise-soleil piers, and rooftop mechanical penthouse.
    /// </summary>
    private static void AddMemoryBankWing(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ramTotalGb, float id, float role, float ws)
    {
       MemoryWingGeom geom = ComputeMemoryWingGeometry(slot, baseHalfW, ramTotalGb, ws);
-      mb.AddNormalizedBox(geom.CenterX, 0f, geom.CenterZ, geom.Width, geom.Height, geom.Depth, id, role, slot.Height, PartTypeMemoryWing, RoofTypeStructural, 0f, 1f);
-      mb.AddBox(geom.CenterX, geom.Height, geom.CenterZ, geom.Width * 0.88f, MemoryWingCapHeight, geom.Depth * 0.92f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+      float mechY = geom.Height * 0.54f;
+      float mechH = MathF.Min(1.45f, geom.Height * 0.08f);
 
-      float bladeX = geom.CenterX + (geom.Width * HalfFactor) + (MemoryWingBladeOutset * HalfFactor);
-      float bladeW = MemoryWingBladeWidth * ws;
+      mb.AddNormalizedBox(geom.CenterX, 0f, geom.CenterZ, geom.Width, geom.Height, geom.Depth, id, role, slot.Height, PartTypeMemoryWing, RoofTypeStructural, 0f, 1f);
+      mb.AddBox(geom.CenterX, mechY, geom.CenterZ, geom.Width + (0.14f * ws), mechH, geom.Depth + (0.14f * ws), id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+
+      // Architectural parapet rim and recessed rooftop chiller penthouse
+      mb.AddBox(geom.CenterX, geom.Height, geom.CenterZ, geom.Width + (0.18f * ws), 0.42f, geom.Depth + (0.18f * ws), id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.Height + 0.42f, geom.CenterZ, geom.Width * 0.72f, MemoryWingCapHeight * 1.35f, geom.Depth * 0.76f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+
+      // Slim vertical architectural structural fins / piers along the +X facade
+      float bladeX = geom.CenterX + (geom.Width * HalfFactor) + (MemoryWingBladeOutset * 0.38f);
+      float bladeW = MathF.Max(0.24f, MemoryWingBladeWidth * 0.72f * ws);
       for(int b = 0; b < geom.BladeCount; b++)
       {
          float t = geom.BladeCount > 1 ? ((float)b / (geom.BladeCount - 1)) - HalfFactor : 0f;
          float bz = geom.CenterZ + (t * (geom.Depth - bladeW));
-         mb.AddBox(bladeX, 0f, bz, MemoryWingBladeOutset + bladeW, geom.Height, bladeW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+         mb.AddBox(bladeX, 0f, bz, (MemoryWingBladeOutset * 0.85f) + bladeW, geom.Height, bladeW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
       }
    }
 
    /// <summary>
-   /// Builds the -X side angular SSD/NVMe Solid-State Vault Pods scaled by total flash storage capacity.
+   /// Builds the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes with smoked-glass facades,
+   /// structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
    /// </summary>
    private static void AddSsdVaultPods(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ssdTotalGb, float id, float role, float ws)
    {
       SsdVaultGeom geom = ComputeSsdVaultGeometry(slot, baseHalfW, ssdTotalGb, ws);
-      mb.AddNormalizedBox(geom.CenterX, 0f, slot.Position.Z + geom.ZOffset, geom.PodWidth, geom.PrimaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
-      mb.AddNormalizedBox(geom.CenterX, 0f, slot.Position.Z - geom.ZOffset, geom.PodWidth * 0.92f, geom.SecondaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+      float primaryZ = slot.Position.Z + geom.ZOffset;
+      float secondaryZ = slot.Position.Z - geom.ZOffset;
+      float secW = geom.PodWidth * 0.92f;
+
+      mb.AddNormalizedBox(geom.CenterX, 0f, primaryZ, geom.PodWidth, geom.PrimaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+      mb.AddNormalizedBox(geom.CenterX, 0f, secondaryZ, secW, geom.SecondaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
 
       float collarW = geom.PodWidth + (SsdVaultCollarOutset * ws);
       float collarD = geom.PodDepth + (SsdVaultCollarOutset * ws);
-      mb.AddBox(geom.CenterX, geom.PrimaryHeight * SsdVaultCollarMidRatio, slot.Position.Z + geom.ZOffset, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
-      mb.AddBox(geom.CenterX, geom.PrimaryHeight, slot.Position.Z + geom.ZOffset, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
-      mb.AddBox(geom.CenterX, geom.SecondaryHeight, slot.Position.Z - geom.ZOffset, collarW * 0.92f, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.PrimaryHeight * SsdVaultCollarMidRatio, primaryZ, collarW, SsdVaultCollarHeight * 1.45f, collarD, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.PrimaryHeight, primaryZ, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.PrimaryHeight + SsdVaultCollarHeight, primaryZ, geom.PodWidth * 0.68f, 1.35f, geom.PodDepth * 0.68f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+
+      mb.AddBox(geom.CenterX, geom.SecondaryHeight, secondaryZ, collarW * 0.92f, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, geom.SecondaryHeight + SsdVaultCollarHeight, secondaryZ, secW * 0.66f, 1.10f, geom.PodDepth * 0.66f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+
+      AddProudCornerPilasters(mb, geom.CenterX, primaryZ, geom.PodWidth * HalfFactor, geom.PodDepth * HalfFactor, 0f, geom.PrimaryHeight, 0.34f * ws, id, role, slot.Height);
+      AddProudCornerPilasters(mb, geom.CenterX, secondaryZ, secW * HalfFactor, geom.PodDepth * HalfFactor, 0f, geom.SecondaryHeight, 0.30f * ws, id, role, slot.Height);
    }
 
    /// <summary>
-   /// Builds one or twin rear (-Z) octagonal HDD Archive Silos banded with structural rings for hosts equipped with spinning disk arrays.
+   /// Builds one or twin rear (-Z) octagonal HDD Archive Rotunda Towers banded with architectural floor-slab rings.
    /// </summary>
    private static void AddHddArchiveSilos(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfD, float hddTotalGb, float id, float role, float ws)
    {
@@ -1519,7 +1553,7 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Emits a single octagonal HDD platter silo with non-coplanar horizontal structural steel banding rings.
+   /// Emits a single octagonal architectural HDD Archive Rotunda with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
    /// </summary>
    private static void AddSingleHddSilo(MeshAccumulator mb, float cx, float cz, float radius, float height, float id, float role, float towerH)
    {
@@ -1532,6 +1566,9 @@ public static class MetropolisSceneBuilder
             mb.AddOctagonalSilo(cx, by, cz, radius + HddSiloBandOutset, HddSiloBandHeight, HddSiloSides, id, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
          }
       }
+
+      // Recessed rooftop mechanical penthouse crown sitting cleanly on the rotunda roof
+      mb.AddOctagonalSilo(cx, height, cz, radius * 0.60f, MathF.Min(1.65f, height * 0.08f), HddSiloSides, id, role, towerH, PartTypeMechanicalCore, RoofTypeStructural);
    }
 
    /// <summary>
