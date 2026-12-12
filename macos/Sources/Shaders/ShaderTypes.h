@@ -176,4 +176,16 @@ typedef struct {
    float opacity;
 } MetropolisHudSpriteUniforms;
 
+/**
+ * Per-frame organic satellite pavilion lifecycle uniforms (7 fixed water parcels + 1 spare slot = 8 slots, 384 bytes).
+ * - lifecycleA[i]:    x = sinkOffsetY, y = heightScale, z = tiltX (radians), w = tiltZ (radians).
+ * - lifecycleB[i]:    x = powerLevel [0..1], y = decayFactor [0..1], z = surgeWake [0..1], w = baseHeight.
+ * - anchorAndLink[i]: x = anchorX, y = anchorZ, z = linkOpacity [0..1], w = reserved.
+ */
+typedef struct {
+   simd_float4 lifecycleA[8];
+   simd_float4 lifecycleB[8];
+   simd_float4 anchorAndLink[8];
+} SatelliteLifecycleUniforms;
+
 #endif /* VIGILIA_SHADER_TYPES_H */

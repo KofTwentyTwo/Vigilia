@@ -322,8 +322,10 @@ public struct ThreadSummary: Codable, Sendable, Equatable {
    }
 }
 
-/// Recently finished task shown in Night Watch recap mode.
+/// Recently finished task shown in Night Watch recap mode and used to hydrate decaying satellite parcels.
 public struct CompletedTask: Codable, Sendable, Equatable {
+   /// Optional T3 Code thread identifier used for stable parcel ownership across active and decaying phases.
+   public let threadId: String?
    /// Completed task title.
    public let title: String
    /// Project repository name.
@@ -332,7 +334,8 @@ public struct CompletedTask: Codable, Sendable, Equatable {
    public let completedAt: String
 
    /// Creates a `CompletedTask` record.
-   public init(title: String, project: String, completedAt: String) {
+   public init(threadId: String? = nil, title: String, project: String, completedAt: String) {
+      self.threadId = threadId
       self.title = title
       self.project = project
       self.completedAt = completedAt
@@ -341,6 +344,7 @@ public struct CompletedTask: Codable, Sendable, Equatable {
    /// Returns a redacted copy of this completed task.
    public func redacted(index: Int) -> CompletedTask {
       CompletedTask(
+         threadId: String(format: "completed-%02d", index + 1),
          title: "COMPLETED PIPELINE MILESTONE \(index + 1)",
          project: "WORKSPACE",
          completedAt: completedAt

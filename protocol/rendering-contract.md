@@ -36,7 +36,7 @@ Each renderer binds three `8 × float4` telemetry blocks indexed by `heroIdx = c
 | **C** | `TelemetryC` (`float4[8]`) | `heroTelemetryC [[buffer(3)]]` | `ssdUsedLoad` `[0, 1]` | `ssdActivity` `[0, 1]` | `hddUsedLoad` `[0, 1]` | `hddActivity` `[0, 1]` |
 
 - **No-GPU sentinel:** `TelemetryA[i].y < -0.5` indicates the machine has no GPU telemetry; the entire tower curtain wall renders CPU load instead of splitting into an upper GPU compute crown.
-- **Explicit Standby flag:** `TelemetryB[i].z > 0.5` distinguishes `t3_linked_no_telemetry` standby towers from an online machine genuinely running at `0% CPU / 0% GPU`.
+- **Explicit Standby flag:** `TelemetryB[i].z > 0.5` distinguishes `t3_linked_no_telemetry` standby towers from an online machine genuinely running at `0% CPU / 0% GPU`. Standby towers must render **100% pitch-black** — zero lit windows, zero lit lobbies, zero lit hardware annex interiors or status LEDs, and zero glowing accent coves or beacons.
 
 ---
 
@@ -98,3 +98,18 @@ Every active tower core, satellite pavilion, `+X` Memory wing, `-X` SSD vault, a
 | Architecture vertex | `MetropolisVertex` | `CityVertex` / `CityVertexData` | `48` bytes |
 | Conduit ribbon vertex | `HighwayRibbonVertex` | `HighwayRibbonVertex` / `HighwayRibbonVertexData` | `48` bytes |
 | Packet instance | `PacketInstanceData` | `PacketInstance` / `PacketInstanceData` | `48` bytes |
+
+---
+
+## 7. Organic Satellite Parcel Lifecycle Uniforms (`7` Parcels)
+
+Satellite workload pavilions occupy `7` fixed outer-ring water parcels (`parcelIdx = 0..6`), encoded in `bldId = 50 + parcelIdx` (`50..56`) so the vertex, fragment, and optical-conduit shaders animate emergence, subagent height gliding, salt weathering, upper-bay erosion, settling tilt, and ocean submersion on the GPU with zero mesh rebuilds:
+
+| Block | Windows (`BuildingConstants` / `HighwayConstants`) | macOS (`SatelliteLifecycleUniforms`) | `x` | `y` | `z` | `w` |
+| --- | --- | --- | --- | --- | --- | --- |
+| **SatA** | `SatLifecycleA[8]` | `lifecycleA[8]` | `sinkOffsetY` (`<= 0`) | `heightScale` `[0.65, 1.85]` | `tiltX` (rad) | `tiltZ` (rad) |
+| **SatB** | `SatLifecycleB[8]` | `lifecycleB[8]` | `powerLevel` `[0, 1]` | `decayFactor` `[0, 1]` | `surgeWake` `[0, 1]` | `baseHeight` |
+| **SatAnchor** | `SatAnchor[8]` | `anchorAndLink[8]` | `anchorX` | `anchorZ` | `linkOpacity` `[0, 1]` | `0.0` (reserved) |
+| **SatLink** | `SatLinkOpacity0`, `SatLinkOpacity1` | `anchorAndLink[i].z` | parcel `0` / `4` link opacity | parcel `1` / `5` link opacity | parcel `2` / `6` link opacity | parcel `3` / reserved |
+
+- **Zero-stride conduit encoding:** Satellite optical conduit ribbons encode `laneType = baseLane + 10.0 * (parcelIdx + 1)` (`>= 9.5`) inside the existing 48-byte `HighwayRibbonVertex` without altering vertex stride. Both HLSL (`HighwayPixelSource`) and MSL (`highwayFragment`) extract `parcelIdx` and modulate ribbon alpha by `SatLinkOpacity[parcelIdx]` for smooth condensing mist arrival and evaporation.

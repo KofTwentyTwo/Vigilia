@@ -163,6 +163,27 @@ public sealed record ScreenSaverLaunchOptions(
          return MetropolisCameraMode.CanyonDive;
       }
 
+      if(string.Equals(token, "aerial_drift", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "aerialslowdrift", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "drift", StringComparison.OrdinalIgnoreCase))
+      {
+         return MetropolisCameraMode.AerialSlowDrift;
+      }
+
+      if(string.Equals(token, "coastal_approach", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "coastalapproach", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "coastal", StringComparison.OrdinalIgnoreCase))
+      {
+         return MetropolisCameraMode.CoastalApproach;
+      }
+
+      if(string.Equals(token, "auto_showcase", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "autoshowcase", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(token, "showcase", StringComparison.OrdinalIgnoreCase))
+      {
+         return MetropolisCameraMode.AutoShowcase;
+      }
+
       if(string.Equals(token, "flythrough", StringComparison.OrdinalIgnoreCase))
       {
          return MetropolisCameraMode.Flythrough;

@@ -19,6 +19,33 @@ public sealed record VigiliaSettings
    /// <summary>Canonical config value for <see cref="HudDensityPreset.Pure3D"/>.</summary>
    public const string Pure3DDensityId = "pure_3d";
 
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.Flythrough"/>.</summary>
+   public const string FlythroughCameraId = "flythrough";
+
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.GrandAerial"/>.</summary>
+   public const string GrandAerialCameraId = "aerial";
+
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.CanyonDive"/>.</summary>
+   public const string CanyonDiveCameraId = "canyon";
+
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.AerialSlowDrift"/>.</summary>
+   public const string AerialDriftCameraId = "aerial_drift";
+
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.CoastalApproach"/>.</summary>
+   public const string CoastalApproachCameraId = "coastal_approach";
+
+   /// <summary>Canonical config value for <see cref="MetropolisCameraMode.AutoShowcase"/>.</summary>
+   public const string AutoShowcaseCameraId = "auto_showcase";
+
+   /// <summary>Minimum allowed camera speed multiplier.</summary>
+   public const float MinCameraSpeed = 0.25f;
+
+   /// <summary>Default camera speed multiplier.</summary>
+   public const float DefaultCameraSpeed = 1.0f;
+
+   /// <summary>Maximum allowed camera speed multiplier.</summary>
+   public const float MaxCameraSpeed = 2.5f;
+
    private const int DefaultTargetFps = 60;
    private const int LowFpsThreshold = 35;
    private const int LowNormalizedFps = 30;
@@ -76,9 +103,30 @@ public sealed record VigiliaSettings
    public bool DemoMode { get; init; }
 
    /// <summary>
+   /// Gets the persisted camera fly-around style identifier (<c>flythrough</c>, <c>aerial</c>, <c>canyon</c>,
+   /// <c>aerial_drift</c>, <c>coastal_approach</c>, or <c>auto_showcase</c>).
+   /// </summary>
+   public string CameraStyle { get; init; } = FlythroughCameraId;
+
+   /// <summary>
+   /// Gets the persisted camera motion speed multiplier in <c>[0.25, 2.5]</c>.
+   /// </summary>
+   public float CameraSpeed { get; init; } = DefaultCameraSpeed;
+
+   /// <summary>
    /// Gets the parsed <see cref="HudDensityPreset"/> resolved from <see cref="HudDensity"/>.
    /// </summary>
    public HudDensityPreset ResolvedHudDensity => ParseHudDensity(HudDensity);
+
+   /// <summary>
+   /// Gets the parsed <see cref="MetropolisCameraMode"/> resolved from <see cref="CameraStyle"/>.
+   /// </summary>
+   public MetropolisCameraMode ResolvedCameraMode => ParseCameraStyle(CameraStyle);
+
+   /// <summary>
+   /// Gets the clamped camera speed multiplier safe for monotonic camera clock integration.
+   /// </summary>
+   public float NormalizedCameraSpeed => SanitizeCameraSpeed(CameraSpeed);
 
    /// <summary>
    /// Gets a value indicating whether multi-monitor rendering mirrors the primary view on all screens.
@@ -149,6 +197,88 @@ public sealed record VigiliaSettings
          HudDensityPreset.Pure3D => "PURE 3D",
          _ => "MISSION",
       };
+   }
+
+   /// <summary>
+   /// Parses a persisted camera style identifier into a <see cref="MetropolisCameraMode"/>, defaulting to <see cref="MetropolisCameraMode.Flythrough"/>.
+   /// </summary>
+   public static MetropolisCameraMode ParseCameraStyle(string? raw)
+   {
+      if(string.IsNullOrWhiteSpace(raw))
+      {
+         return MetropolisCameraMode.Flythrough;
+      }
+
+      return raw.Trim().ToLowerInvariant() switch
+      {
+         GrandAerialCameraId or "grandaerial" => MetropolisCameraMode.GrandAerial,
+         CanyonDiveCameraId or "canyondive" => MetropolisCameraMode.CanyonDive,
+         AerialDriftCameraId or "aerialslowdrift" or "drift" => MetropolisCameraMode.AerialSlowDrift,
+         CoastalApproachCameraId or "coastalapproach" or "coastal" => MetropolisCameraMode.CoastalApproach,
+         AutoShowcaseCameraId or "autoshowcase" or "showcase" or "auto" => MetropolisCameraMode.AutoShowcase,
+         _ => MetropolisCameraMode.Flythrough,
+      };
+   }
+
+   /// <summary>
+   /// Converts a <see cref="MetropolisCameraMode"/> into its canonical persisted configuration string.
+   /// </summary>
+   public static string ToConfigValue(MetropolisCameraMode mode)
+   {
+      return mode switch
+      {
+         MetropolisCameraMode.GrandAerial => GrandAerialCameraId,
+         MetropolisCameraMode.CanyonDive => CanyonDiveCameraId,
+         MetropolisCameraMode.AerialSlowDrift => AerialDriftCameraId,
+         MetropolisCameraMode.CoastalApproach => CoastalApproachCameraId,
+         MetropolisCameraMode.AutoShowcase => AutoShowcaseCameraId,
+         _ => FlythroughCameraId,
+      };
+   }
+
+   /// <summary>
+   /// Returns a human-readable display name for <paramref name="mode"/> suitable for Settings UI and title bars.
+   /// </summary>
+   public static string FormatCameraModeName(MetropolisCameraMode mode)
+   {
+      return mode switch
+      {
+         MetropolisCameraMode.GrandAerial => "Grand Aerial Orbit",
+         MetropolisCameraMode.CanyonDive => "Canyon Dive",
+         MetropolisCameraMode.AerialSlowDrift => "Aerial Slow Drift (Apple TV)",
+         MetropolisCameraMode.CoastalApproach => "Coastal Ocean Approach (Apple TV)",
+         MetropolisCameraMode.AutoShowcase => "Auto Showcase (All Styles)",
+         _ => "Metropolis Flythrough",
+      };
+   }
+
+   /// <summary>
+   /// Returns a concise uppercase tag describing <paramref name="mode"/> for title bars and HUD legends.
+   /// </summary>
+   public static string FormatCameraModeTag(MetropolisCameraMode mode)
+   {
+      return mode switch
+      {
+         MetropolisCameraMode.GrandAerial => "AERIAL",
+         MetropolisCameraMode.CanyonDive => "CANYON",
+         MetropolisCameraMode.AerialSlowDrift => "AERIAL DRIFT",
+         MetropolisCameraMode.CoastalApproach => "COASTAL",
+         MetropolisCameraMode.AutoShowcase => "SHOWCASE",
+         _ => "FLYTHROUGH",
+      };
+   }
+
+   /// <summary>
+   /// Clamps a user-configured camera speed multiplier into <c>[0.25, 2.5]</c>.
+   /// </summary>
+   public static float SanitizeCameraSpeed(float raw)
+   {
+      if(!float.IsFinite(raw) || raw <= 0f)
+      {
+         return DefaultCameraSpeed;
+      }
+
+      return Math.Clamp(raw, MinCameraSpeed, MaxCameraSpeed);
    }
 
    /// <summary>

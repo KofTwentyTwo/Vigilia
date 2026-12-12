@@ -36,7 +36,7 @@ Reporters are credited in the advisory unless they ask not to be.
 
 | Version | Security fixes |
 | --- | --- |
-| 0.5.x | Yes |
+| 0.6.x | Yes |
 | Older | No; upgrade to the latest release |
 
 Only the latest minor release receives security fixes; a release line ends when the

@@ -145,6 +145,12 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       viewMenu.addItem(withTitle: "Flythrough Camera", action: #selector(selectFlythroughCamera), keyEquivalent: "1")
       viewMenu.addItem(withTitle: "Grand Aerial Camera", action: #selector(selectAerialCamera), keyEquivalent: "2")
       viewMenu.addItem(withTitle: "Canyon Dive Camera", action: #selector(selectCanyonCamera), keyEquivalent: "3")
+      viewMenu.addItem(withTitle: "Apple TV Aerial Drift", action: #selector(selectAerialDriftCamera), keyEquivalent: "4")
+      viewMenu.addItem(withTitle: "Apple TV Coastal Approach", action: #selector(selectCoastalApproachCamera), keyEquivalent: "5")
+      viewMenu.addItem(withTitle: "Auto Showcase (All Styles)", action: #selector(selectAutoShowcaseCamera), keyEquivalent: "6")
+      viewMenu.addItem(NSMenuItem.separator())
+      viewMenu.addItem(withTitle: "Slower Camera Speed", action: #selector(decreaseCameraSpeed), keyEquivalent: "-")
+      viewMenu.addItem(withTitle: "Faster Camera Speed", action: #selector(increaseCameraSpeed), keyEquivalent: "+")
       viewMenu.addItem(NSMenuItem.separator())
       viewMenu.addItem(withTitle: "Next Color Theme", action: #selector(cycleColorTheme), keyEquivalent: "t")
       viewMenu.addItem(withTitle: "Cycle HUD Density", action: #selector(cycleHudDensity), keyEquivalent: "h")
@@ -216,6 +222,21 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
    /// Switches the desktop monitor camera to Canyon Dive mode.
    @objc private func selectCanyonCamera() { handleShortcut("3") }
 
+   /// Switches the desktop monitor camera to Apple TV Aerial Drift mode.
+   @objc private func selectAerialDriftCamera() { handleShortcut("4") }
+
+   /// Switches the desktop monitor camera to Apple TV Coastal Approach mode.
+   @objc private func selectCoastalApproachCamera() { handleShortcut("5") }
+
+   /// Switches the desktop monitor camera to Auto Showcase mode.
+   @objc private func selectAutoShowcaseCamera() { handleShortcut("6") }
+
+   /// Decreases camera motion speed by 0.25×.
+   @objc private func decreaseCameraSpeed() { handleShortcut("-") }
+
+   /// Increases camera motion speed by 0.25×.
+   @objc private func increaseCameraSpeed() { handleShortcut("+") }
+
    /// Cycles to the next hardware color theme.
    @objc private func cycleColorTheme() { handleShortcut("t") }
 
@@ -248,11 +269,29 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       }
       switch key {
       case "1":
-         renderer.cameraMode = .flythrough
+         settings.cameraMode = .flythrough
+         renderer.updateSettings(settings)
       case "2":
-         renderer.cameraMode = .aerial
+         settings.cameraMode = .aerial
+         renderer.updateSettings(settings)
       case "3":
-         renderer.cameraMode = .canyon
+         settings.cameraMode = .canyon
+         renderer.updateSettings(settings)
+      case "4":
+         settings.cameraMode = .aerialDrift
+         renderer.updateSettings(settings)
+      case "5":
+         settings.cameraMode = .coastalApproach
+         renderer.updateSettings(settings)
+      case "6":
+         settings.cameraMode = .autoShowcase
+         renderer.updateSettings(settings)
+      case "-":
+         settings.cameraSpeed = VigiliaSettings.sanitizedCameraSpeed(settings.cameraSpeed - 0.25)
+         renderer.updateSettings(settings)
+      case "+", "=":
+         settings.cameraSpeed = VigiliaSettings.sanitizedCameraSpeed(settings.cameraSpeed + 0.25)
+         renderer.updateSettings(settings)
       case "t":
          settings.paletteId = settings.paletteId.next
          renderer.updateSettings(settings)
@@ -326,7 +365,8 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
       let nightTag = renderer.nightWatchOverride ? " · NIGHT" : ""
       let spikeTag = renderer.spikeOverride ? " · SPIKE" : ""
       let redactTag = settings.redactedMode ? " · REDACTED" : ""
-      window?.title = "Vigilia — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) · \(settings.hudDensity.shortTag) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (⌘, Settings · 1/2/3 Cam · T Theme · H Hud · D Demo)"
+      let speedTag = String(format: "%.2gx", settings.cameraSpeed)
+      window?.title = "Vigilia — \(settings.paletteId.displayName) · \(renderer.cameraMode.displayName) \(speedTag) · \(settings.hudDensity.shortTag) [\(modeTag)\(nightTag)\(spikeTag)\(redactTag)]  (⌘, Settings · 1-6 Cam · -/+ Spd · T Theme · H Hud · D Demo)"
    }
 }
 

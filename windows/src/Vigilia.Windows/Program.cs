@@ -96,7 +96,7 @@ internal static class Program
          string fontFamily = registeredFonts.Count > 0 ? "JetBrains Mono" : "Consolas";
          bool redacted = options.ForceRedacted || settings.RedactedMode;
          var palette = CyberdeckPalette.Resolve(options.PaletteOverride ?? settings.PaletteId);
-         MetropolisCameraMode cameraMode = options.CameraOverride ?? MetropolisCameraMode.Flythrough;
+         MetropolisCameraMode cameraMode = options.CameraOverride ?? settings.ResolvedCameraMode;
          float sampleTime = cameraMode == MetropolisCameraMode.CanyonDive ? CanyonDiveCaptureTimeSeconds : DefaultCaptureTimeSeconds;
          VigiliaSnapshot? snapshot = options.ForceDemo || settings.DemoMode
             ? DemoSnapshotGenerator.Generate(tick: DemoCaptureTick, redacted)
@@ -130,7 +130,8 @@ internal static class Program
             showDevHotkeys: true,
             hudDensity: settings.ResolvedHudDensity,
             showBuildingCallouts: settings.ShowBuildingCallouts,
-            showFpsCounter: true);
+            showFpsCounter: true,
+            cameraSpeed: settings.NormalizedCameraSpeed);
       }
       finally
       {
@@ -334,9 +335,11 @@ internal static class Program
             settings.NormalizedFps,
             fontFamily,
             requestExit,
+            initialCameraMode: settings.ResolvedCameraMode,
             initialHudDensity: settings.ResolvedHudDensity,
             showBuildingCallouts: settings.ShowBuildingCallouts,
-            showFpsCounter: settings.ShowFpsCounter));
+            showFpsCounter: settings.ShowFpsCounter,
+            initialCameraSpeed: settings.NormalizedCameraSpeed));
          return;
       }
 
@@ -355,10 +358,11 @@ internal static class Program
             settings.NormalizedFps,
             fontFamily,
             requestExit,
-            options.CameraOverride,
+            options.CameraOverride ?? settings.ResolvedCameraMode,
             settings.ResolvedHudDensity,
             settings.ShowBuildingCallouts,
-            settings.ShowFpsCounter);
+            settings.ShowFpsCounter,
+            settings.NormalizedCameraSpeed);
          windowedForm.FormClosed += (_, _) => requestExit();
          forms.Add(windowedForm);
          return;
@@ -405,9 +409,11 @@ internal static class Program
             settings.NormalizedFps,
             fontFamily,
             requestExit,
+            initialCameraMode: settings.ResolvedCameraMode,
             initialHudDensity: settings.ResolvedHudDensity,
             showBuildingCallouts: settings.ShowBuildingCallouts,
-            showFpsCounter: settings.ShowFpsCounter);
+            showFpsCounter: settings.ShowFpsCounter,
+            initialCameraSpeed: settings.NormalizedCameraSpeed);
          fsForm.FormClosed += (_, _) => requestExit();
          forms.Add(fsForm);
       }

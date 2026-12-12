@@ -109,7 +109,15 @@ public static class MetropolisSceneBuilder
    private const float SatelliteBaseHeight = 22.0f;
    private const int SatelliteHeightParity = 2;
    private const float SatelliteParityHeightStep = 2.5f;
-   private const int WorkloadSlotIdBase = 100;
+   /// <summary>Base architectural slot index for fixed satellite water parcels (<c>100..106</c>).</summary>
+   public const int WorkloadSlotIdBase = 100;
+
+   /// <summary>Canonical GPU shader building ID base for fixed satellite water parcels (<c>50..56</c>).</summary>
+   public const int SatelliteGpuBuildingIdBase = 50;
+
+   /// <summary>Multiplier encoding satellite parcel index (<c>1..7</c>) into ribbon <c>LaneType</c> without altering vertex stride.</summary>
+   public const int SatelliteRouteLaneStride = 10;
+
    private const float WorkloadSpireDelta = 7.5f;
    private const float WorkloadSlotRadius = 5.5f;
    private const float WorkloadDefaultLoadFactor = 0.55f;
@@ -119,7 +127,6 @@ public static class MetropolisSceneBuilder
    private const float LlmServiceRadius = 5.8f;
    private const float LlmServiceLoadFactor = 0.45f;
 
-   private const int SatelliteBuildingIdBase = 40;
    private const float MinWidthScale = 0.65f;
    private const float MaxWidthScale = 1.45f;
 
@@ -646,7 +653,15 @@ public static class MetropolisSceneBuilder
       MetropolisHeroSlot slot = b.Slot;
       if(b.IsSatellite)
       {
-         TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, SatelliteFootprintHalf, SatelliteFootprintHalf));
+         if(b.LifecycleElevation <= 0.02f)
+         {
+            return;
+         }
+
+         float emergeFrac = Math.Clamp(b.LifecycleElevation / 0.28f, 0f, 1f);
+         float smoothEmerge = emergeFrac * emergeFrac * (3f - (2f * emergeFrac));
+         float extent = (SatelliteFootprintHalf * smoothEmerge) + (0.85f * b.SurgeWake);
+         TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, extent, extent));
          return;
       }
 
@@ -724,6 +739,11 @@ public static class MetropolisSceneBuilder
    public static IReadOnlyList<MetropolisHeroSlot> HeroSlots => s_fleetSlots;
 
    /// <summary>
+   /// Gets the 7 fixed world-space water parcel anchor positions reserved for satellite workload and service pavilions.
+   /// </summary>
+   public static IReadOnlyList<Vector3> SatelliteAnchors => s_satelliteAnchors;
+
+   /// <summary>
    /// Builds the static baseline Metropolis scene containing hero slot definitions, god rays, and mist plumes.
    /// </summary>
    /// <returns>A static <see cref="MetropolisSceneData"/> container.</returns>
@@ -751,11 +771,13 @@ public static class MetropolisSceneBuilder
    /// <param name="snapshot">Latest telemetry snapshot, or <see langword="null"/> when disconnected.</param>
    /// <param name="redacted">Whether host and workload display names should be redacted.</param>
    /// <param name="forceBottleneckSpike">Whether to force a visual bottleneck spike on the first peer for previewing.</param>
+   /// <param name="lifecycleManager">Optional organic satellite lifecycle manager supplying active and decaying water parcels.</param>
    /// <returns>The ordered list of hero and satellite entity bindings.</returns>
    public static IReadOnlyList<MetropolisHeroBinding> BindHeroNodes(
       VigiliaSnapshot? snapshot,
       bool redacted,
-      bool forceBottleneckSpike)
+      bool forceBottleneckSpike,
+      SatelliteLifecycleManager? lifecycleManager = null)
    {
       var bindings = new List<MetropolisHeroBinding>(InitialBindingCapacity);
 
@@ -772,8 +794,12 @@ public static class MetropolisSceneBuilder
          bindings.Add(BindPeerSlot(slot, peers[i], redacted, forceBottleneckSpike && i == 0));
       }
 
-      // 3. Real active T3 Code workstreams / connected services (only when present in snapshot)
-      if(snapshot is not null)
+      // 3. Real active & organically decaying T3 Code workstreams / connected services
+      if(lifecycleManager is not null)
+      {
+         lifecycleManager.AppendParcelBindings(bindings, redacted);
+      }
+      else if(snapshot is not null)
       {
          AppendRealSatelliteEntities(bindings, snapshot, redacted);
       }
@@ -807,7 +833,7 @@ public static class MetropolisSceneBuilder
             .Append(':')
             .Append((int)MathF.Round(b.Slot.Radius * TenthsRoundingScale))
             .Append(':')
-            .Append(b.ActiveAgents)
+            .Append(b.IsSatellite ? 0 : b.ActiveAgents)
             .Append(':')
             .Append(netTiers)
             .Append(':')
@@ -1273,7 +1299,10 @@ public static class MetropolisSceneBuilder
       MetropolisHeroSlot slot = binding.Slot;
       if(binding.IsSatellite)
       {
-         AddWorkloadPavilion(mb, slot, binding.ActiveAgents, entityOrder + SatelliteBuildingIdBase);
+         int parcelIdx = binding.SatelliteParcelIndex >= 0
+            ? binding.SatelliteParcelIndex
+            : Math.Clamp(slot.SlotIndex >= WorkloadSlotIdBase ? slot.SlotIndex - WorkloadSlotIdBase : entityOrder, 0, SatelliteLifecycleManager.ParcelCount - 1);
+         AddWorkloadPavilion(mb, slot, subagents: 2, SatelliteGpuBuildingIdBase + parcelIdx);
          return;
       }
 
@@ -1899,6 +1928,10 @@ public static class MetropolisSceneBuilder
             float startY = MathF.Min(
                local.Slot.Height * SatelliteRouteMaxStartHeightRatio,
                SatelliteRouteBaseStartY + ((i % SatelliteRouteAltitudeTiers) * SatelliteRouteAltitudeStepY));
+            int parcelIdx = target.SatelliteParcelIndex >= 0
+               ? target.SatelliteParcelIndex
+               : Math.Clamp(target.Slot.SlotIndex - WorkloadSlotIdBase, 0, SatelliteLifecycleManager.ParcelCount - 1);
+            int encodedLaneType = ResolveConnectionLaneType(target) + (SatelliteRouteLaneStride * (parcelIdx + 1));
             routes.Add(SampleConnectionArc(
                string.Format(CultureInfo.InvariantCulture, "link-sat-{0}", target.Slot.SlotIndex),
                local.Slot,
@@ -1907,7 +1940,7 @@ public static class MetropolisSceneBuilder
                endY: target.Slot.Height * SatelliteRouteEndHeightRatio,
                archHeight: SatelliteRouteArchHeight,
                width: SatelliteRouteWidth,
-               laneType: ResolveConnectionLaneType(target),
+               laneType: encodedLaneType,
                targetSlotIndex: i,
                defaultCongested: false,
                isConduit: false));

@@ -29,7 +29,18 @@ public sealed record MetropolisHeroBinding(
    float RamActivity = 0f,
    float NetRxActivity = 0f,
    float NetTxActivity = 0f,
-   bool IsStandby = false)
+   bool IsStandby = false,
+   int SatelliteParcelIndex = -1,
+   float LifecycleElevation = 1f,
+   float PowerLevel = 1f,
+   float DecayFactor = 0f,
+   float HeightScale = 1f,
+   float SurgeWake = 0f,
+   float TiltX = 0f,
+   float TiltZ = 0f,
+   float SinkOffsetY = 0f,
+   float LinkOpacity = 1f,
+   float CalloutOpacity = 1f)
 {
    /// <summary>
    /// Gets a value indicating whether this binding represents a satellite workload or service pavilion.
@@ -37,4 +48,16 @@ public sealed record MetropolisHeroBinding(
    public bool IsSatellite =>
       string.Equals(EntityKind, "workload", StringComparison.Ordinal)
       || string.Equals(EntityKind, "service", StringComparison.Ordinal);
+
+   /// <summary>
+   /// Gets the live world-space roof height accounting for subagent height scaling and ocean emergence/sinking offset.
+   /// </summary>
+   public float EffectiveRoofHeight =>
+      IsSatellite ? MathF.Max(0f, (Slot.Height * HeightScale) + SinkOffsetY) : Slot.Height;
+
+   /// <summary>
+   /// Gets the live world-space spire tip elevation used for 3D callout anchoring and ray occlusion testing.
+   /// </summary>
+   public float EffectiveSpireTop =>
+      IsSatellite ? MathF.Max(0f, (Slot.SpireTop * HeightScale) + SinkOffsetY) : Slot.SpireTop;
 }

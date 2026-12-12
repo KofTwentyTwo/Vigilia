@@ -199,7 +199,7 @@ public static class DemoSnapshotGenerator
          Demo = true,
          LocalNode = BuildLocalNode(tick, phase, now),
          Peers = BuildPeers(tick, phase, now),
-         Mission = BuildMission(now),
+         Mission = BuildMission(tick, now),
          OpsStream = BuildOps(tick, now),
       };
 
@@ -458,63 +458,107 @@ public static class DemoSnapshotGenerator
    }
 
    /// <summary>
-   /// Builds the synthetic mission spotlight containing active demo threads and completed tasks.
+   /// Builds the synthetic mission spotlight containing active demo threads and staggered completed tasks
+   /// that showcase organic emergence, active scaling, weathering, erosion, and tilted submersion.
    /// </summary>
+   /// <param name="tick">Current monotonic demo simulation tick.</param>
    /// <param name="now">Formatted ISO-8601 UTC timestamp.</param>
    /// <returns>A populated <see cref="MissionSpotlight"/>.</returns>
-   private static MissionSpotlight BuildMission(string now)
+   private static MissionSpotlight BuildMission(long tick, string now)
    {
+      DateTimeOffset utcNow = DateTimeOffset.UtcNow;
       return new MissionSpotlight
       {
          Headline = "Vigilia D3D11 Metropolis 4x MSAA + Live Tailscale Fleet Telemetry",
          HeadlineSource = "llm",
          IdleSeconds = 0,
-         ActiveThreads =
-         [
-            new ThreadSummary
-            {
-               ThreadId = "demo-t1",
-               Title = "Implement 4x MSAA PBR Glass & 3D Optical Docking Ports",
-               Project = "Vigilia",
-               Branch = "main",
-               Status = "running",
-               Provider = "antigravity",
-               Model = "gemini-4-neon",
-               ActiveSubagents = PrimaryThreadSubagents,
-               UpdatedAt = now,
-            },
-            new ThreadSummary
-            {
-               ThreadId = "demo-t2",
-               Title = "Verify Metal .saver shader bundle & SSE stream on Dark Horse",
-               Project = "Vigilia",
-               Branch = "main",
-               Status = "running",
-               Provider = "claudeAgent",
-               Model = "claude-opus",
-               ActiveSubagents = SecondaryThreadSubagents,
-               UpdatedAt = now,
-            },
-            new ThreadSummary
-            {
-               ThreadId = "demo-t3",
-               Title = "Tailscale mesh telemetry collector & latency histogram",
-               Project = "FleetWatch",
-               Branch = "feat/mesh",
-               Status = "running",
-               Provider = "codex",
-               Model = "gpt-5.3-codex",
-               ActiveSubagents = 0,
-               UpdatedAt = now,
-            },
-         ],
-         RecentCompleted =
-         [
-            new CompletedTask { Title = "Finalize protocol/snapshot.v1.schema.json", Project = "Vigilia", CompletedAt = now },
-            new CompletedTask { Title = "Always-on secret scrubber & fuzz corpus", Project = "Vigilia", CompletedAt = now },
-            new CompletedTask { Title = "Tailscale label-to-IP peer resolver", Project = "Vigilia", CompletedAt = now },
-         ],
+         ActiveThreads = BuildDemoActiveThreads(tick, now),
+         RecentCompleted = BuildDemoRecentCompleted(utcNow),
       };
+   }
+
+   /// <summary>
+   /// Builds rotating active demo threads that demonstrate organic satellite birth, subagent height gliding, and cycling.
+   /// </summary>
+   private static List<ThreadSummary> BuildDemoActiveThreads(long tick, string now)
+   {
+      int cycleTick = (int)(Math.Abs(tick) % 90);
+      int rotatingSubagents = (cycleTick / 15) % 3;
+      var activeThreads = new List<ThreadSummary>(4)
+      {
+         CreateDemoThread("demo-t1", "Implement 4x MSAA PBR Glass & 3D Optical Docking Ports", "Vigilia", "main", "antigravity", "gemini-4-neon", PrimaryThreadSubagents, now),
+         CreateDemoThread("demo-t2", "Verify Metal .saver shader bundle & SSE stream on Dark Horse", "Vigilia", "main", "claudeAgent", "claude-opus", SecondaryThreadSubagents + (rotatingSubagents > 0 ? 1 : 0), now),
+      };
+
+      if(cycleTick < 52)
+      {
+         activeThreads.Add(CreateDemoThread("demo-t3", "Tailscale mesh telemetry collector & latency histogram", "FleetWatch", "feat/mesh", "codex", "gpt-5.3-codex", rotatingSubagents, now));
+      }
+
+      if(cycleTick >= 28 && cycleTick < 76)
+      {
+         activeThreads.Add(CreateDemoThread("demo-t4", "Ocean Gerstner GGX glint & atmospheric mist pass", "Vigilia", "feat/realism", "antigravity", "gemini-4-neon", 1, now));
+      }
+
+      return activeThreads;
+   }
+
+   /// <summary>
+   /// Creates a single running demo thread summary.
+   /// </summary>
+   private static ThreadSummary CreateDemoThread(
+      string id,
+      string title,
+      string project,
+      string branch,
+      string provider,
+      string model,
+      int activeSubagents,
+      string now)
+   {
+      return new ThreadSummary
+      {
+         ThreadId = id,
+         Title = title,
+         Project = project,
+         Branch = branch,
+         Status = "running",
+         Provider = provider,
+         Model = model,
+         ActiveSubagents = activeSubagents,
+         UpdatedAt = now,
+      };
+   }
+
+   /// <summary>
+   /// Builds staggered recently completed demo tasks to showcase power-down, salt weathering, and tilted submersion.
+   /// </summary>
+   private static List<CompletedTask> BuildDemoRecentCompleted(DateTimeOffset utcNow)
+   {
+      return
+      [
+         new CompletedTask
+         {
+            ThreadId = "demo-done-1",
+            Title = "Finalize protocol/snapshot.v1.schema.json",
+            Project = "Vigilia",
+            CompletedAt = utcNow.AddSeconds(-3).ToString("O", CultureInfo.InvariantCulture),
+         },
+         new CompletedTask
+         {
+            ThreadId = "demo-done-2",
+            Title = "Always-on secret scrubber & fuzz corpus",
+            Project = "Vigilia",
+            CompletedAt = utcNow.AddSeconds(-22).ToString("O", CultureInfo.InvariantCulture),
+         },
+         new CompletedTask
+         {
+            ThreadId = "demo-done-3",
+            Title = "Tailscale label-to-IP peer resolver",
+            Project = "FleetWatch",
+            CompletedAt = utcNow.AddSeconds(-35).ToString("O", CultureInfo.InvariantCulture),
+         },
+      ];
    }
 
    /// <summary>

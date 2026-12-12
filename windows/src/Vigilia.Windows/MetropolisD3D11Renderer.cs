@@ -620,11 +620,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private readonly Vector4[] _heroTelemetryA = new Vector4[MaxHeroTelemetrySlots];
    private readonly Vector4[] _heroTelemetryB = new Vector4[MaxHeroTelemetrySlots];
    private readonly Vector4[] _heroTelemetryC = new Vector4[MaxHeroTelemetrySlots];
+   private readonly SatelliteLifecycleManager _satelliteLifecycle = new();
+   private readonly Vector4[] _satLifecycleA = new Vector4[MaxHeroTelemetrySlots];
+   private readonly Vector4[] _satLifecycleB = new Vector4[MaxHeroTelemetrySlots];
+   private readonly Vector4[] _satAnchor = new Vector4[MaxHeroTelemetrySlots];
    private int _activeFootprintCount;
    private float _smoothedFleetLoad;
    private float _oceanWaveClock;
    private float _oceanSurfClock;
    private float _oceanFogClock;
+   private float _cameraClock;
    private float _lastElapsedSeconds = UnsetElapsedSeconds;
    private long _lastFpsTimestamp;
    private double _smoothedFps;
@@ -666,10 +671,6 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private bool _lastHudRedacted;
    private bool _lastHudNightWatch;
    private bool _lastHudShowDevHotkeys;
-   private VigiliaSnapshot? _cachedBindingsSnapshot;
-   private bool _cachedBindingsRedacted;
-   private bool _cachedBindingsSpike;
-   private IReadOnlyList<MetropolisHeroBinding>? _cachedHeroBindings;
 
    private RenderTargetBundle? _hdrTarget;
    private RenderTargetBundle? _reflTarget;
@@ -773,7 +774,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       DisplaySpanViewport? displaySpan = null,
       HudDensityPreset hudDensity = HudDensityPreset.MissionControl,
       bool showBuildingCallouts = true,
-      bool showFpsCounter = false)
+      bool showFpsCounter = false,
+      float cameraSpeed = VigiliaSettings.DefaultCameraSpeed)
    {
       if(!RenderFrameInternal(
          elapsedSeconds,
@@ -790,7 +792,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          displaySpan,
          hudDensity,
          showBuildingCallouts,
-         showFpsCounter))
+         showFpsCounter,
+         forceHudRefresh: false,
+         cameraSpeed: cameraSpeed))
       {
          return;
       }
@@ -816,7 +820,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       DisplaySpanViewport? displaySpan = null,
       HudDensityPreset hudDensity = HudDensityPreset.MissionControl,
       bool showBuildingCallouts = true,
-      bool showFpsCounter = false)
+      bool showFpsCounter = false,
+      float cameraSpeed = VigiliaSettings.DefaultCameraSpeed)
    {
       if(_smoothedFps < FpsMinVisible)
       {
@@ -839,7 +844,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          hudDensity,
          showBuildingCallouts,
          showFpsCounter,
-         forceHudRefresh: true))
+         forceHudRefresh: true,
+         cameraSpeed: cameraSpeed))
       {
          throw new InvalidOperationException("Renderer is not initialized for offscreen capture.");
       }
@@ -940,7 +946,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       HudDensityPreset hudDensity = HudDensityPreset.MissionControl,
       bool showBuildingCallouts = true,
       bool showFpsCounter = false,
-      bool forceHudRefresh = false)
+      bool forceHudRefresh = false,
+      float cameraSpeed = VigiliaSettings.DefaultCameraSpeed)
    {
       if(_disposed || _backBufferRtv is null || _hdrTarget is null || _reflTarget is null)
       {
@@ -956,13 +963,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float spikeAmp = forceBottleneckSpike ? 1.0f : 0.0f;
       MetropolisThemeColors theme = palette.ToMetropolisColors();
 
-      IReadOnlyList<MetropolisHeroBinding> heroBindings = ResolveCachedHeroBindings(snapshot, redacted, forceBottleneckSpike);
-      UpdateSmoothedThermalEnvelopes(snapshot, heroBindings, elapsedSeconds, spikeAmp);
+      (float dt, bool isFirstFrame) = AdvanceFrameClocks(elapsedSeconds, cameraSpeed);
+      _satelliteLifecycle.Update(snapshot, dt, DateTimeOffset.UtcNow);
+      IReadOnlyList<MetropolisHeroBinding> heroBindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted, forceBottleneckSpike, _satelliteLifecycle);
+      UpdateSmoothedThermalEnvelopes(snapshot, heroBindings, dt, isFirstFrame, elapsedSeconds, spikeAmp);
       _activeFootprintCount = MetropolisSceneBuilder.PackBuildingFootprints(heroBindings, _buildingFootprints);
       EnsureDynamicWorld(heroBindings);
       UpdateDynamicPackets(heroBindings, elapsedSeconds, theme, spikeAmp, nightFactor);
 
-      CameraPose baseCam = MetropolisCamera.GetPose(elapsedSeconds, cameraMode, role);
+      CameraPose baseCam = MetropolisCamera.GetPose(_cameraClock, cameraMode, role);
       CameraPose cam = MetropolisCamera.ApplyCanvasZoomOut(baseCam, span);
       (_, _, Matrix4x4 vp, Matrix4x4 invVp) = MetropolisCamera.CreateViewProjection(cam, span);
 
@@ -989,30 +998,23 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       RunPostProcess(elapsedSeconds, nightFactor, luminanceScale, span.VirtualUvRect);
       if(hudEnabled && _hudHasContent)
       {
-         RenderSmoothHudSprites(vp, span, heroBindings, connectionState, snapshot, elapsedSeconds, isNightWatch, showDevHotkeys, hudDensity, showBuildingCallouts, showFpsCounter);
+         RenderSmoothHudSprites(vp, cam.Eye, span, heroBindings, connectionState, snapshot, elapsedSeconds, isNightWatch, showDevHotkeys, hudDensity, showBuildingCallouts, showFpsCounter);
       }
 
       return true;
    }
 
    /// <summary>
-   /// Returns cached hero bindings when snapshot reference, redaction, and spike state are unchanged.
+   /// Advances the frame delta and monotonic camera phase clock so changing camera speed never causes visual jumps.
    /// </summary>
-   private IReadOnlyList<MetropolisHeroBinding> ResolveCachedHeroBindings(VigiliaSnapshot? snapshot, bool redacted, bool forceBottleneckSpike)
+   private (float DeltaSeconds, bool IsFirstFrame) AdvanceFrameClocks(float elapsedSeconds, float cameraSpeed)
    {
-      if(_cachedHeroBindings is not null
-         && ReferenceEquals(snapshot, _cachedBindingsSnapshot)
-         && redacted == _cachedBindingsRedacted
-         && forceBottleneckSpike == _cachedBindingsSpike)
-      {
-         return _cachedHeroBindings;
-      }
-
-      _cachedBindingsSnapshot = snapshot;
-      _cachedBindingsRedacted = redacted;
-      _cachedBindingsSpike = forceBottleneckSpike;
-      _cachedHeroBindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted, forceBottleneckSpike);
-      return _cachedHeroBindings;
+      float safeSpeed = Math.Clamp(cameraSpeed, VigiliaSettings.MinCameraSpeed, VigiliaSettings.MaxCameraSpeed);
+      bool isFirstFrame = _lastElapsedSeconds < 0f || elapsedSeconds < _lastElapsedSeconds;
+      float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, ThermalMaxDeltaSeconds);
+      _lastElapsedSeconds = elapsedSeconds;
+      _cameraClock = isFirstFrame ? (elapsedSeconds * safeSpeed) : (_cameraClock + (dt * safeSpeed));
+      return (dt, isFirstFrame);
    }
 
    /// <summary>
@@ -1618,6 +1620,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       _context.PSSetShader(_buildingPs);
 
       PackHeroTelemetryArrays(heroBindings);
+      PackSatelliteLifecycleArrays();
       var bldData = new BuildingConstants
       {
          VP = vp,
@@ -1632,25 +1635,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Secondary = new Vector4(theme.Secondary, 1f),
          Amber = new Vector4(theme.Amber, 1f),
          Crimson = new Vector4(theme.Crimson, 1f),
-         HeroLoads0 = new Vector4(
-            GetLoad(heroBindings, HeroSlotPrimaryHost),
-            GetLoad(heroBindings, HeroSlotBottleneckPeer),
-            GetLoad(heroBindings, HeroSlotSecondaryPeer),
-            GetLoad(heroBindings, HeroSlotTertiaryPeer)),
-         HeroLoads1 = new Vector4(
-            GetLoad(heroBindings, HeroSlotOfflineLattice),
-            GetSmoothedHot(HeroSlotPrimaryHost),
-            GetSmoothedHot(HeroSlotBottleneckPeer),
-            GetSmoothedHot(HeroSlotSecondaryPeer)),
-         HeroBottleneckB = new Vector4(
-            GetSmoothedHot(HeroSlotTertiaryPeer),
-            GetSmoothedHot(HeroSlotOfflineLattice),
-            0f,
-            0f),
+         HeroLoads0 = new Vector4(GetLoad(heroBindings, HeroSlotPrimaryHost), GetLoad(heroBindings, HeroSlotBottleneckPeer), GetLoad(heroBindings, HeroSlotSecondaryPeer), GetLoad(heroBindings, HeroSlotTertiaryPeer)),
+         HeroLoads1 = new Vector4(GetLoad(heroBindings, HeroSlotOfflineLattice), GetSmoothedHot(HeroSlotPrimaryHost), GetSmoothedHot(HeroSlotBottleneckPeer), GetSmoothedHot(HeroSlotSecondaryPeer)),
+         HeroBottleneckB = new Vector4(GetSmoothedHot(HeroSlotTertiaryPeer), GetSmoothedHot(HeroSlotOfflineLattice), 0f, 0f),
          OceanClocks = new Vector4(_oceanWaveClock, _oceanSurfClock, _oceanFogClock, time),
          TelemetryA = HeroTelemetryBlock.FromSpan(_heroTelemetryA),
          TelemetryB = HeroTelemetryBlock.FromSpan(_heroTelemetryB),
          TelemetryC = HeroTelemetryBlock.FromSpan(_heroTelemetryC),
+         SatLifecycleA = HeroTelemetryBlock.FromSpan(_satLifecycleA),
+         SatLifecycleB = HeroTelemetryBlock.FromSpan(_satLifecycleB),
+         SatAnchor = HeroTelemetryBlock.FromSpan(_satAnchor),
       };
       _context.UpdateSubresource(in bldData, _buildingCb);
       _context.VSSetConstantBuffer(0, _buildingCb);
@@ -1701,6 +1695,32 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
             b.SsdActivity,
             b.HddUsedLoad,
             b.HddActivity);
+      }
+   }
+
+   /// <summary>
+   /// Packs organic satellite parcel elevation, scale, settling tilt, power, weathering decay, surge wake, and anchor coordinates for GPU shading.
+   /// </summary>
+   private void PackSatelliteLifecycleArrays()
+   {
+      IReadOnlyList<SatelliteParcelState> parcels = _satelliteLifecycle.Parcels;
+      int count = Math.Min(parcels.Count, MaxHeroTelemetrySlots);
+      for(int i = 0; i < MaxHeroTelemetrySlots; i++)
+      {
+         if(i < count && parcels[i].IsOccupied)
+         {
+            SatelliteParcelState p = parcels[i];
+            Vector3 anchor = MetropolisSceneBuilder.SatelliteAnchors[i];
+            _satLifecycleA[i] = new Vector4(p.SinkOffsetY, p.HeightScale, p.TiltX, p.TiltZ);
+            _satLifecycleB[i] = new Vector4(p.PowerLevel, p.DecayFactor, p.SurgeWake, p.BaseHeight);
+            _satAnchor[i] = new Vector4(anchor.X, anchor.Z, p.LinkOpacity, 0f);
+         }
+         else
+         {
+            _satLifecycleA[i] = new Vector4(0f, 1f, 0f, 0f);
+            _satLifecycleB[i] = new Vector4(1f, 0f, 0f, 1f);
+            _satAnchor[i] = new Vector4(0f, 0f, 1f, 0f);
+         }
       }
    }
 
@@ -1772,6 +1792,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float bottleneckBoost = (GetHot(heroBindings, HeroSlotBottleneckPeer) > BottleneckHotThreshold || spikeAmp > SpikeBoostThreshold)
          ? BottleneckActiveBoost
          : BottleneckIdleBoost;
+      IReadOnlyList<SatelliteParcelState> satParcels = _satelliteLifecycle.Parcels;
       var hwyData = new HighwayConstants
       {
          VP = vp,
@@ -1783,6 +1804,16 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
          Amber = new Vector4(theme.Amber, 1f),
          Crimson = new Vector4(theme.Crimson, 1f),
          FogColor = new Vector4(theme.FogColor, 1f),
+         SatLinkOpacity0 = new Vector4(
+            satParcels.Count > 0 ? satParcels[0].LinkOpacity : 1f,
+            satParcels.Count > 1 ? satParcels[1].LinkOpacity : 1f,
+            satParcels.Count > 2 ? satParcels[2].LinkOpacity : 1f,
+            satParcels.Count > 3 ? satParcels[3].LinkOpacity : 1f),
+         SatLinkOpacity1 = new Vector4(
+            satParcels.Count > 4 ? satParcels[4].LinkOpacity : 1f,
+            satParcels.Count > 5 ? satParcels[5].LinkOpacity : 1f,
+            satParcels.Count > 6 ? satParcels[6].LinkOpacity : 1f,
+            1f),
       };
       _context.UpdateSubresource(in hwyData, _highwayCb);
       _context.VSSetConstantBuffer(0, _highwayCb);
@@ -1992,13 +2023,11 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    private void UpdateSmoothedThermalEnvelopes(
       VigiliaSnapshot? snapshot,
       IReadOnlyList<MetropolisHeroBinding> bindings,
+      float dt,
+      bool isFirstFrame,
       float elapsedSeconds,
       float spikeAmp)
    {
-      bool isFirstFrame = _lastElapsedSeconds < 0f || elapsedSeconds < _lastElapsedSeconds;
-      float dt = isFirstFrame ? 0f : Math.Clamp(elapsedSeconds - _lastElapsedSeconds, 0f, ThermalMaxDeltaSeconds);
-      _lastElapsedSeconds = elapsedSeconds;
-
       float targetFleetLoad = snapshot is not null
          ? MetropolisSceneBuilder.ComputeAggregateFleetLoad(snapshot, spikeAmp)
          : MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp);
@@ -2500,8 +2529,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       string hdrTag = _isHdrActive ? " · HDR" : string.Empty;
       string hint = string.Format(
          CultureInfo.InvariantCulture,
-         "[{0}{1}] {2} · {3} | 1/2/3 CAM · T THEME · H HUD · S SURGE · N NIGHT · R REDACT · ESC",
-         cameraMode,
+         "[{0}{1}] {2} · {3} | 1-6 CAM · -/+ SPD · T THEME · H HUD · S SURGE · N NIGHT · R REDACT · ESC",
+         VigiliaSettings.FormatCameraModeTag(cameraMode),
          hdrTag,
          paletteName.ToUpperInvariant(),
          VigiliaSettings.FormatHudDensityTag(hudDensity));
@@ -3109,6 +3138,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    /// </summary>
    private void RenderSmoothHudSprites(
       Matrix4x4 vp,
+      Vector3 camEye,
       DisplaySpanViewport span,
       IReadOnlyList<MetropolisHeroBinding> heroBindings,
       TelemetryConnectionState connectionState,
@@ -3137,7 +3167,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       int calloutStart = _hudSpriteVertCount;
       if(hudDensity != HudDensityPreset.Pure3D && showBuildingCallouts)
       {
-         AppendHeroCalloutSprites(vp, heroBindings, exclusionZone, uiScale, elapsedSeconds, driftX, driftY, dim);
+         AppendHeroCalloutSprites(vp, camEye, heroBindings, exclusionZone, uiScale, elapsedSeconds, driftX, driftY, dim);
       }
 
       int calloutCount = _hudSpriteVertCount - calloutStart;
@@ -3171,6 +3201,7 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    /// </summary>
    private void AppendHeroCalloutSprites(
       Matrix4x4 vp,
+      Vector3 camEye,
       IReadOnlyList<MetropolisHeroBinding> bindings,
       RawRectF overlayExclusion,
       float uiScale,
@@ -3192,22 +3223,24 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       for(int i = 0; i < _cachedCalloutSpriteCount; i++)
       {
          CachedCalloutSprite sprite = _cachedCalloutSprites[i];
-         MetropolisHeroBinding? binding = FindHeroBindingBySlot(bindings, sprite.SlotIndex);
-         if(binding is null)
+         int bindingIndex = FindHeroBindingIndexBySlot(bindings, sprite.SlotIndex);
+         if(bindingIndex < 0)
          {
             continue;
          }
 
-         AppendSingleHeroCalloutSprite(vp, binding.Slot, sprite, overlayExclusion, uiScale, driftX, driftY, dim, diamondHalfQuad, lineHalfWidth, fadeStep, isFirstFadeFrame);
+         bool is3DOccluded = CalloutOcclusionSolver.IsBuildingOccluded(camEye, bindings, bindingIndex);
+         AppendSingleHeroCalloutSprite(vp, bindings[bindingIndex], is3DOccluded, sprite, overlayExclusion, uiScale, driftX, driftY, dim, diamondHalfQuad, lineHalfWidth, fadeStep, isFirstFadeFrame);
       }
    }
 
    /// <summary>
-   /// Projects one hero tower spire, updates its smooth occlusion fade envelope, and emits its anti-aliased leader line, diamond, and feathered text quad.
+   /// Projects one hero or satellite tower spire, applies true 3D building depth occlusion and organic lifecycle fade, and emits its callout sprites.
    /// </summary>
    private void AppendSingleHeroCalloutSprite(
       Matrix4x4 vp,
-      MetropolisHeroSlot slot,
+      MetropolisHeroBinding binding,
+      bool is3DOccluded,
       CachedCalloutSprite sprite,
       RawRectF overlayExclusion,
       float uiScale,
@@ -3219,16 +3252,20 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float fadeStep,
       bool snapFade)
    {
+      MetropolisHeroSlot slot = binding.Slot;
       float padX = CalloutPadX * uiScale;
       float padY = CalloutPadY * uiScale;
       float labelH = CalloutLabelHeight * uiScale;
-      int slotIdx = Math.Clamp(slot.SlotIndex, 0, MaxTrackedHeroSlots - 1);
+      int fadeSlotIdx = binding.IsSatellite
+         ? Math.Clamp(MaxHeroTelemetrySlots + binding.SatelliteParcelIndex, MaxHeroTelemetrySlots, MaxTrackedHeroSlots - 1)
+         : Math.Clamp(slot.SlotIndex, 0, MaxHeroTelemetrySlots - 1);
 
-      ProjectedPoint? pTip = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + CalloutTipHeightOffset, slot.Position.Z), vp, _width, _height);
-      ProjectedPoint? pLbl = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, slot.SpireTop + CalloutLabelHeightOffset, slot.Position.Z), vp, _width, _height);
+      float effectiveTop = binding.EffectiveSpireTop;
+      ProjectedPoint? pTip = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, effectiveTop + CalloutTipHeightOffset, slot.Position.Z), vp, _width, _height);
+      ProjectedPoint? pLbl = MetropolisCamera.ProjectToScreen(new Vector3(slot.Position.X, effectiveTop + CalloutLabelHeightOffset, slot.Position.Z), vp, _width, _height);
       if(pTip is null || pLbl is null)
       {
-         _calloutOpacity[slotIdx] = snapFade ? 0f : MathF.Max(0f, _calloutOpacity[slotIdx] - fadeStep);
+         _calloutOpacity[fadeSlotIdx] = snapFade ? 0f : MathF.Max(0f, _calloutOpacity[fadeSlotIdx] - fadeStep);
          return;
       }
 
@@ -3239,15 +3276,15 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       float textY = MathF.Max(padY, ly - labelH - (CalloutTextTopGap * uiScale));
 
       var labelRect = new RawRectF(startX - (CalloutRectPadLeft * uiScale), textY - (CalloutRectPadTop * uiScale), startX + sprite.FullWidth + (CalloutRectPadRight * uiScale), ly + (CalloutRectPadBottom * uiScale));
-      bool unoccluded = inViewport && !RectsIntersect(labelRect, overlayExclusion) && !HasRectCollision(labelRect, _placedCalloutRects);
-      if(unoccluded)
+      bool unoccluded = inViewport && !is3DOccluded && !RectsIntersect(labelRect, overlayExclusion) && !HasRectCollision(labelRect, _placedCalloutRects);
+      if(unoccluded && binding.CalloutOpacity > CalloutFadeVisibleEpsilon)
       {
          _placedCalloutRects.Add(labelRect);
       }
 
-      float targetFade = unoccluded ? 1f : 0f;
-      float nextFade = snapFade ? targetFade : (_calloutOpacity[slotIdx] + Math.Clamp(targetFade - _calloutOpacity[slotIdx], -fadeStep, fadeStep));
-      _calloutOpacity[slotIdx] = nextFade;
+      float targetFade = unoccluded ? binding.CalloutOpacity : 0f;
+      float nextFade = snapFade ? targetFade : (_calloutOpacity[fadeSlotIdx] + Math.Clamp(targetFade - _calloutOpacity[fadeSlotIdx], -fadeStep, fadeStep));
+      _calloutOpacity[fadeSlotIdx] = nextFade;
       float smoothFade = nextFade * nextFade * (SmoothstepCubicA - (SmoothstepCubicB * nextFade));
       if(smoothFade <= CalloutFadeVisibleEpsilon)
       {
@@ -3263,19 +3300,19 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
    }
 
    /// <summary>
-   /// Resolves the live <see cref="MetropolisHeroBinding"/> matching a cached callout's hero slot index.
+   /// Resolves the list index of the live <see cref="MetropolisHeroBinding"/> matching a cached callout's hero slot index.
    /// </summary>
-   private static MetropolisHeroBinding? FindHeroBindingBySlot(IReadOnlyList<MetropolisHeroBinding> bindings, int slotIndex)
+   private static int FindHeroBindingIndexBySlot(IReadOnlyList<MetropolisHeroBinding> bindings, int slotIndex)
    {
       for(int i = 0; i < bindings.Count; i++)
       {
          if(bindings[i].Slot.SlotIndex == slotIndex)
          {
-            return bindings[i];
+            return i;
          }
       }
 
-      return null;
+      return -1;
    }
 
    /// <summary>
@@ -4468,6 +4505,9 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public HeroTelemetryBlock TelemetryA;
       public HeroTelemetryBlock TelemetryB;
       public HeroTelemetryBlock TelemetryC;
+      public HeroTelemetryBlock SatLifecycleA;
+      public HeroTelemetryBlock SatLifecycleB;
+      public HeroTelemetryBlock SatAnchor;
    }
 
    /// <summary>
@@ -4572,6 +4612,8 @@ internal sealed class MetropolisD3D11Renderer : IDisposable
       public Vector4 Amber;
       public Vector4 Crimson;
       public Vector4 FogColor;
+      public Vector4 SatLinkOpacity0;
+      public Vector4 SatLinkOpacity1;
    }
 
    /// <summary>

@@ -8,9 +8,9 @@ public final class ConfigureSheetController: NSObject {
    /// Window geometry, typography, spacing, control indices, and palette constants for the Configure Sheet UI.
    private enum Layout {
       static let sheetWidth: CGFloat = 480.0
-      static let sheetHeight: CGFloat = 508.0
-      static let padding: CGFloat = 22.0
-      static let mainStackSpacing: CGFloat = 12.0
+      static let sheetHeight: CGFloat = 620.0
+      static let padding: CGFloat = 20.0
+      static let mainStackSpacing: CGFloat = 10.0
       static let swatchRowSpacing: CGFloat = 10.0
       static let fpsRowSpacing: CGFloat = 12.0
       static let buttonRowSpacing: CGFloat = 10.0
@@ -24,6 +24,13 @@ public final class ConfigureSheetController: NSObject {
       static let mirrorPopupIndex = 1
       static let standardFpsSegmentIndex = 0
       static let ecoFpsSegmentIndex = 1
+      static let speedPresets: [(speed: Float, title: String)] = [
+         (0.35, "Serene (0.35× · Apple TV)"),
+         (0.65, "Relaxed (0.65×)"),
+         (1.00, "Normal (1.0×)"),
+         (1.50, "Brisk (1.5×)"),
+         (2.00, "Dynamic (2.0×)")
+      ]
 
       static let panelBackgroundRed: CGFloat = 0.035
       static let panelBackgroundGreen: CGFloat = 0.055
@@ -47,6 +54,8 @@ public final class ConfigureSheetController: NSObject {
    private var workingSettings: VigiliaSettings
 
    private var swatchButtons: [MetropolisPaletteID: NSButton] = [:]
+   private let cameraStylePopup: NSPopUpButton
+   private let cameraSpeedPopup: NSPopUpButton
    private let hudDensityPopup: NSPopUpButton
    private let calloutsCheckbox: NSButton
    private let fpsCounterCheckbox: NSButton
@@ -80,8 +89,10 @@ public final class ConfigureSheetController: NSObject {
       )
       self.window = panel
 
+      self.cameraStylePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+      self.cameraSpeedPopup = NSPopUpButton(frame: .zero, pullsDown: false)
       self.hudDensityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-      self.calloutsCheckbox = NSButton(checkboxWithTitle: "Show Building Callouts (floating 3D tower labels)", target: nil, action: nil)
+      self.calloutsCheckbox = NSButton(checkboxWithTitle: "Show Building Callouts (depth-occluded 3D tower labels)", target: nil, action: nil)
       self.fpsCounterCheckbox = NSButton(checkboxWithTitle: "Show FPS / EDR Counter (per-display top-right readout)", target: nil, action: nil)
       self.redactedCheckbox = NSButton(checkboxWithTitle: "Public / Redacted Mode (hide hostnames, projects & code)", target: nil, action: nil)
       self.demoCheckbox = NSButton(checkboxWithTitle: "Demo Mode Preview (animated synthetic fleet)", target: nil, action: nil)
@@ -98,6 +109,19 @@ public final class ConfigureSheetController: NSObject {
    public func reload(with settings: VigiliaSettings) {
       workingSettings = settings
       updatePaletteSelection(settings.paletteId)
+      if let camIdx = MetropolisCameraMode.allCases.firstIndex(of: settings.cameraMode) {
+         cameraStylePopup.selectItem(at: camIdx)
+      }
+      var bestSpeedIdx = 2
+      var bestDelta: Float = .greatestFiniteMagnitude
+      for (idx, preset) in Layout.speedPresets.enumerated() {
+         let delta = abs(preset.speed - settings.cameraSpeed)
+         if delta < bestDelta {
+            bestDelta = delta
+            bestSpeedIdx = idx
+         }
+      }
+      cameraSpeedPopup.selectItem(at: bestSpeedIdx)
       if let densityIdx = HudDensityPreset.allCases.firstIndex(of: settings.hudDensity) {
          hudDensityPopup.selectItem(at: densityIdx)
       }
@@ -170,7 +194,26 @@ public final class ConfigureSheetController: NSObject {
       stack.addArrangedSubview(swatchRow)
       swatchRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-      // 2. HUD Density Preset
+      // 2. Camera Style & Speed (including Apple TV Aerial Flyover)
+      let cameraLabel = makeSectionLabel("Camera Fly-Around Style & Motion Speed")
+      stack.addArrangedSubview(cameraLabel)
+
+      let cameraRow = NSStackView()
+      cameraRow.orientation = .horizontal
+      cameraRow.distribution = .fillEqually
+      cameraRow.spacing = Layout.swatchRowSpacing
+      cameraRow.translatesAutoresizingMaskIntoConstraints = false
+
+      cameraStylePopup.removeAllItems()
+      cameraStylePopup.addItems(withTitles: MetropolisCameraMode.allCases.map(\.displayName))
+      cameraSpeedPopup.removeAllItems()
+      cameraSpeedPopup.addItems(withTitles: Layout.speedPresets.map(\.title))
+      cameraRow.addArrangedSubview(cameraStylePopup)
+      cameraRow.addArrangedSubview(cameraSpeedPopup)
+      stack.addArrangedSubview(cameraRow)
+      cameraRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+      // 3. HUD Density Preset
       let densityLabel = makeSectionLabel("HUD Density")
       stack.addArrangedSubview(densityLabel)
 
@@ -302,12 +345,22 @@ public final class ConfigureSheetController: NSObject {
 
    /// Collects values from all controls, invokes `onSave` with validated `VigiliaSettings`, and closes the sheet.
    @objc private func handleSave() {
+      let camIndex = cameraStylePopup.indexOfSelectedItem
+      let resolvedCamera = (camIndex >= 0 && camIndex < MetropolisCameraMode.allCases.count)
+         ? MetropolisCameraMode.allCases[camIndex]
+         : .flythrough
+      let speedIndex = cameraSpeedPopup.indexOfSelectedItem
+      let resolvedSpeed = (speedIndex >= 0 && speedIndex < Layout.speedPresets.count)
+         ? Layout.speedPresets[speedIndex].speed
+         : VigiliaSettings.defaultCameraSpeed
       let densityIndex = hudDensityPopup.indexOfSelectedItem
       let resolvedDensity = (densityIndex >= 0 && densityIndex < HudDensityPreset.allCases.count)
          ? HudDensityPreset.allCases[densityIndex]
          : .missionControl
       let updated = VigiliaSettings(
          paletteId: workingSettings.paletteId,
+         cameraMode: resolvedCamera,
+         cameraSpeed: resolvedSpeed,
          hudDensity: resolvedDensity,
          showBuildingCallouts: calloutsCheckbox.state == .on,
          showFpsCounter: fpsCounterCheckbox.state == .on,

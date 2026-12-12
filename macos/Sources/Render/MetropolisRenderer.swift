@@ -506,10 +506,14 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let oceanGridCubicWeight: Float = 0.66
       static let maxBuildingFootprints = 32
       static let maxHeroTelemetrySlots = 8
+      static let maxTrackedCalloutSlots = 16
       static let noGpuSentinel: Float = -1.0
+      static let buildingSatelliteVertexIndex = 2
       static let buildingTelemetryAFragmentIndex = 1
       static let buildingTelemetryBFragmentIndex = 2
       static let buildingTelemetryCFragmentIndex = 3
+      static let buildingSatelliteFragmentIndex = 4
+      static let highwaySatelliteFragmentIndex = 1
       static let fleetLoadRiseRate: Float = 1.25
       static let fleetLoadDecayRate: Float = 0.65
       static let oceanWaveSpeedCalm: Float = 0.52
@@ -738,13 +742,16 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var lastFpsTimestamp: CFAbsoluteTime = 0.0
    private var smoothedFps: Double = 0.0
    private var simulationTime: Float = 0.0
+   private var cameraClock: Float = 0.0
+   private var hasInitializedCameraClock: Bool = false
+   private let satelliteLifecycle = SatelliteLifecycleManager()
    private var smoothedHeroHot: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
    private var smoothedFleetLoad: Float = 0.0
    private var oceanWaveClock: Float = 0.0
    private var oceanSurfClock: Float = 0.0
    private var oceanFogClock: Float = 0.0
    private var lastThermalSimTime: Float = -1.0
-   private var calloutOpacity: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedHeroSlots)
+   private var calloutOpacity: [Float] = Array(repeating: 0.0, count: Constants.maxTrackedCalloutSlots)
    private var lastCalloutFadeTime: Float = -10.0
    private var hasInitializedThermalEnvelopes: Bool = false
    private var cachedDemoSnapshot: VigiliaSnapshot?
@@ -752,9 +759,6 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var cachedDemoSpike: Bool = false
    private var cachedDemoNight: Bool = false
    private var cachedDemoRedacted: Bool = false
-   private var cachedHeroBindings: [HeroCitadelBinding] = []
-   private var cachedBindingsTimestamp: String = ""
-   private var cachedBindingsMode: String = ""
    private var reflectionFrameCounter: Int = 0
    private var hasValidReflection: Bool = false
 
@@ -869,6 +873,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       self.configLock = OSAllocatedUnfairLock(
          initialState: RuntimeConfig(
             settings: settings,
+            cameraMode: settings.cameraMode,
             telemetryUpdate: TelemetryUpdate(
                snapshot: nil,
                connectionState: settings.demoMode ? .demo : .connecting,
@@ -902,9 +907,12 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       self.init(device: view.device, drawablePixelFormat: view.colorPixelFormat, settings: settings)
    }
 
-   /// Updates settings at runtime (palette, redaction, FPS, demo mode).
+   /// Updates settings at runtime (palette, camera style/speed, redaction, FPS, demo mode).
    public func updateSettings(_ newSettings: VigiliaSettings) {
-      configLock.withLock { $0.settings = newSettings }
+      configLock.withLock {
+         $0.settings = newSettings
+         $0.cameraMode = newSettings.cameraMode
+      }
    }
 
    /// Supplies the newest telemetry update from `TelemetryClient`.
@@ -1247,12 +1255,23 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       }
 
       let config = configLock.withLock { $0 }
+      let safeSpeed = VigiliaSettings.sanitizedCameraSpeed(config.settings.cameraSpeed)
       if let explicitTimeSeconds {
          simulationTime = explicitTimeSeconds
+         cameraClock = explicitTimeSeconds * safeSpeed
+         hasInitializedCameraClock = true
       } else if config.useSharedClock {
          simulationTime = Float(max(0.0, now - Self.sharedClockEpoch))
+         cameraClock = simulationTime * safeSpeed
+         hasInitializedCameraClock = true
       } else {
          simulationTime += dt
+         if !hasInitializedCameraClock {
+            cameraClock = simulationTime * safeSpeed
+            hasInitializedCameraClock = true
+         } else {
+            cameraClock += dt * safeSpeed
+         }
       }
 
       if drawablePixelSize.width != drawableWidth || drawablePixelSize.height != drawableHeight || hdrColorTex == nil {
@@ -1291,10 +1310,21 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let basePalette = MetropolisPalette.palette(for: config.settings.paletteId)
       let hudPalette = basePalette.appliedForNightWatch(isNightWatch)
 
-      let heroBindings = resolveCachedHeroBindings(
-         snapshot: effectiveSnapshot,
-         simulationTime: simulationTime,
+      let resolvedSnapForLifecycle = effectiveSnapshot ?? resolveCachedDemoSnapshot(
+         at: simulationTime,
+         spike: false,
+         nightWatch: false,
          redacted: config.settings.redactedMode
+      )
+      satelliteLifecycle.update(
+         snapshot: resolvedSnapForLifecycle,
+         dt: dt,
+         now: Date(),
+         redacted: config.settings.redactedMode
+      )
+      let heroBindings = MetropolisSceneMath.bindHeroCitadels(
+         from: resolvedSnapForLifecycle,
+         lifecycleManager: satelliteLifecycle
       )
 
       updateSmoothedThermalEnvelopes(
@@ -1345,7 +1375,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let logicalBoundsW = Float(max(1.0, logicalBounds.width))
       let logicalBoundsH = Float(max(1.0, logicalBounds.height))
       let activeSpan = config.displaySpan ?? DisplaySpanViewport.singleScreen(width: logicalBoundsW, height: logicalBoundsH)
-      let basePose = MetropolisSceneMath.cameraPose(at: simulationTime, mode: config.cameraMode)
+      let basePose = MetropolisSceneMath.cameraPose(at: cameraClock, mode: config.cameraMode)
       let pose = MetropolisSceneMath.zoomedCameraPose(basePose, for: activeSpan)
       let proj = MetropolisSceneMath.perspectiveMetalOffAxis(
          fovRadians: pose.fovDegrees * Constants.degreesToRadians,
@@ -1361,6 +1391,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
       let heroUniformLoads = packHeroLoadUniforms(heroBindings: heroBindings)
       let heroTelemetry = packHeroTelemetryArrays(heroBindings: heroBindings)
+      var satUniforms = packSatelliteLifecycleUniforms()
       let (buildingFootprints, activeFootprintCount) = MetropolisSceneMath.packBuildingFootprints(
          bindings: heroBindings,
          maxCount: Constants.maxBuildingFootprints
@@ -1400,6 +1431,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             pipelines: pipelines.reflPipelines,
             reflectionTexture: nil,
             uniforms: &reflUniforms,
+            satUniforms: &satUniforms,
             buildingFootprints: buildingFootprints,
             heroTelemetryA: heroTelemetry.telemetryA,
             heroTelemetryB: heroTelemetry.telemetryB,
@@ -1430,6 +1462,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             pipelines: pipelines.mainPipelines,
             reflectionTexture: reflColor,
             uniforms: &mainUniforms,
+            satUniforms: &satUniforms,
             buildingFootprints: buildingFootprints,
             heroTelemetryA: heroTelemetry.telemetryA,
             heroTelemetryB: heroTelemetry.telemetryB,
@@ -1534,6 +1567,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
                encoder: encoder,
                atlas: atlas,
                viewProjection: vp,
+               cameraEye: pose.eye,
                span: activeSpan,
                viewportPoints: CGSize(width: max(1.0, logicalBounds.width), height: max(1.0, logicalBounds.height)),
                heroBindings: heroBindings,
@@ -1554,6 +1588,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       encoder: MTLRenderCommandEncoder,
       atlas: HUDAtlasFrame,
       viewProjection: simd_float4x4,
+      cameraEye: SIMD3<Float>,
       span: DisplaySpanViewport,
       viewportPoints: CGSize,
       heroBindings: [HeroCitadelBinding],
@@ -1633,12 +1668,13 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
       hudSpriteScratch.removeAll(keepingCapacity: true)
 
-      // Slice 1: 3D hero spire callouts with smooth ~0.25s occlusion fade (drawn from spriteAtlasTexture).
+      // Slice 1: 3D hero spire callouts with true 3D building depth occlusion and smooth ~0.25s fade (drawn from spriteAtlasTexture).
       let worldHudStart = hudSpriteScratch.count
       if atlas.hudDensity != .pure3D && atlas.showBuildingCallouts {
          appendHeroSpireCalloutSprites(
             atlas: atlas,
             viewProjection: viewProjection,
+            cameraEye: cameraEye,
             viewport: viewportVec,
             heroBindings: heroBindings,
             reservedRects: [topLeftReserved, topRightReserved, overlayFootprint, bottomRightReserved],
@@ -1721,6 +1757,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private func appendHeroSpireCalloutSprites(
       atlas: HUDAtlasFrame,
       viewProjection: simd_float4x4,
+      cameraEye: SIMD3<Float>,
       viewport: SIMD2<Float>,
       heroBindings: [HeroCitadelBinding],
       reservedRects: [CGRect],
@@ -1748,17 +1785,24 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       var placedRects = reservedRects
 
       for sprite in atlas.calloutSprites {
-         guard let node = heroBindings.first(where: { $0.slotIndex == sprite.slotIndex }) else {
+         guard let bindingIndex = heroBindings.firstIndex(where: { $0.slotIndex == sprite.slotIndex }) else {
             continue
          }
-         let slotIdx = min(Constants.maxTrackedHeroSlots - 1, max(0, node.slotIndex))
+         let node = heroBindings[bindingIndex]
+         let fadeSlotIdx: Int
+         if node.isSatellite {
+            fadeSlotIdx = min(Constants.maxTrackedCalloutSlots - 1, Constants.maxHeroTelemetrySlots + max(0, node.satelliteParcelIndex))
+         } else {
+            fadeSlotIdx = min(Constants.maxHeroTelemetrySlots - 1, max(0, node.slotIndex))
+         }
 
-         let tipWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireTipOffsetY, node.position.z)
-         let labelWorld = SIMD3<Float>(node.position.x, node.spireTop + Constants.spireLabelOffsetY, node.position.z)
+         let effectiveTop = node.effectiveSpireTop
+         let tipWorld = SIMD3<Float>(node.position.x, effectiveTop + Constants.spireTipOffsetY, node.position.z)
+         let labelWorld = SIMD3<Float>(node.position.x, effectiveTop + Constants.spireLabelOffsetY, node.position.z)
          guard let pTip = MetropolisSceneMath.projectWorldToScreen(viewProjection: viewProjection, worldPoint: tipWorld, viewportSize: viewport),
             let pLbl = MetropolisSceneMath.projectWorldToScreen(viewProjection: viewProjection, worldPoint: labelWorld, viewportSize: viewport)
          else {
-            calloutOpacity[slotIdx] = isFirstFade ? 0.0 : max(0.0, calloutOpacity[slotIdx] - fadeStep)
+            calloutOpacity[fadeSlotIdx] = isFirstFade ? 0.0 : max(0.0, calloutOpacity[fadeSlotIdx] - fadeStep)
             continue
          }
 
@@ -1779,20 +1823,21 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             height: calloutHeight + Constants.calloutBoundsPadHeight * uiScale
          )
 
-         let unoccluded = inViewport && !placedRects.contains(where: { $0.intersects(labelRect) })
-         if unoccluded {
+         let is3DOccluded = CalloutOcclusionSolver.isBuildingOccluded(cameraEye: cameraEye, bindings: heroBindings, targetIndex: bindingIndex)
+         let unoccluded = inViewport && !is3DOccluded && !placedRects.contains(where: { $0.intersects(labelRect) })
+         if unoccluded && node.calloutOpacity > Constants.calloutFadeVisibleEpsilon {
             placedRects.append(labelRect)
          }
 
-         let targetFade: Float = unoccluded ? 1.0 : 0.0
+         let targetFade: Float = unoccluded ? node.calloutOpacity : 0.0
          let nextFade: Float
          if isFirstFade {
             nextFade = targetFade
          } else {
-            let delta = min(fadeStep, max(-fadeStep, targetFade - calloutOpacity[slotIdx]))
-            nextFade = calloutOpacity[slotIdx] + delta
+            let delta = min(fadeStep, max(-fadeStep, targetFade - calloutOpacity[fadeSlotIdx]))
+            nextFade = calloutOpacity[fadeSlotIdx] + delta
          }
-         calloutOpacity[slotIdx] = nextFade
+         calloutOpacity[fadeSlotIdx] = nextFade
          let smoothFade = nextFade * nextFade * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * nextFade)
          guard smoothFade > Constants.calloutFadeVisibleEpsilon else {
             continue
@@ -1926,33 +1971,6 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       cachedDemoNight = nightWatch
       cachedDemoRedacted = redacted
       return generated
-   }
-
-   /// Returns cached hero citadel bindings whenever the active snapshot timestamp and mode remain unchanged.
-   private func resolveCachedHeroBindings(
-      snapshot: VigiliaSnapshot?,
-      simulationTime: Float,
-      redacted: Bool
-   ) -> [HeroCitadelBinding] {
-      let resolvedSnap = snapshot ?? resolveCachedDemoSnapshot(
-         at: simulationTime,
-         spike: false,
-         nightWatch: false,
-         redacted: redacted
-      )
-      let modeKey = "\(resolvedSnap.mode.rawValue)|\(redacted)"
-      if !cachedHeroBindings.isEmpty
-         && resolvedSnap.generatedAt == cachedBindingsTimestamp
-         && modeKey == cachedBindingsMode
-      {
-         return cachedHeroBindings
-      }
-
-      let bound = MetropolisSceneMath.bindHeroCitadels(from: resolvedSnap)
-      cachedHeroBindings = bound
-      cachedBindingsTimestamp = resolvedSnap.generatedAt
-      cachedBindingsMode = modeKey
-      return bound
    }
 
    /// Returns the latest completed HUD atlas frame lock-free and kicks off a background raster pass when due or on settings change.
@@ -2135,6 +2153,42 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return (telA, telB, telC)
    }
 
+   /// Packs organic satellite parcel elevation, scale, tilt, power, weathering decay, surge wake, and link opacity for Metal shaders.
+   private func packSatelliteLifecycleUniforms() -> SatelliteLifecycleUniforms {
+      let parcels = satelliteLifecycle.parcels
+      let anchors = MetropolisSceneMath.satelliteAnchors
+
+      func aAt(_ idx: Int) -> SIMD4<Float> {
+         guard idx < parcels.count, parcels[idx].isOccupied else {
+            return SIMD4<Float>(0.0, 1.0, 0.0, 0.0)
+         }
+         let p = parcels[idx]
+         return SIMD4<Float>(p.sinkOffsetY, p.heightScale, p.tiltX, p.tiltZ)
+      }
+
+      func bAt(_ idx: Int) -> SIMD4<Float> {
+         guard idx < parcels.count, parcels[idx].isOccupied else {
+            return SIMD4<Float>(1.0, 0.0, 0.0, 1.0)
+         }
+         let p = parcels[idx]
+         return SIMD4<Float>(p.powerLevel, p.decayFactor, p.surgeWake, p.baseHeight)
+      }
+
+      func anchorAt(_ idx: Int) -> SIMD4<Float> {
+         guard idx < parcels.count, parcels[idx].isOccupied, idx < anchors.count else {
+            return SIMD4<Float>(0.0, 0.0, 1.0, 0.0)
+         }
+         let anchor = anchors[idx]
+         return SIMD4<Float>(anchor.x, anchor.z, parcels[idx].linkOpacity, 0.0)
+      }
+
+      return SatelliteLifecycleUniforms(
+         lifecycleA: (aAt(0), aAt(1), aAt(2), aAt(3), aAt(4), aAt(5), aAt(6), aAt(7)),
+         lifecycleB: (bAt(0), bAt(1), bAt(2), bAt(3), bAt(4), bAt(5), bAt(6), bAt(7)),
+         anchorAndLink: (anchorAt(0), anchorAt(1), anchorAt(2), anchorAt(3), anchorAt(4), anchorAt(5), anchorAt(6), anchorAt(7))
+      )
+   }
+
    // MARK: - Render Passes
 
    /// Encodes one full 3D world pass (sky dome, real-entity citadels, wet reflective floor, gossamer links, data motes, and holographic FX) into `colorTarget`.
@@ -2146,6 +2200,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       pipelines: SharedMetalContext.WorldPipelines,
       reflectionTexture: MTLTexture?,
       uniforms: inout MetropolisFrameUniforms,
+      satUniforms: inout SatelliteLifecycleUniforms,
       buildingFootprints: [SIMD4<Float>],
       heroTelemetryA: [SIMD4<Float>],
       heroTelemetryB: [SIMD4<Float>],
@@ -2182,12 +2237,14 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
       let isMainPass = uniforms.flags.x > 0.0
       let uniformsLen = MemoryLayout<MetropolisFrameUniforms>.stride
+      let satUniformsLen = MemoryLayout<SatelliteLifecycleUniforms>.stride
 
       // 1. Opaque real-entity fleet citadels & active workload/service pavilions (populate depth first for Early-Z sky)
       encoder.setRenderPipelineState(pipelines.building)
       encoder.setDepthStencilState(sharedContext.opaqueDepthState)
       encoder.setCullMode(isMainPass ? .back : .front)
       encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
+      encoder.setVertexBytes(&satUniforms, length: satUniformsLen, index: Constants.buildingSatelliteVertexIndex)
       encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
       heroTelemetryA.withUnsafeBytes { rawA in
          if let base = rawA.baseAddress {
@@ -2204,6 +2261,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             encoder.setFragmentBytes(base, length: rawC.count, index: Constants.buildingTelemetryCFragmentIndex)
          }
       }
+      encoder.setFragmentBytes(&satUniforms, length: satUniformsLen, index: Constants.buildingSatelliteFragmentIndex)
       encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
       encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
 
@@ -2261,6 +2319,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          encoder.setVertexBuffer(ribbonVB, offset: 0, index: 0)
          encoder.setVertexBytes(&uniforms, length: uniformsLen, index: 1)
          encoder.setFragmentBytes(&uniforms, length: uniformsLen, index: 0)
+         encoder.setFragmentBytes(&satUniforms, length: satUniformsLen, index: Constants.highwaySatelliteFragmentIndex)
          encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
          encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
          encoder.drawIndexedPrimitives(

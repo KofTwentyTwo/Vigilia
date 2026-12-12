@@ -6,8 +6,8 @@ Vigilia uses standard, double-click native installers on both **Windows** and **
 
 ## Windows
 
-1. Download **`Vigilia-0.5.0-Windows-Setup.exe`** from the Releases page.
-2. Double-click **`Vigilia-0.5.0-Windows-Setup.exe`** and click through the Setup wizard.
+1. Download **`Vigilia-0.6.0-Windows-Setup.exe`** from the Releases page.
+2. Double-click **`Vigilia-0.6.0-Windows-Setup.exe`** and click through the Setup wizard.
    - Leave **"Set Vigilia as my active Windows screen saver"** checked to activate it right away.
    - Launch **Start Menu → Vigilia** anytime to open the live desktop fleet monitor window (press **`C`** or **`Ctrl+,`** for Settings, **`F11`** for borderless fullscreen).
    - Use **Start Menu → Vigilia → Vigilia Settings** to open the native Windows 11 Settings & About dialog directly.
@@ -17,7 +17,7 @@ Vigilia uses standard, double-click native installers on both **Windows** and **
 
 ## macOS
 
-1. Download **`Vigilia-0.5.0-macOS.pkg`** (or open **`Vigilia-0.5.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
+1. Download **`Vigilia-0.6.0-macOS.pkg`** (or open **`Vigilia-0.6.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
 2. Follow the macOS Installer wizard.
    - Installs into your user account (`~/Library/Screen Savers/Vigilia.saver` and `~/Applications/Vigilia.app`) and starts the lightweight local telemetry service automatically.
 3. **Desktop Monitoring App:** Open **`Vigilia`** from your **Applications** folder anytime to monitor your live fleet on the desktop (use **`⌘,`** for Settings and **`⌃⌘F`** for native Full Screen).
@@ -60,12 +60,12 @@ Vigilia works standalone out of the box (100% local, zero AI tokens). If you wan
 
 ### Building Native Installers from Source
 
-**Windows (`dist/Vigilia-0.5.0-Windows-Setup.exe`):**
+**Windows (`dist/Vigilia-0.6.0-Windows-Setup.exe`):**
 ```powershell
 pwsh -File scripts/package-windows.ps1
 ```
 
-**macOS (`dist/Vigilia-0.5.0-macOS.pkg` & `dist/Vigilia-0.5.0-macOS.dmg`):**
+**macOS (`dist/Vigilia-0.6.0-macOS.pkg` & `dist/Vigilia-0.6.0-macOS.dmg`):**
 ```bash
 ./scripts/package-macos.sh
 ```

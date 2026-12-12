@@ -109,7 +109,7 @@
             },
             "recentCompleted": {
                "type": "array",
-               "maxItems": 3,
+               "maxItems": 7,
                "items": { "$ref": "#/$defs/CompletedTask" }
             }
          }
@@ -133,6 +133,7 @@
          "type": "object",
          "required": ["title", "project", "completedAt"],
          "properties": {
+            "threadId": { "type": ["string", "null"] },
             "title": { "type": "string" },
             "project": { "type": "string" },
             "completedAt": { "type": "string", "format": "date-time" }

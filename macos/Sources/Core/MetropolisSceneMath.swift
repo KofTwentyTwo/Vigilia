@@ -4,22 +4,34 @@ import simd
 
 /// Camera choreography presets matching the approved v2 Grand Mainframe Metropolis.
 public enum MetropolisCameraMode: String, CaseIterable, Codable, Sendable, Equatable {
-   /// 64-second cinematic loop: Grand Aerial Vista -> East Sweep -> Wet PCB Canyon Dive -> Dark Horse Climb.
+   /// 64-second cinematic loop: Grand Aerial Vista -> East Sweep -> Glass Canyon -> Dark Horse Climb.
    case flythrough
-   /// Continuous high-altitude orbital vista showing all 5 hero citadels (ideal for secondary monitors).
+   /// Continuous high-altitude orbital vista showing all hero citadels.
    case aerial
-   /// Low-altitude wet PCB canyon corridor cruise.
+   /// Low-altitude glass canyon corridor cruise.
    case canyon
+   /// Apple TV Aerial-inspired ultra-smooth slow telephoto drift parallel to the waterfront skyline.
+   case aerialDrift = "aerial_drift"
+   /// Apple TV Aerial-inspired low-over-water coastal ocean approach gliding toward the illuminated skyline.
+   case coastalApproach = "coastal_approach"
+   /// Automatically cross-blends smoothly across all 5 cinematic camera paths every 45 seconds.
+   case autoShowcase = "auto_showcase"
 
    /// Human-readable display title.
    public var displayName: String {
       switch self {
       case .flythrough:
-         return "Cinematic Flythrough"
+         return "Metropolis Flythrough"
       case .aerial:
          return "Grand Aerial Orbit"
       case .canyon:
-         return "Wet PCB Canyon Dive"
+         return "Canyon Dive"
+      case .aerialDrift:
+         return "Aerial Slow Drift (Apple TV)"
+      case .coastalApproach:
+         return "Coastal Ocean Approach (Apple TV)"
+      case .autoShowcase:
+         return "Auto Showcase (All Styles)"
       }
    }
 }
@@ -378,6 +390,43 @@ public struct HeroCitadelBinding: Sendable, Equatable {
    public let hddUsedLoad: Float
    /// Normalized logarithmic HDD I/O activity in `[0, 1]`.
    public let hddActivity: Float
+   /// Fixed satellite parcel index (`0..6`), or `-1` for main fleet citadels.
+   public let satelliteParcelIndex: Int
+   /// Normalized ocean emergence progress in `[0, 1]`.
+   public let lifecycleElevation: Float
+   /// Normalized interior illumination power level in `[0, 1]`.
+   public let powerLevel: Float
+   /// Normalized weathering, rust, and erosion factor in `[0, 1]`.
+   public let decayFactor: Float
+   /// Smooth vertical height multiplier driven by subagents.
+   public let heightScale: Float
+   /// Temporary ocean surge-wake foam boost in `[0, 1]`.
+   public let surgeWake: Float
+   /// Settling tilt around world X axis in radians.
+   public let tiltX: Float
+   /// Settling tilt around world Z axis in radians.
+   public let tiltZ: Float
+   /// World-space vertical emergence/submersion offset.
+   public let sinkOffsetY: Float
+   /// Misty inter-building conduit opacity in `[0, 1]`.
+   public let linkOpacity: Float
+   /// Floating 3D callout opacity in `[0, 1]`.
+   public let calloutOpacity: Float
+
+   /// True when this binding represents a satellite workload or Local LLM service pavilion.
+   public var isSatellite: Bool {
+      satelliteParcelIndex >= 0 || slotIndex >= MetropolisSceneMath.satelliteSlotBaseIndex
+   }
+
+   /// Live world-space roof height accounting for subagent scale gliding and ocean emergence/submersion offset.
+   public var effectiveRoofHeight: Float {
+      isSatellite ? max(0.0, height * heightScale + sinkOffsetY) : height
+   }
+
+   /// Live world-space spire tip elevation used for 3D callout anchoring and ray occlusion testing.
+   public var effectiveSpireTop: Float {
+      isSatellite ? max(0.0, spireTop * heightScale + sinkOffsetY) : spireTop
+   }
 
    /// Creates a `HeroCitadelBinding`.
    public init(
@@ -409,7 +458,18 @@ public struct HeroCitadelBinding: Sendable, Equatable {
       ssdActivity: Float = 0.0,
       hddTotalGb: Float = 0.0,
       hddUsedLoad: Float = 0.0,
-      hddActivity: Float = 0.0
+      hddActivity: Float = 0.0,
+      satelliteParcelIndex: Int = -1,
+      lifecycleElevation: Float = 1.0,
+      powerLevel: Float = 1.0,
+      decayFactor: Float = 0.0,
+      heightScale: Float = 1.0,
+      surgeWake: Float = 0.0,
+      tiltX: Float = 0.0,
+      tiltZ: Float = 0.0,
+      sinkOffsetY: Float = 0.0,
+      linkOpacity: Float = 1.0,
+      calloutOpacity: Float = 1.0
    ) {
       self.slotIndex = slotIndex
       self.shaderRole = shaderRole
@@ -440,6 +500,17 @@ public struct HeroCitadelBinding: Sendable, Equatable {
       self.hddTotalGb = hddTotalGb
       self.hddUsedLoad = hddUsedLoad
       self.hddActivity = hddActivity
+      self.satelliteParcelIndex = satelliteParcelIndex
+      self.lifecycleElevation = lifecycleElevation
+      self.powerLevel = powerLevel
+      self.decayFactor = decayFactor
+      self.heightScale = heightScale
+      self.surgeWake = surgeWake
+      self.tiltX = tiltX
+      self.tiltZ = tiltZ
+      self.sinkOffsetY = sinkOffsetY
+      self.linkOpacity = linkOpacity
+      self.calloutOpacity = calloutOpacity
    }
 }
 
@@ -971,7 +1042,13 @@ public enum MetropolisSceneMath {
       for binding in bindings {
          if cursor >= maxCount { break }
          if binding.slotIndex >= AtmosphereConstants.satelliteSlotThreshold {
-            write(SIMD4<Float>(binding.position.x, binding.position.z, AtmosphereConstants.satelliteFootprintHalf, AtmosphereConstants.satelliteFootprintHalf))
+            if binding.lifecycleElevation <= 0.02 {
+               continue
+            }
+            let emergeFrac = min(1.0, max(0.0, binding.lifecycleElevation / 0.28))
+            let smoothEmerge = emergeFrac * emergeFrac * (3.0 - 2.0 * emergeFrac)
+            let extent = AtmosphereConstants.satelliteFootprintHalf * smoothEmerge + 0.85 * binding.surgeWake
+            write(SIMD4<Float>(binding.position.x, binding.position.z, extent, extent))
             continue
          }
 
@@ -1358,8 +1435,43 @@ public enum MetropolisSceneMath {
       SIMD3<Float>(-12.0, 34.0, -14.0)
    ]
 
-   /// Evaluates the camera pose at `elapsedSeconds` for the active camera preset.
+   /// Evaluates the camera pose at `elapsedSeconds` for the active camera preset (including Apple TV Aerial styles).
    public static func cameraPose(at elapsedSeconds: Float, mode: MetropolisCameraMode) -> CameraPose {
+      if mode == .autoShowcase {
+         return evaluateAutoShowcasePose(at: elapsedSeconds)
+      }
+      return evaluateSingleCameraPose(at: elapsedSeconds, mode: mode)
+   }
+
+   /// Smoothly cross-blends across all 5 cinematic camera paths every 45 seconds with cubic Hermite transitions.
+   private static func evaluateAutoShowcasePose(at elapsedSeconds: Float) -> CameraPose {
+      let segmentSeconds: Float = 45.0
+      let blendSeconds: Float = 5.0
+      let positiveTime = max(0.0, elapsedSeconds)
+      let segIndex = Int(floor(positiveTime / segmentSeconds))
+      let segLocal = positiveTime - Float(segIndex) * segmentSeconds
+
+      let showcaseOrder: [MetropolisCameraMode] = [.aerialDrift, .coastalApproach, .flythrough, .aerial, .canyon]
+      let modeA = showcaseOrder[segIndex % showcaseOrder.count]
+      let poseA = evaluateSingleCameraPose(at: elapsedSeconds, mode: modeA)
+
+      let blendStart = segmentSeconds - blendSeconds
+      if segLocal <= blendStart {
+         return poseA
+      }
+      let modeB = showcaseOrder[(segIndex + 1) % showcaseOrder.count]
+      let poseB = evaluateSingleCameraPose(at: elapsedSeconds, mode: modeB)
+      let rawT = min(1.0, max(0.0, (segLocal - blendStart) / blendSeconds))
+      let t = rawT * rawT * (3.0 - 2.0 * rawT)
+      return CameraPose(
+         eye: simd_mix(poseA.eye, poseB.eye, SIMD3<Float>(repeating: t)),
+         target: simd_mix(poseA.target, poseB.target, SIMD3<Float>(repeating: t)),
+         fovDegrees: poseA.fovDegrees + (poseB.fovDegrees - poseA.fovDegrees) * t
+      )
+   }
+
+   /// Evaluates a single non-composite camera trajectory.
+   private static func evaluateSingleCameraPose(at elapsedSeconds: Float, mode: MetropolisCameraMode) -> CameraPose {
       switch mode {
       case .aerial:
          let angle = (elapsedSeconds / Self.loopDurationSeconds) * CameraConstants.fullCircleRadians
@@ -1377,7 +1489,70 @@ public enum MetropolisSceneMath {
          let target = catmullRom(points: Self.canyonTargets, u: u, closed: true)
          return CameraPose(eye: eye, target: target, fovDegrees: CameraConstants.canyonFovDegrees)
 
-      case .flythrough:
+      case .aerialDrift:
+         let driftLoop: Float = 96.0
+         let driftEyes: [SIMD3<Float>] = [
+            SIMD3<Float>(-188.0, 66.0, 126.0),
+            SIMD3<Float>(-108.0, 74.0, 152.0),
+            SIMD3<Float>(-12.0, 78.0, 166.0),
+            SIMD3<Float>(94.0, 72.0, 150.0),
+            SIMD3<Float>(186.0, 62.0, 118.0),
+            SIMD3<Float>(164.0, 84.0, -46.0),
+            SIMD3<Float>(68.0, 92.0, -158.0),
+            SIMD3<Float>(-74.0, 88.0, -152.0),
+            SIMD3<Float>(-174.0, 74.0, -38.0)
+         ]
+         let driftTargets: [SIMD3<Float>] = [
+            SIMD3<Float>(-16.0, 34.0, -18.0),
+            SIMD3<Float>(-6.0, 36.0, -20.0),
+            SIMD3<Float>(0.0, 38.0, -20.0),
+            SIMD3<Float>(8.0, 36.0, -22.0),
+            SIMD3<Float>(14.0, 34.0, -20.0),
+            SIMD3<Float>(4.0, 36.0, -22.0),
+            SIMD3<Float>(-4.0, 34.0, -22.0),
+            SIMD3<Float>(-12.0, 36.0, -20.0),
+            SIMD3<Float>(-18.0, 34.0, -18.0)
+         ]
+         let wrapped = elapsedSeconds.truncatingRemainder(dividingBy: driftLoop)
+         let u = (wrapped < 0.0 ? wrapped + driftLoop : wrapped) / driftLoop
+         return CameraPose(
+            eye: catmullRom(points: driftEyes, u: u, closed: true),
+            target: catmullRom(points: driftTargets, u: u, closed: true),
+            fovDegrees: 34.0
+         )
+
+      case .coastalApproach:
+         let coastalLoop: Float = 88.0
+         let coastalEyes: [SIMD3<Float>] = [
+            SIMD3<Float>(-42.0, 19.0, 224.0),
+            SIMD3<Float>(-14.0, 22.0, 168.0),
+            SIMD3<Float>(18.0, 29.0, 124.0),
+            SIMD3<Float>(74.0, 44.0, 98.0),
+            SIMD3<Float>(124.0, 54.0, 44.0),
+            SIMD3<Float>(92.0, 48.0, -68.0),
+            SIMD3<Float>(-34.0, 52.0, -124.0),
+            SIMD3<Float>(-126.0, 36.0, 32.0),
+            SIMD3<Float>(-98.0, 24.0, 164.0)
+         ]
+         let coastalTargets: [SIMD3<Float>] = [
+            SIMD3<Float>(-4.0, 32.0, -18.0),
+            SIMD3<Float>(-2.0, 34.0, -20.0),
+            SIMD3<Float>(2.0, 38.0, -22.0),
+            SIMD3<Float>(4.0, 36.0, -20.0),
+            SIMD3<Float>(0.0, 34.0, -22.0),
+            SIMD3<Float>(-6.0, 34.0, -24.0),
+            SIMD3<Float>(-10.0, 34.0, -20.0),
+            SIMD3<Float>(-14.0, 32.0, -18.0),
+            SIMD3<Float>(-8.0, 32.0, -18.0)
+         ]
+         let wrapped = elapsedSeconds.truncatingRemainder(dividingBy: coastalLoop)
+         let u = (wrapped < 0.0 ? wrapped + coastalLoop : wrapped) / coastalLoop
+         let eye = catmullRom(points: coastalEyes, u: u, closed: true)
+         let target = catmullRom(points: coastalTargets, u: u, closed: true)
+         let lowFactor = min(1.0, max(0.0, (44.0 - eye.y) / 24.0))
+         return CameraPose(eye: eye, target: target, fovDegrees: 36.0 + lowFactor * 5.0)
+
+      case .flythrough, .autoShowcase:
          let wrapped = elapsedSeconds.truncatingRemainder(dividingBy: Self.loopDurationSeconds)
          let u = (wrapped < 0.0 ? wrapped + Self.loopDurationSeconds : wrapped) / Self.loopDurationSeconds
          let eye = catmullRom(points: Self.flythroughEyes, u: u, closed: true)
@@ -1392,6 +1567,17 @@ public enum MetropolisSceneMath {
    }
 
    // MARK: - Dynamic Telemetry-to-Hero Citadel Mapping
+
+   /// Base slot index (`10`) reserved for fixed satellite water parcels (`10..16`).
+   public static let satelliteSlotBaseIndex: Int = HardwareScaleConstants.satelliteSlotBase
+
+   /// Fixed world-space anchor coordinates for the 7 outer-ring satellite water parcels.
+   public static var satelliteAnchorPositions: [SIMD3<Float>] {
+      HardwareScaleConstants.satelliteOffsets
+   }
+
+   /// Multiplier encoding satellite parcel index (`1..7`) into ribbon `laneType` without altering the 48-byte stride.
+   public static let satelliteRouteLaneStride: Float = 10.0
 
    /// Logarithmic hardware scaling weights, baseline tower dimensions, and satellite pavilion layout constants.
    private enum HardwareScaleConstants {
@@ -1470,6 +1656,9 @@ public enum MetropolisSceneMath {
       ]
    }
 
+   /// Fixed world-space water parcel anchor positions for the 7 organic satellite pavilions (`parcelIdx` 0..6).
+   public static let satelliteAnchors: [SIMD3<Float>] = HardwareScaleConstants.satelliteOffsets
+
    /// Computes logarithmic architectural height and footprint scales from machine hardware specs (RAM, CPU cores, GPU VRAM).
    public static func computeHardwareScale(for node: NodeTelemetry?) -> (heightScale: Float, footprintScale: Float) {
       guard let node else {
@@ -1527,7 +1716,10 @@ public enum MetropolisSceneMath {
 
    /// Dynamically maps a live `VigiliaSnapshot` strictly to real fleet nodes (local host + actual `snapshot.peers`)
    /// plus real active T3 workstreams / LLM service pavilions — ZERO visual-filler or phantom placeholder towers.
-   public static func bindHeroCitadels(from snapshot: VigiliaSnapshot) -> [HeroCitadelBinding] {
+   public static func bindHeroCitadels(
+      from snapshot: VigiliaSnapshot,
+      lifecycleManager: SatelliteLifecycleManager? = nil
+   ) -> [HeroCitadelBinding] {
       var bindings: [HeroCitadelBinding] = []
 
       let local = snapshot.localNode
@@ -1636,6 +1828,11 @@ public enum MetropolisSceneMath {
                hddActivity: peerHw.hddActivity
             )
          )
+      }
+
+      if let lifecycleManager {
+         lifecycleManager.appendParcelBindings(to: &bindings, redacted: snapshot.redacted)
+         return bindings
       }
 
       var satIdx = 0
@@ -2592,7 +2789,11 @@ public enum MetropolisSceneMath {
             continue
          }
          if target.slotIndex >= HardwareScaleConstants.satelliteSlotBase {
-            let laneType: Float = target.tone == .amber ? RouteConstants.laneAmberOrCongested : RouteConstants.lanePrimary
+            let baseLane: Float = target.tone == .amber ? RouteConstants.laneAmberOrCongested : RouteConstants.lanePrimary
+            let parcelIdx = target.satelliteParcelIndex >= 0
+               ? target.satelliteParcelIndex
+               : max(0, min(SatelliteLifecycleManager.Constants.parcelCount - 1, target.slotIndex - HardwareScaleConstants.satelliteSlotBase))
+            let encodedLane = baseLane + Self.satelliteRouteLaneStride * Float(parcelIdx + 1)
             routes.append(
                sampleSoftLinkRoute(
                   from: local,
@@ -2601,7 +2802,7 @@ public enum MetropolisSceneMath {
                   endY: target.height * RouteConstants.satEndHeightRatio,
                   archHeight: RouteConstants.satArchHeight,
                   width: RouteConstants.satWidth,
-                  laneType: laneType,
+                  laneType: encodedLane,
                   congested: false,
                   tag: "sat"
                )

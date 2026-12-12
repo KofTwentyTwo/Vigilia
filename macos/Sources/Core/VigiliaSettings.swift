@@ -80,6 +80,12 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
    public static let standardFps = 60
    /// Eco / laptop battery-saving frame rate.
    public static let ecoFps = 30
+   /// Minimum allowed camera speed multiplier.
+   public static let minCameraSpeed: Float = 0.25
+   /// Default camera speed multiplier.
+   public static let defaultCameraSpeed: Float = 1.0
+   /// Maximum allowed camera speed multiplier.
+   public static let maxCameraSpeed: Float = 2.5
    /// Canonical bundle identifier used for `ScreenSaverDefaults`.
    public static let moduleIdentifier = "com.koftwentytwo.vigilia.saver"
 
@@ -101,6 +107,10 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
    public var targetFps: Int
    /// Enables synthetic fleet Demo Mode preview without requiring a live daemon.
    public var demoMode: Bool
+   /// Selected camera fly-around trajectory style (including Apple TV Aerial flyover presets).
+   public var cameraMode: MetropolisCameraMode
+   /// Camera motion speed multiplier in `[0.25, 2.5]`.
+   public var cameraSpeed: Float
 
    /// Creates a `VigiliaSettings` configuration with validated values.
    public init(
@@ -112,7 +122,9 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
       multiMonitorMode: MultiMonitorMode = .roleAware,
       daemonUrl: String = VigiliaSettings.defaultDaemonURL,
       targetFps: Int = VigiliaSettings.standardFps,
-      demoMode: Bool = false
+      demoMode: Bool = false,
+      cameraMode: MetropolisCameraMode = .flythrough,
+      cameraSpeed: Float = VigiliaSettings.defaultCameraSpeed
    ) {
       self.paletteId = paletteId
       self.hudDensity = hudDensity
@@ -123,6 +135,16 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
       self.daemonUrl = Self.sanitizedDaemonURL(daemonUrl)
       self.targetFps = Self.sanitizedTargetFps(targetFps)
       self.demoMode = demoMode
+      self.cameraMode = cameraMode
+      self.cameraSpeed = Self.sanitizedCameraSpeed(cameraSpeed)
+   }
+
+   /// Clamps a user-configured camera speed multiplier into `[0.25, 2.5]`.
+   public static func sanitizedCameraSpeed(_ raw: Float) -> Float {
+      guard raw.isFinite, raw > 0.0 else {
+         return Self.defaultCameraSpeed
+      }
+      return min(Self.maxCameraSpeed, max(Self.minCameraSpeed, raw))
    }
 
    /// Normalizes and validates a user-entered daemon URL.
@@ -168,6 +190,8 @@ public struct VigiliaSettingsStore: Sendable {
       static let daemonUrl = "vigilia.daemonUrl"
       static let targetFps = "vigilia.targetFps"
       static let demoMode = "vigilia.demoMode"
+      static let cameraMode = "vigilia.cameraMode"
+      static let cameraSpeed = "vigilia.cameraSpeed"
    }
 
    private let suiteName: String?
@@ -192,6 +216,9 @@ public struct VigiliaSettingsStore: Sendable {
       let daemonUrl = store.string(forKey: Keys.daemonUrl) ?? VigiliaSettings.defaultDaemonURL
       let storedFps = store.object(forKey: Keys.targetFps) as? Int ?? VigiliaSettings.standardFps
       let demoMode = store.bool(forKey: Keys.demoMode)
+      let cameraRaw = store.string(forKey: Keys.cameraMode) ?? MetropolisCameraMode.flythrough.rawValue
+      let cameraMode = MetropolisCameraMode(rawValue: cameraRaw) ?? .flythrough
+      let storedSpeed = (store.object(forKey: Keys.cameraSpeed) as? NSNumber)?.floatValue ?? VigiliaSettings.defaultCameraSpeed
 
       return VigiliaSettings(
          paletteId: palette,
@@ -202,7 +229,9 @@ public struct VigiliaSettingsStore: Sendable {
          multiMonitorMode: monitorMode,
          daemonUrl: daemonUrl,
          targetFps: storedFps,
-         demoMode: demoMode
+         demoMode: demoMode,
+         cameraMode: cameraMode,
+         cameraSpeed: storedSpeed
       )
    }
 
@@ -218,6 +247,8 @@ public struct VigiliaSettingsStore: Sendable {
       store.set(VigiliaSettings.sanitizedDaemonURL(settings.daemonUrl), forKey: Keys.daemonUrl)
       store.set(VigiliaSettings.sanitizedTargetFps(settings.targetFps), forKey: Keys.targetFps)
       store.set(settings.demoMode, forKey: Keys.demoMode)
+      store.set(settings.cameraMode.rawValue, forKey: Keys.cameraMode)
+      store.set(VigiliaSettings.sanitizedCameraSpeed(settings.cameraSpeed), forKey: Keys.cameraSpeed)
       store.synchronize()
    }
 

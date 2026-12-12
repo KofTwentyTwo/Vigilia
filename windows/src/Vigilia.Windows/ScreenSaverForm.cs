@@ -41,6 +41,7 @@ internal sealed class ScreenSaverForm : Form
    private DisplaySpanViewport _displaySpan;
    private CyberdeckPalette _palette;
    private MetropolisCameraMode _cameraMode;
+   private float _cameraSpeed;
    private HudDensityPreset _hudDensity;
    private bool _showBuildingCallouts;
    private bool _showFpsCounter;
@@ -75,7 +76,8 @@ internal sealed class ScreenSaverForm : Form
       MetropolisCameraMode? initialCameraMode = null,
       HudDensityPreset initialHudDensity = HudDensityPreset.MissionControl,
       bool showBuildingCallouts = true,
-      bool showFpsCounter = false)
+      bool showFpsCounter = false,
+      float initialCameraSpeed = VigiliaSettings.DefaultCameraSpeed)
    {
       _telemetryClient = telemetryClient;
       _launchMode = launchMode;
@@ -93,6 +95,7 @@ internal sealed class ScreenSaverForm : Form
       _fontFamilyName = fontFamilyName;
       _requestExit = requestExit;
       _cameraMode = initialCameraMode ?? (role == MonitorRole.Secondary ? MetropolisCameraMode.GrandAerial : MetropolisCameraMode.Flythrough);
+      _cameraSpeed = Math.Clamp(initialCameraSpeed, VigiliaSettings.MinCameraSpeed, VigiliaSettings.MaxCameraSpeed);
 
       BackColor = s_backgroundColor;
       SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
@@ -347,7 +350,8 @@ internal sealed class ScreenSaverForm : Form
             displaySpan: state.DisplaySpan,
             hudDensity: state.HudDensity,
             showBuildingCallouts: state.ShowBuildingCallouts,
-            showFpsCounter: state.ShowFpsCounter);
+            showFpsCounter: state.ShowFpsCounter,
+            cameraSpeed: state.CameraSpeed);
 
          if(_ecoPacing && !_stopRenderLoop)
          {
@@ -371,6 +375,7 @@ internal sealed class ScreenSaverForm : Form
          var state = new RenderStateSnapshot(
             _palette,
             _cameraMode,
+            _cameraSpeed,
             _hudDensity,
             _showBuildingCallouts,
             _showFpsCounter,
@@ -442,6 +447,26 @@ internal sealed class ScreenSaverForm : Form
             case Keys.NumPad3:
                _cameraMode = MetropolisCameraMode.CanyonDive;
                break;
+            case Keys.D4:
+            case Keys.NumPad4:
+               _cameraMode = MetropolisCameraMode.AerialSlowDrift;
+               break;
+            case Keys.D5:
+            case Keys.NumPad5:
+               _cameraMode = MetropolisCameraMode.CoastalApproach;
+               break;
+            case Keys.D6:
+            case Keys.NumPad6:
+               _cameraMode = MetropolisCameraMode.AutoShowcase;
+               break;
+            case Keys.OemMinus:
+            case Keys.Subtract:
+               _cameraSpeed = Math.Clamp(_cameraSpeed - 0.25f, VigiliaSettings.MinCameraSpeed, VigiliaSettings.MaxCameraSpeed);
+               break;
+            case Keys.Oemplus:
+            case Keys.Add:
+               _cameraSpeed = Math.Clamp(_cameraSpeed + 0.25f, VigiliaSettings.MinCameraSpeed, VigiliaSettings.MaxCameraSpeed);
+               break;
             case Keys.T:
                _palette = _palette.Next();
                break;
@@ -478,6 +503,8 @@ internal sealed class ScreenSaverForm : Form
       lock(_stateLock)
       {
          _palette = CyberdeckPalette.Resolve(updated.PaletteId);
+         _cameraMode = updated.ResolvedCameraMode;
+         _cameraSpeed = updated.NormalizedCameraSpeed;
          _hudDensity = updated.ResolvedHudDensity;
          _showBuildingCallouts = updated.ShowBuildingCallouts;
          _showFpsCounter = updated.ShowFpsCounter;
@@ -517,13 +544,15 @@ internal sealed class ScreenSaverForm : Form
    {
       string paletteName;
       string cameraName;
+      float speed;
       lock(_stateLock)
       {
          paletteName = _palette.Name;
-         cameraName = _cameraMode.ToString();
+         cameraName = VigiliaSettings.FormatCameraModeTag(_cameraMode);
+         speed = _cameraSpeed;
       }
 
-      Text = $"Vigilia — Live Fleet Monitor · {paletteName} · {cameraName}  (C Settings · F11 Fullscreen · 1/2/3 Cam · T Theme · H HUD)";
+      Text = $"Vigilia — Live Fleet Monitor · {paletteName} · {cameraName} {speed:0.##}×  (C Settings · F11 Fullscreen · 1-6 Cam · -/+ Speed · T Theme · H HUD)";
    }
 
    /// <summary>
@@ -532,6 +561,7 @@ internal sealed class ScreenSaverForm : Form
    private readonly record struct RenderStateSnapshot(
       CyberdeckPalette Palette,
       MetropolisCameraMode CameraMode,
+      float CameraSpeed,
       HudDensityPreset HudDensity,
       bool ShowBuildingCallouts,
       bool ShowFpsCounter,

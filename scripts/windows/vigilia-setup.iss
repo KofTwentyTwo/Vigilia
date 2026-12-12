@@ -2,10 +2,10 @@
 ; Per-user unprivileged installation (zero UAC admin prompt required)
 
 #ifndef MyAppVersion
-   #define MyAppVersion "0.5.0"
+   #define MyAppVersion "0.6.0"
 #endif
 #ifndef StageDir
-   #define StageDir "..\..\dist\vigilia-0.5.0-win-x64"
+   #define StageDir "..\..\dist\vigilia-0.6.0-win-x64"
 #endif
 #ifndef OutputDir
    #define OutputDir "..\..\dist"

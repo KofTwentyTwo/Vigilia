@@ -212,10 +212,11 @@ struct VigiliaCoreTests {
 
       // Verify all camera modes stay at sweeping architectural distances clear of every hero citadel & viaduct pier
       for mode in MetropolisCameraMode.allCases {
+         let minAltitude: Float = (mode == .coastalApproach || mode == .autoShowcase) ? 14.0 : 28.0
          for step in 0..<64 {
             let t = Float(step)
             let pose = MetropolisSceneMath.cameraPose(at: t, mode: mode)
-            #expect(pose.eye.y >= 28.0)
+            #expect(pose.eye.y >= minAltitude)
             for hero in MetropolisSceneMath.heroAnchors {
                let horizDist = hypot(pose.eye.x - hero.position.x, pose.eye.z - hero.position.z)
                #expect(horizDist > hero.exclusionRadius + 18.0)
@@ -860,5 +861,106 @@ struct VigiliaCoreTests {
          let isClearAboveRoof = v.positionAndBldId.y >= maxSiloWallY + 0.10
          #expect(isMainRoof || isClearBelowRoof || isClearAboveRoof)
       }
+   }
+
+   @Test("SatelliteLifecycleManager surges active threads, keeps stable parcels, decays in 3 stages, and re-awakens in place")
+   func organicSatelliteLifecycleAndDecay() {
+      let manager = SatelliteLifecycleManager()
+      let now = Date(timeIntervalSince1970: 1_797_100_000)
+      let thread = ThreadSummary(
+         threadId: "thr-mac-1",
+         title: "Metal 3 Shaders",
+         project: "Vigilia",
+         branch: "main",
+         status: "running",
+         provider: "anthropic",
+         model: "claude-opus-4",
+         activeSubagents: 1,
+         updatedAt: "2026-12-12T18:00:00Z"
+      )
+      let local = NodeTelemetry(
+         id: "grogu", label: "GROGU", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 30.0, ramPercent: 40.0, ramUsedGb: 51.2, ramTotalGb: 128.0,
+         gpuPercent: 20.0, activeAgents: 1, sparkline: []
+      )
+      let activeSnap = VigiliaSnapshot(
+         generatedAt: "2026-12-12T18:00:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: true,
+         localNode: local,
+         peers: [],
+         mission: MissionSpotlight(headline: "Organic Lifecycle", headlineSource: .template, idleSeconds: 0, activeThreads: [thread], recentCompleted: []),
+         opsStream: []
+      )
+      let emptySnap = VigiliaSnapshot(
+         generatedAt: "2026-12-12T18:01:00Z",
+         mode: .activeOps,
+         redacted: false,
+         demo: true,
+         localNode: local,
+         peers: [],
+         mission: MissionSpotlight(headline: "Idle", headlineSource: .template, idleSeconds: 10, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+
+      manager.update(snapshot: activeSnap, dt: 0.0, now: now, redacted: false)
+      guard let parcel = manager.parcels.first(where: { $0.entityKey == "thread:thr-mac-1" }) else {
+         Issue.record("Expected satellite parcel to spawn for active thread")
+         return
+      }
+      let assignedSlot = parcel.parcelIndex
+      #expect(parcel.phase == .emerging)
+      #expect(parcel.sinkOffsetY < 0.0)
+
+      for i in 1...60 {
+         manager.update(snapshot: activeSnap, dt: 0.1, now: now.addingTimeInterval(Double(i) * 0.1), redacted: false)
+      }
+      #expect(manager.parcels[assignedSlot].phase == .active)
+      #expect(manager.parcels[assignedSlot].powerLevel > 0.98)
+
+      for i in 1...24 {
+         manager.update(snapshot: emptySnap, dt: 0.5, now: now.addingTimeInterval(6.0 + Double(i) * 0.5), redacted: false)
+      }
+      #expect(manager.parcels[assignedSlot].phase == .weathering)
+      #expect(manager.parcels[assignedSlot].decayFactor > 0.15)
+      #expect(manager.parcels[assignedSlot].calloutOpacity == 0.0)
+
+      for i in 1...48 {
+         manager.update(snapshot: emptySnap, dt: 0.5, now: now.addingTimeInterval(18.0 + Double(i) * 0.5), redacted: false)
+      }
+      #expect(manager.parcels[assignedSlot].phase == .submerging)
+      #expect(manager.parcels[assignedSlot].sinkOffsetY < -1.0)
+
+      // Re-awaken same thread in place
+      for i in 1...60 {
+         manager.update(snapshot: activeSnap, dt: 0.1, now: now.addingTimeInterval(42.0 + Double(i) * 0.1), redacted: false)
+      }
+      #expect(manager.parcels[assignedSlot].phase == .active)
+      #expect(manager.parcels[assignedSlot].decayFactor < 0.05)
+   }
+
+   @Test("CalloutOcclusionSolver hides rear building labels behind taller foreground skyscrapers and camera speed clamps cleanly")
+   func calloutOcclusionAndCameraSpeedSanitization() {
+      let front = HeroCitadelBinding(
+         slotIndex: 0, shaderRole: 1.0, position: SIMD3<Float>(0.0, 0.0, 0.0),
+         height: 90.0, spireTop: 100.0, radius: 12.0,
+         displayName: "FRONT", metricsSummary: "CPU 40%", tone: .primary,
+         normalizedLoad: 0.4, isOffline: false, isStandby: false, isBottlenecked: false
+      )
+      let rear = HeroCitadelBinding(
+         slotIndex: 1, shaderRole: 2.0, position: SIMD3<Float>(0.0, 0.0, -60.0),
+         height: 34.0, spireTop: 42.0, radius: 7.0,
+         displayName: "REAR", metricsSummary: "CPU 20%", tone: .accent,
+         normalizedLoad: 0.2, isOffline: false, isStandby: false, isBottlenecked: false
+      )
+      let bindings = [front, rear]
+      #expect(CalloutOcclusionSolver.isBuildingOccluded(cameraEye: SIMD3<Float>(0.0, 40.0, 95.0), bindings: bindings, targetIndex: 0) == false)
+      #expect(CalloutOcclusionSolver.isBuildingOccluded(cameraEye: SIMD3<Float>(0.0, 40.0, 95.0), bindings: bindings, targetIndex: 1) == true)
+      #expect(CalloutOcclusionSolver.isBuildingOccluded(cameraEye: SIMD3<Float>(80.0, 45.0, 30.0), bindings: bindings, targetIndex: 1) == false)
+
+      #expect(VigiliaSettings.sanitizedCameraSpeed(0.01) == VigiliaSettings.minCameraSpeed)
+      #expect(VigiliaSettings.sanitizedCameraSpeed(9.0) == VigiliaSettings.maxCameraSpeed)
+      #expect(VigiliaSettings.sanitizedCameraSpeed(.nan) == VigiliaSettings.defaultCameraSpeed)
    }
 }

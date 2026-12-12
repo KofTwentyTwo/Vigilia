@@ -227,7 +227,12 @@ public enum DemoSnapshotGenerator {
             + sin(elapsedSeconds * Constants.lrRamFreq) * Constants.lrRamAmp
       )
 
-      let timestamp = ISO8601DateFormatter().string(from: Date())
+      let nowDate = Date()
+      let isoFmt = ISO8601DateFormatter()
+      let timestamp = isoFmt.string(from: nowDate)
+      let doneStamp1 = isoFmt.string(from: nowDate.addingTimeInterval(-3.0))
+      let doneStamp2 = isoFmt.string(from: nowDate.addingTimeInterval(-22.0))
+      let doneStamp3 = isoFmt.string(from: nowDate.addingTimeInterval(-35.0))
 
       let ioScale: Double = spike ? Constants.spikeIoMultiplier : 1.0
       let workstation = NodeTelemetry(
@@ -446,10 +451,9 @@ public enum DemoSnapshotGenerator {
             )
          ],
          recentCompleted: [
-            CompletedTask(title: "Validated Metal 3 4x MSAA HDR Bloom & Planar Reflection Pipeline", project: "Vigilia", completedAt: timestamp),
-            CompletedTask(title: "Passed 142 Rust Telemetry Bus Protocol Invariants", project: "Vigilia", completedAt: timestamp),
-            CompletedTask(title: "Synchronized Windows Direct3D & macOS Optical Docking Ports", project: "Vigilia", completedAt: timestamp),
-            CompletedTask(title: "Verified Zero Z-Fighting Architectural Mesh & fwidth Anti-Aliasing", project: "Vigilia", completedAt: timestamp)
+            CompletedTask(threadId: "demo-done-1", title: "Validated Metal 3 4x MSAA HDR Bloom & Planar Reflection Pipeline", project: "Vigilia", completedAt: doneStamp1),
+            CompletedTask(threadId: "demo-done-2", title: "Passed 142 Rust Telemetry Bus Protocol Invariants", project: "Vigilia", completedAt: doneStamp2),
+            CompletedTask(threadId: "demo-done-3", title: "Synchronized Windows Direct3D & macOS Optical Docking Ports", project: "FleetWatch", completedAt: doneStamp3)
          ]
       )
 

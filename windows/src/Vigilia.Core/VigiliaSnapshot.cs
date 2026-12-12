@@ -193,6 +193,7 @@ public sealed record VigiliaSnapshot
       {
          list.Add(completed[i] with
          {
+            ThreadId = string.Format(CultureInfo.InvariantCulture, "completed-{0:D2}", i + 1),
             Title = string.Format(CultureInfo.InvariantCulture, "Completed Task #{0:D2}", i + 1),
             Project = "WORKSPACE",
          });

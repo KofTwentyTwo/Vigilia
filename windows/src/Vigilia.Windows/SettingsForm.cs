@@ -9,21 +9,21 @@ namespace Vigilia.Windows;
 internal sealed class SettingsForm : Form
 {
    private const int FormWidth = 640;
-   private const int FormHeight = 756;
+   private const int FormHeight = 816;
    private const int OuterMargin = 20;
    private const int CardWidth = FormWidth - (OuterMargin * 2);
-   private const int HeaderTitleY = 16;
-   private const int HeaderSubtitleY = 52;
-   private const int SectionGap = 14;
-   private const int SectionLabelHeight = 22;
-   private const int RowHeight = 54;
+   private const int HeaderTitleY = 14;
+   private const int HeaderSubtitleY = 48;
+   private const int SectionGap = 12;
+   private const int SectionLabelHeight = 20;
+   private const int RowHeight = 50;
    private const int CardPaddingX = 16;
    private const int ComboWidth = 236;
    private const int ComboHeight = 28;
    private const int SwatchGap = 10;
    private const int SwatchWidth = 48;
    private const int ToggleWidth = 82;
-   private const int FooterHeight = 62;
+   private const int FooterHeight = 60;
    private const int ButtonWidth = 96;
    private const int AboutButtonWidth = 128;
    private const int ButtonHeight = 32;
@@ -47,6 +47,8 @@ internal sealed class SettingsForm : Form
    private readonly Font _subtitleFont = new(PrimaryFontFamily, SubtitleFontSize, FontStyle.Regular);
 
    private readonly ComboBox _themeCombo;
+   private readonly ComboBox _cameraStyleCombo;
+   private readonly ComboBox _cameraSpeedCombo;
    private readonly ComboBox _hudDensityCombo;
    private readonly ComboBox _multiMonitorCombo;
    private readonly FluentToggleSwitch _calloutsToggle;
@@ -68,11 +70,11 @@ internal sealed class SettingsForm : Form
 
       AddHeader();
 
-      int cursorY = 86;
-      AddSectionHeading("Appearance", cursorY);
+      int cursorY = 80;
+      AddSectionHeading("Appearance & Camera", cursorY);
       cursorY += SectionLabelHeight + 4;
-      (_themeCombo, _hudDensityCombo, _multiMonitorCombo) = BuildAppearanceCard(currentSettings, cursorY);
-      cursorY += (RowHeight * 3) + SectionGap;
+      (_themeCombo, _cameraStyleCombo, _cameraSpeedCombo, _hudDensityCombo, _multiMonitorCombo) = BuildAppearanceCard(currentSettings, cursorY);
+      cursorY += (RowHeight * 5) + SectionGap;
 
       AddSectionHeading("Overlay & Privacy", cursorY);
       cursorY += SectionLabelHeight + 4;
@@ -94,6 +96,12 @@ internal sealed class SettingsForm : Form
       string paletteId = _themeCombo.SelectedItem is PaletteItem item
          ? item.Id
          : CyberdeckPalette.GibsonCobalt.Id;
+      MetropolisCameraMode cameraMode = _cameraStyleCombo.SelectedItem is CameraStyleItem camItem
+         ? camItem.Mode
+         : MetropolisCameraMode.Flythrough;
+      float cameraSpeed = _cameraSpeedCombo.SelectedItem is CameraSpeedItem speedItem
+         ? speedItem.Speed
+         : VigiliaSettings.DefaultCameraSpeed;
       HudDensityPreset hudPreset = _hudDensityCombo.SelectedItem is HudDensityItem densityItem
          ? densityItem.Preset
          : HudDensityPreset.MissionControl;
@@ -104,6 +112,8 @@ internal sealed class SettingsForm : Form
       return new VigiliaSettings
       {
          PaletteId = paletteId,
+         CameraStyle = VigiliaSettings.ToConfigValue(cameraMode),
+         CameraSpeed = cameraSpeed,
          HudDensity = VigiliaSettings.ToConfigValue(hudPreset),
          ShowBuildingCallouts = _calloutsToggle.Checked,
          ShowFpsCounter = _fpsCounterToggle.Checked,
@@ -200,20 +210,49 @@ internal sealed class SettingsForm : Form
    }
 
    /// <summary>
-   /// Builds the Appearance card with Theme (+ live color swatches), HUD Density, and Multi-Monitor selectors.
+   /// Builds the Appearance &amp; Camera card with Theme (+ swatches), Camera Style, Camera Speed, HUD Density, and Multi-Monitor selectors.
    /// </summary>
-   private (ComboBox Theme, ComboBox Hud, ComboBox Multi) BuildAppearanceCard(VigiliaSettings settings, int topY)
+   private (ComboBox Theme, ComboBox CameraStyle, ComboBox CameraSpeed, ComboBox Hud, ComboBox Multi) BuildAppearanceCard(VigiliaSettings settings, int topY)
    {
-      FluentCardPanel card = CreateCard(topY, rows: 3);
+      FluentCardPanel card = CreateCard(topY, rows: 5);
 
-      // Row 0: Color Theme + live swatch preview
-      AddRowText(card, 0, "Color theme", "Skyline palette and accent lighting", reserveWidth: ComboWidth + SwatchGap + SwatchWidth);
-      var resolved = CyberdeckPalette.Resolve(settings.PaletteId);
+      ComboBox themeCombo = AddThemeRow(card, rowIndex: 0, settings.PaletteId);
+      ComboBox cameraStyleCombo = AddCameraStyleRow(card, rowIndex: 1, settings.ResolvedCameraMode);
+      ComboBox cameraSpeedCombo = AddCameraSpeedRow(card, rowIndex: 2, settings.NormalizedCameraSpeed);
+
+      AddRowText(card, 3, "HUD density", "Telemetry overlay detail over the 3D skyline");
+      ComboBox hudCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (RowHeight * 3) + 11, ComboWidth);
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.MissionControl, "Mission Control (Full)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Compact, "Compact (Slim)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Cinematic, "Cinematic (Callouts Only)"));
+      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Pure3D, "Pure 3D (No HUD)"));
+      SelectHudDensityItem(hudCombo, settings.ResolvedHudDensity);
+      card.Controls.Add(hudCombo);
+
+      AddRowText(card, 4, "Multi-monitor layout", "Span one panoramic scene or repeat per screen");
+      ComboBox multiCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (RowHeight * 4) + 11, ComboWidth);
+      multiCombo.Items.Add("Unified Panoramic Span");
+      multiCombo.Items.Add("Mirror Per Monitor");
+      multiCombo.SelectedIndex = settings.IsMirrorMode ? SecondaryOptionIndex : DefaultOptionIndex;
+      card.Controls.Add(multiCombo);
+
+      Controls.Add(card);
+      return (themeCombo, cameraStyleCombo, cameraSpeedCombo, hudCombo, multiCombo);
+   }
+
+   /// <summary>
+   /// Adds the color theme drop-down and live three-dot palette swatch preview to a Fluent card row.
+   /// </summary>
+   private ComboBox AddThemeRow(FluentCardPanel card, int rowIndex, string paletteId)
+   {
+      int baseY = rowIndex * RowHeight;
+      AddRowText(card, rowIndex, "Color theme", "Skyline palette and accent lighting", reserveWidth: ComboWidth + SwatchGap + SwatchWidth);
+      var resolved = CyberdeckPalette.Resolve(paletteId);
       var swatch = new PaletteSwatchPreview(_palette, resolved)
       {
-         Location = new Point(CardWidth - CardPaddingX - ComboWidth - SwatchGap - SwatchWidth, 18),
+         Location = new Point(CardWidth - CardPaddingX - ComboWidth - SwatchGap - SwatchWidth, baseY + 16),
       };
-      ComboBox themeCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, 12, ComboWidth);
+      ComboBox themeCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, baseY + 11, ComboWidth);
       foreach(CyberdeckPalette p in CyberdeckPalette.All)
       {
          themeCombo.Items.Add(new PaletteItem(p.Id, p.Name));
@@ -229,27 +268,42 @@ internal sealed class SettingsForm : Form
       };
       card.Controls.Add(swatch);
       card.Controls.Add(themeCombo);
+      return themeCombo;
+   }
 
-      // Row 1: HUD Density
-      AddRowText(card, 1, "HUD density", "Telemetry overlay detail over the 3D skyline");
-      ComboBox hudCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, RowHeight + 12, ComboWidth);
-      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.MissionControl, "Mission Control (Full)"));
-      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Compact, "Compact (Slim)"));
-      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Cinematic, "Cinematic (Callouts Only)"));
-      hudCombo.Items.Add(new HudDensityItem(HudDensityPreset.Pure3D, "Pure 3D (No HUD)"));
-      SelectHudDensityItem(hudCombo, settings.ResolvedHudDensity);
-      card.Controls.Add(hudCombo);
+   /// <summary>
+   /// Adds the camera fly-around style selector (including Apple TV Aerial and Auto Showcase modes) to a Fluent card row.
+   /// </summary>
+   private ComboBox AddCameraStyleRow(FluentCardPanel card, int rowIndex, MetropolisCameraMode currentMode)
+   {
+      AddRowText(card, rowIndex, "Camera style", "Fly-around choreography including Apple TV Aerial");
+      ComboBox combo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (rowIndex * RowHeight) + 11, ComboWidth);
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.Flythrough, "Cinematic Flythrough"));
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.GrandAerial, "Grand Aerial Orbit"));
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.CanyonDive, "Low Canyon Dive"));
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.AerialSlowDrift, "Apple TV Aerial Drift"));
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.CoastalApproach, "Apple TV Coastal Approach"));
+      combo.Items.Add(new CameraStyleItem(MetropolisCameraMode.AutoShowcase, "Auto Showcase (All Styles)"));
+      SelectCameraStyleItem(combo, currentMode);
+      card.Controls.Add(combo);
+      return combo;
+   }
 
-      // Row 2: Multi-Monitor Layout
-      AddRowText(card, 2, "Multi-monitor layout", "Span one panoramic scene or repeat per screen");
-      ComboBox multiCombo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (RowHeight * 2) + 12, ComboWidth);
-      multiCombo.Items.Add("Unified Panoramic Span");
-      multiCombo.Items.Add("Mirror Per Monitor");
-      multiCombo.SelectedIndex = settings.IsMirrorMode ? SecondaryOptionIndex : DefaultOptionIndex;
-      card.Controls.Add(multiCombo);
-
-      Controls.Add(card);
-      return (themeCombo, hudCombo, multiCombo);
+   /// <summary>
+   /// Adds the camera motion speed preset selector to a Fluent card row.
+   /// </summary>
+   private ComboBox AddCameraSpeedRow(FluentCardPanel card, int rowIndex, float currentSpeed)
+   {
+      AddRowText(card, rowIndex, "Camera speed", "Adjust orbit and flyover motion pace");
+      ComboBox combo = CreateFluentCombo(CardWidth - CardPaddingX - ComboWidth, (rowIndex * RowHeight) + 11, ComboWidth);
+      combo.Items.Add(new CameraSpeedItem(0.35f, "Serene (0.35× · Apple TV)"));
+      combo.Items.Add(new CameraSpeedItem(0.65f, "Relaxed (0.65×)"));
+      combo.Items.Add(new CameraSpeedItem(1.00f, "Normal (1.0×)"));
+      combo.Items.Add(new CameraSpeedItem(1.50f, "Brisk (1.5×)"));
+      combo.Items.Add(new CameraSpeedItem(2.00f, "Dynamic (2.0×)"));
+      SelectCameraSpeedItem(combo, currentSpeed);
+      card.Controls.Add(combo);
+      return combo;
    }
 
    /// <summary>
@@ -496,6 +550,74 @@ internal sealed class SettingsForm : Form
       {
          combo.SelectedIndex = DefaultOptionIndex;
       }
+   }
+
+   /// <summary>
+   /// Selects the camera style combo item matching <paramref name="mode"/>.
+   /// </summary>
+   private static void SelectCameraStyleItem(ComboBox combo, MetropolisCameraMode mode)
+   {
+      for(int i = 0; i < combo.Items.Count; i++)
+      {
+         if(combo.Items[i] is CameraStyleItem item && item.Mode == mode)
+         {
+            combo.SelectedIndex = i;
+            return;
+         }
+      }
+
+      if(combo.Items.Count > 0)
+      {
+         combo.SelectedIndex = DefaultOptionIndex;
+      }
+   }
+
+   /// <summary>
+   /// Selects the camera speed preset item closest to <paramref name="speed"/>.
+   /// </summary>
+   private static void SelectCameraSpeedItem(ComboBox combo, float speed)
+   {
+      int bestIndex = DefaultOptionIndex;
+      float bestDelta = float.MaxValue;
+      for(int i = 0; i < combo.Items.Count; i++)
+      {
+         if(combo.Items[i] is CameraSpeedItem item)
+         {
+            float delta = MathF.Abs(item.Speed - speed);
+            if(delta < bestDelta)
+            {
+               bestDelta = delta;
+               bestIndex = i;
+            }
+         }
+      }
+
+      if(combo.Items.Count > 0)
+      {
+         combo.SelectedIndex = bestIndex;
+      }
+   }
+
+   /// <summary>
+   /// Represents a selectable camera style entry in the Camera Style drop-down list.
+   /// </summary>
+   private sealed record CameraStyleItem(MetropolisCameraMode Mode, string DisplayName)
+   {
+      /// <summary>
+      /// Returns the human-readable camera style name for display inside the combo box.
+      /// </summary>
+      public override string ToString() => DisplayName;
+   }
+
+   /// <summary>
+   /// Represents a selectable camera speed preset entry in the Camera Speed drop-down list.
+   /// </summary>
+   private sealed record CameraSpeedItem(float Speed, string DisplayName)
+   {
+      /// <summary>
+      /// Returns the human-readable camera speed label for display inside the combo box.
+      /// </summary>
+      public override string ToString() => DisplayName;
    }
 
    /// <summary>

@@ -291,7 +291,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
          return
       }
       metropolisRenderer.useSharedClock = !isPreview
-      metropolisRenderer.cameraMode = .flythrough
+      metropolisRenderer.cameraMode = settings.cameraMode
 
       addSubview(surface)
       self.metalView = surface
@@ -414,7 +414,7 @@ public final class VigiliaScreenSaverView: ScreenSaverView {
       lastResolvedScreenCount = screens.count
       lastResolvedWindowFrame = window?.frame ?? .zero
 
-      renderer.cameraMode = .flythrough
+      renderer.cameraMode = settings.cameraMode
       renderer.useSharedClock = !isPreview
 
       let boundsW = Float(max(Constants.minBoundsDimension, bounds.width))

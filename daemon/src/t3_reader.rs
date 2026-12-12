@@ -27,11 +27,11 @@ const MAX_SEEN_ITEM_IDS: usize = 2_000;
 /// Maximum active threads returned per poll from `orchestration_v2_projection_runs`.
 const MAX_ACTIVE_THREADS_LIMIT: i64 = 8;
 
-/// Maximum candidate completed rows queried prior to title deduplication.
-const RECENT_COMPLETED_QUERY_LIMIT: i64 = 12;
+/// Maximum candidate completed rows queried prior to thread deduplication.
+const RECENT_COMPLETED_QUERY_LIMIT: i64 = 28;
 
-/// Maximum deduplicated recent completed tasks retained for Night Watch display.
-const MAX_RECENT_COMPLETED_TASKS: usize = 3;
+/// Maximum deduplicated recent completed tasks retained for Night Watch display and satellite parcel decay hydration.
+const MAX_RECENT_COMPLETED_TASKS: usize = 7;
 
 /// Column index for `turn_item_id` in `map_raw_item_row`.
 const COL_ITEM_ID: usize = 0;
@@ -74,12 +74,14 @@ const COL_RUN_STATUS: usize = 6;
 /// Column index for `r.provider` in `read_active_threads`.
 const COL_RUN_PROVIDER: usize = 7;
 
+/// Column index for `t.thread_id` in `read_recent_completed`.
+const COL_COMPLETED_THREAD_ID: usize = 0;
 /// Column index for `t.title` in `read_recent_completed`.
-const COL_COMPLETED_TITLE: usize = 0;
+const COL_COMPLETED_TITLE: usize = 1;
 /// Column index for `t.project_id` in `read_recent_completed`.
-const COL_COMPLETED_PROJECT_ID: usize = 1;
+const COL_COMPLETED_PROJECT_ID: usize = 2;
 /// Column index for `r.completed_at` in `read_recent_completed`.
-const COL_COMPLETED_AT: usize = 2;
+const COL_COMPLETED_AT: usize = 3;
 
 /// Discovered T3 Code peer link from `peer_environment_links`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,10 +459,10 @@ fn read_active_threads(conn: &Connection, projects: &HashMap<String, String>, su
 }
 
 /// Reads up to [`MAX_RECENT_COMPLETED_TASKS`] distinct recently completed tasks from `conn`,
-/// mapping project identifiers via `projects` and scrubbing titles.
+/// mapping project identifiers via `projects`, preserving `thread_id` for parcel continuity, and scrubbing titles.
 fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) -> rusqlite::Result<Vec<CompletedTask>> {
    let mut stmt = conn.prepare(
-      "SELECT t.title, t.project_id, r.completed_at \
+      "SELECT t.thread_id, t.title, t.project_id, r.completed_at \
        FROM orchestration_v2_projection_runs r \
        JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id \
        WHERE r.status = 'completed' \
@@ -471,11 +473,13 @@ fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) 
    )?;
 
    let rows = stmt.query_map([RECENT_COMPLETED_QUERY_LIMIT], |row| {
+      let thread_id: Option<String> = row.get(COL_COMPLETED_THREAD_ID)?;
       let title: Option<String> = row.get(COL_COMPLETED_TITLE)?;
       let project_id: Option<String> = row.get(COL_COMPLETED_PROJECT_ID)?;
       let completed_at: String = row.get(COL_COMPLETED_AT)?;
       let project = project_id.and_then(|p| projects.get(&p).cloned()).unwrap_or_else(|| "Workspace".to_owned());
       Ok(CompletedTask {
+         thread_id: thread_id.filter(|id| !id.trim().is_empty()),
          title: scrub_text(title.as_deref().unwrap_or("Completed task")),
          project,
          completed_at,
@@ -484,7 +488,11 @@ fn read_recent_completed(conn: &Connection, projects: &HashMap<String, String>) 
 
    let mut out = Vec::new();
    for task in rows.flatten() {
-      if !out.iter().any(|existing: &CompletedTask| existing.title == task.title) {
+      let is_dup = out.iter().any(|existing: &CompletedTask| match (&existing.thread_id, &task.thread_id) {
+         (Some(a), Some(b)) => a == b,
+         _ => existing.title == task.title,
+      });
+      if !is_dup {
          out.push(task);
          if out.len() >= MAX_RECENT_COMPLETED_TASKS {
             break;

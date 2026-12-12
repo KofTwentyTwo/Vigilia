@@ -459,16 +459,19 @@ pub fn generate_demo_snapshot(tick: u64) -> VigiliaSnapshot {
          ],
          recent_completed: vec![
             CompletedTask {
+               thread_id: Some("demo-done-1".to_owned()),
                title: "Finalize protocol/snapshot.v1.schema.json".to_owned(),
                project: "Vigilia".to_owned(),
                completed_at: now.clone(),
             },
             CompletedTask {
+               thread_id: Some("demo-done-2".to_owned()),
                title: "Always-on secret scrubber & fuzz corpus".to_owned(),
                project: "Vigilia".to_owned(),
                completed_at: now.clone(),
             },
             CompletedTask {
+               thread_id: Some("demo-done-3".to_owned()),
                title: "Tailscale label-to-IP peer resolver".to_owned(),
                project: "Vigilia".to_owned(),
                completed_at: now,

@@ -296,10 +296,13 @@ pub struct ThreadSummary {
    pub updated_at: String,
 }
 
-/// Recently completed T3 Code task shown in Night Watch mode.
+/// Recently completed T3 Code task shown in Night Watch mode and used to hydrate decaying satellite parcels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompletedTask {
+   /// Optional T3 Code thread identifier for stable parcel ownership across active and decaying phases.
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub thread_id: Option<String>,
    /// Scrubbed task/thread title.
    pub title: String,
    /// Project display name.
@@ -409,6 +412,7 @@ impl VigiliaSnapshot {
       }
 
       for (idx, task) in self.mission.recent_completed.iter_mut().enumerate() {
+         task.thread_id = Some(format!("completed-{:02}", idx + 1));
          task.title = format!("Completed Task #{:02}", idx + 1);
          "WORKSPACE".clone_into(&mut task.project);
       }
@@ -598,6 +602,7 @@ mod tests {
                updated_at: "2026-12-08T00:00:00Z".to_owned(),
             }],
             recent_completed: vec![CompletedTask {
+               thread_id: Some("t-done-1".to_owned()),
                title: "Deploy prod".to_owned(),
                project: "SecretRepo".to_owned(),
                completed_at: "2026-12-08T00:00:00Z".to_owned(),

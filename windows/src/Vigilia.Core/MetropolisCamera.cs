@@ -69,6 +69,79 @@ public static class MetropolisCamera
    private const float AerialHeightBobAmplitude = 8f;
    private const float AerialFieldOfViewDegrees = 43f;
 
+   /// <summary>
+   /// Duration in seconds of one full Apple TV Aerial slow horizon drift loop.
+   /// </summary>
+   public const float AerialDriftLoopSeconds = 96.0f;
+
+   /// <summary>
+   /// Duration in seconds of one full Apple TV Aerial coastal ocean approach loop.
+   /// </summary>
+   public const float CoastalApproachLoopSeconds = 88.0f;
+
+   /// <summary>
+   /// Duration in seconds per segment during automatic multi-style showcase rotation.
+   /// </summary>
+   public const float AutoShowcaseSegmentSeconds = 45.0f;
+
+   private const float AutoShowcaseBlendSeconds = 5.0f;
+   private const float AerialDriftFovDegrees = 34.0f;
+   private const float CoastalApproachMinFovDegrees = 36.0f;
+   private const float CoastalApproachFovBoostDegrees = 5.0f;
+   private const int AutoShowcaseModeCount = 5;
+
+   private static readonly Vector3[] s_aerialDriftEye =
+   [
+      new(-188f, 66f, 126f),
+      new(-108f, 74f, 152f),
+      new(-12f, 78f, 166f),
+      new(94f, 72f, 150f),
+      new(186f, 62f, 118f),
+      new(164f, 84f, -46f),
+      new(68f, 92f, -158f),
+      new(-74f, 88f, -152f),
+      new(-174f, 74f, -38f),
+   ];
+
+   private static readonly Vector3[] s_aerialDriftTarget =
+   [
+      new(-16f, 34f, -18f),
+      new(-6f, 36f, -20f),
+      new(0f, 38f, -20f),
+      new(8f, 36f, -22f),
+      new(14f, 34f, -20f),
+      new(4f, 36f, -22f),
+      new(-4f, 34f, -22f),
+      new(-12f, 36f, -20f),
+      new(-18f, 34f, -18f),
+   ];
+
+   private static readonly Vector3[] s_coastalApproachEye =
+   [
+      new(-42f, 19f, 224f),
+      new(-14f, 22f, 168f),
+      new(18f, 29f, 124f),
+      new(74f, 44f, 98f),
+      new(124f, 54f, 44f),
+      new(92f, 48f, -68f),
+      new(-34f, 52f, -124f),
+      new(-126f, 36f, 32f),
+      new(-98f, 24f, 164f),
+   ];
+
+   private static readonly Vector3[] s_coastalApproachTarget =
+   [
+      new(-4f, 32f, -18f),
+      new(-2f, 34f, -20f),
+      new(2f, 38f, -22f),
+      new(4f, 36f, -20f),
+      new(0f, 34f, -22f),
+      new(-6f, 34f, -24f),
+      new(-10f, 34f, -20f),
+      new(-14f, 32f, -18f),
+      new(-8f, 32f, -18f),
+   ];
+
    private static readonly Vector3 s_aerialTarget = new(-2f, 36f, -18f);
 
    private static readonly Vector3[] s_flythroughEye =
@@ -168,6 +241,63 @@ public static class MetropolisCamera
    /// <returns>The evaluated <see cref="CameraPose"/>.</returns>
    public static CameraPose GetPose(float elapsedSeconds, MetropolisCameraMode mode, MonitorRole role = MonitorRole.Primary)
    {
+      if(mode == MetropolisCameraMode.AutoShowcase)
+      {
+         return EvaluateAutoShowcase(elapsedSeconds, role);
+      }
+
+      return EvaluateSingleModePose(elapsedSeconds, mode, role);
+   }
+
+   /// <summary>
+   /// Smoothly cross-blends across all 5 cinematic camera paths on a 45-second cadence with zero hard cuts.
+   /// </summary>
+   private static CameraPose EvaluateAutoShowcase(float elapsedSeconds, MonitorRole role)
+   {
+      float positiveTime = elapsedSeconds >= 0f ? elapsedSeconds : 0f;
+      int segIndex = (int)MathF.Floor(positiveTime / AutoShowcaseSegmentSeconds);
+      float segLocal = positiveTime - (segIndex * AutoShowcaseSegmentSeconds);
+
+      MetropolisCameraMode current = ResolveShowcaseMode(segIndex);
+      CameraPose poseA = EvaluateSingleModePose(elapsedSeconds, current, role);
+
+      float blendStart = AutoShowcaseSegmentSeconds - AutoShowcaseBlendSeconds;
+      if(segLocal <= blendStart)
+      {
+         return poseA;
+      }
+
+      MetropolisCameraMode next = ResolveShowcaseMode(segIndex + 1);
+      CameraPose poseB = EvaluateSingleModePose(elapsedSeconds, next, role);
+      float rawT = Math.Clamp((segLocal - blendStart) / AutoShowcaseBlendSeconds, 0f, 1f);
+      float t = rawT * rawT * (3f - (2f * rawT));
+      return new CameraPose(
+         Vector3.Lerp(poseA.Eye, poseB.Eye, t),
+         Vector3.Lerp(poseA.Target, poseB.Target, t),
+         poseA.FieldOfViewDegrees + ((poseB.FieldOfViewDegrees - poseA.FieldOfViewDegrees) * t));
+   }
+
+   /// <summary>
+   /// Maps a showcase segment index to a concrete non-composite camera trajectory style.
+   /// </summary>
+   private static MetropolisCameraMode ResolveShowcaseMode(int segmentIndex)
+   {
+      int slot = ((segmentIndex % AutoShowcaseModeCount) + AutoShowcaseModeCount) % AutoShowcaseModeCount;
+      return slot switch
+      {
+         0 => MetropolisCameraMode.AerialSlowDrift,
+         1 => MetropolisCameraMode.CoastalApproach,
+         2 => MetropolisCameraMode.Flythrough,
+         3 => MetropolisCameraMode.GrandAerial,
+         _ => MetropolisCameraMode.CanyonDive,
+      };
+   }
+
+   /// <summary>
+   /// Evaluates a single concrete (non-composite) camera mode trajectory.
+   /// </summary>
+   private static CameraPose EvaluateSingleModePose(float elapsedSeconds, MetropolisCameraMode mode, MonitorRole role)
+   {
       if(role == MonitorRole.Secondary && mode == MetropolisCameraMode.Flythrough)
       {
          return ComputeGrandAerial(
@@ -190,6 +320,23 @@ public static class MetropolisCamera
          Vector3 eye = EvaluateCatmullRom(s_canyonEye, u, closed: true);
          Vector3 target = EvaluateCatmullRom(s_canyonTarget, u, closed: true);
          return new CameraPose(eye, target, CanyonFieldOfViewDegrees);
+      }
+
+      if(mode == MetropolisCameraMode.AerialSlowDrift)
+      {
+         float u = (((elapsedSeconds % AerialDriftLoopSeconds) + AerialDriftLoopSeconds) % AerialDriftLoopSeconds) / AerialDriftLoopSeconds;
+         Vector3 eye = EvaluateCatmullRom(s_aerialDriftEye, u, closed: true);
+         Vector3 target = EvaluateCatmullRom(s_aerialDriftTarget, u, closed: true);
+         return new CameraPose(eye, target, AerialDriftFovDegrees);
+      }
+
+      if(mode == MetropolisCameraMode.CoastalApproach)
+      {
+         float u = (((elapsedSeconds % CoastalApproachLoopSeconds) + CoastalApproachLoopSeconds) % CoastalApproachLoopSeconds) / CoastalApproachLoopSeconds;
+         Vector3 eye = EvaluateCatmullRom(s_coastalApproachEye, u, closed: true);
+         Vector3 target = EvaluateCatmullRom(s_coastalApproachTarget, u, closed: true);
+         float lowFactor = Math.Clamp((44f - eye.Y) / 24f, 0f, 1f);
+         return new CameraPose(eye, target, CoastalApproachMinFovDegrees + (lowFactor * CoastalApproachFovBoostDegrees));
       }
 
       float flyU = (((elapsedSeconds % LoopSeconds) + LoopSeconds) % LoopSeconds) / LoopSeconds;

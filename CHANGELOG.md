@@ -4,6 +4,30 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- **Organic Satellite Building Lifecycle (Windows & macOS 1:1 Parity):**
+  - Eliminated abrupt popping and slot-shuffling on smaller agent/workstream pavilions: each active `thread_id` (and `LOCAL LLM` service) now owns one of 7 fixed water parcels for life.
+  - **Ocean Surge Emergence (~5s):** New pavilions rise smoothly out of the ocean and coastal mist with boosted whitewater wake, bottom-to-top interior floor power-up, condensing optical mist link, and fading callout.
+  - **Smooth Subagent Scale Glide:** Active pavilions smoothly interpolate vertical GPU height scale when `activeSubagents` changes without rebuilding meshes.
+  - **3-Stage Decay (~30 min live / ~45s Demo Mode) + Cold-Start T3 SQLite Hydration:** Completed workstreams power down in clusters (`DONE · 1M` callout dims and vanishes while the misty link evaporates), weather over time (salt-frosted matte glass, oxidized bronze-rust steel mullions, rare solitary flickering room, subtle upper-bay erosion), and finally settle into a subtle deterministic tilt (`1.6°–2.8°`) as they slowly sink back beneath the ocean waves. Resumed threads re-awaken in place; full-parcel evictions smoothly accelerate the oldest ruin's sink before rising the replacement.
+  - Extended `vigilia-daemon` (`protocol/snapshot.v1.schema.json`, `CompletedTask.threadId`, `maxItems: 7`) so cold restarts hydrate recently completed T3 threads directly into the exact elapsed decay stage.
+- **Camera Fly-Around Styles & Speed Controls (Including Apple TV Aerial Flyover):**
+  - Added 6 persisted camera styles (**Cinematic Flythrough**, **Grand Aerial Orbit**, **Low Canyon Dive**, **Apple TV Aerial Drift** slow telephoto glide, **Apple TV Coastal Approach** sweeping ocean approach, and **Auto Showcase** seamlessly cross-blending all 5 styles every 45 seconds) plus continuous **Camera Speed** presets (`0.35×` Serene Apple TV to `2.0×` Dynamic) driven by a monotonic phase clock so changing speed never jumps.
+  - Exposed both selectors in Windows 11 Fluent Settings (`SettingsForm`), macOS Options (`ConfigureSheetController`), and live desktop monitor shortcuts (`1–6` camera styles, `-`/`+` speed).
+- **True 3D Depth-Occluded Building Labels:**
+  - Added analytic ray-AABB 3D building occlusion (`CalloutOcclusionSolver`) so building labels remain attached to each tower (tracking emerging/sinking satellite heights) and smoothly fade out behind foreground skyscrapers instead of showing through buildings as the camera rotates.
+
+### Changed
+- **10× More Realistic Photorealistic Skyscrapers & Pitch-Black No-Telemetry Standby:**
+  - Added deterministic per-pane curtain-wall glass **oil-canning normal variance** so night sky, clouds, and city horizon reflections warp authentically across individual glass panels.
+  - Added unlit mechanical/HVAC louver bands every ~12 floors, crisp architectural spandrels, suite-clustered office lighting with natural contrast, subtle architectural rooftop crown up-lighting, and eliminated flat red/crimson facade paint wash on high-load/bottlenecked towers (expressing thermal load strictly through warm amber-tungsten interiors and crisp aviation beacons).
+  - Enforced **pitch-black unlit facades** on any machine without telemetry (`t3_linked_no_telemetry` / standby) — zero lit windows, zero lit lobbies, zero hardware wing interior lights, and zero glowing bezels.
+- **10× More Realistic Midnight Ocean & Beer-Lambert Coastal Fog:**
+  - Upgraded the 6-wave Gerstner ocean to deep obsidian-navy midnight seawater with physically restrained backlit crest subsurface scattering, 4-octave wind-chop normals with distance roughness anti-aliasing, Cook-Torrance GGX moonlight specular glitter ribbons, vertically stretched broken skyline reflections, and fine dark-night lacy broken surf foam filaments (replacing over-bright solid cyan collars).
+  - Replaced the milky bright sea-fog blanket with dark nocturnal Beer-Lambert coastal fog (`#060B12` slate-indigo) so foreground waves and skyline reflections stay deeply legible while drifting mist veils midground and horizon tower bases.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
