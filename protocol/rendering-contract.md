@@ -21,19 +21,20 @@ Encoded in `MetropolisVertex.Meta.W` (Windows HLSL) and `CityVertex.uvAndTowerMe
 | `6` | Network Telecom Radomes | Rooftop dark mechanical telecom penthouse, slender steel broadcast mast, and matte fiberglass microwave radomes & cellular panels (emitted **only** when `netLinkGbps > 0` or live RX/TX traffic is non-zero). Matte weathered composite shading with pinpoint aviation-red tip beacon and tiny recessed TX/RX link micro-LEDs. |
 | `7` | Memory Bank Annex | `+X` stepped smoked-glass architectural annex with vertical steel brise-soleil piers, mid-height mechanical floor, and rooftop chiller penthouse (emitted **only** when `ramTotalGb > 0`). Full PBR curtain-wall glass with floor-by-floor realistic interior room illumination driven by `ramLoad` and subtle internal rack flicker driven by `ramActivity`. |
 | `8` | SSD / NVMe Vault Annexes | `-X` twin staggered smoked-glass data-vault podium towers with corner pilasters and rooftop chillers (emitted **only** when `ssdTotalGb > 0`). Full PBR curtain-wall glazing with realistic interior vault illumination up to `ssdUsedLoad` and subtle internal rack micro-activity driven by `ssdActivity`. |
-| `9` | HDD Archive Rotunda | Rear `-Z` octagonal architectural concrete & smoked-glass ribbon-window drum tower(s) with non-coplanar floor-slab rings and recessed rooftop crown (emitted **only** when `hddTotalGb > 0`; twin rotundas at `hddTotalGb >= 8192` GiB). Warm tungsten interior illumination up to `hddUsedLoad` with subtle rotating interior light sweep driven by `hddActivity`. |
+| `9` | HDD Archive Rotunda | Rear `-Z` octagonal architectural concrete & smoked-glass ribbon-window drum tower(s) with non-coplanar floor-slab rings and recessed rooftop crown (emitted **only** when `hddTotalGb > 0`; twin rotundas at `hddTotalGb >= 8192` GiB). Full 3D parallax interior room mapping modulated by `hddUsedLoad` and `hddActivity`. |
+| `10` | Seawall Marine Foundation | Two-tier battered weathered coastal granite / board-formed concrete marine seawall plinth (`Y = -3.4..+6.2` for towers, `Y = -3.4..+5.2` for annexes & satellites) with ashlar block joints, dark wet tidal belt, and terrace paving decks (zero glass windows). |
 
 ---
 
-## 2. Hero Telemetry Uniform Channel Packing (`8` Hero Slots)
+## 2. Hero Telemetry Uniform Channel Packing (`16` Fleet Slots)
 
-Each renderer binds three `8 × float4` telemetry blocks indexed by `heroIdx = clamp(round(role) - 1, 0, 7)`:
+Each renderer binds three `16 × float4` telemetry blocks indexed by `heroIdx = bldId - 1` (`0..15`):
 
 | Block | Windows (`BuildingConstants`) | macOS (`buildingFragment`) | `x` | `y` | `z` | `w` |
 | --- | --- | --- | --- | --- | --- | --- |
-| **A** | `TelemetryA` (`float4[8]`) | `heroTelemetryA [[buffer(1)]]` | `cpuLoad` `[0, 1]` | `hasGpu ? gpuLoad : -1.0` | `ramLoad` `[0, 1]` | `ramActivity` `[0, 1]` |
-| **B** | `TelemetryB` (`float4[8]`) | `heroTelemetryB [[buffer(2)]]` | `netRxActivity` `[0, 1]` | `netTxActivity` `[0, 1]` | `isStandby ? 1.0 : 0.0` | `0.0` (reserved) |
-| **C** | `TelemetryC` (`float4[8]`) | `heroTelemetryC [[buffer(3)]]` | `ssdUsedLoad` `[0, 1]` | `ssdActivity` `[0, 1]` | `hddUsedLoad` `[0, 1]` | `hddActivity` `[0, 1]` |
+| **A** | `TelemetryA` (`float4[16]`) | `heroTelemetryA [[buffer(1)]]` | `cpuLoad` `[0, 1]` | `hasGpu ? gpuLoad : -1.0` | `ramLoad` `[0, 1]` | `ramActivity` `[0, 1]` |
+| **B** | `TelemetryB` (`float4[16]`) | `heroTelemetryB [[buffer(2)]]` | `netRxActivity` `[0, 1]` | `netTxActivity` `[0, 1]` | `isStandby ? 1.0 : 0.0` | `smoothedHot` `[0, 1]` |
+| **C** | `TelemetryC` (`float4[16]`) | `heroTelemetryC [[buffer(3)]]` | `ssdUsedLoad` `[0, 1]` | `ssdActivity` `[0, 1]` | `hddUsedLoad` `[0, 1]` | `hddActivity` `[0, 1]` |
 
 - **No-GPU sentinel:** `TelemetryA[i].y < -0.5` indicates the machine has no GPU telemetry; the entire tower curtain wall renders CPU load instead of splitting into an upper GPU compute crown.
 - **Explicit Standby flag:** `TelemetryB[i].z > 0.5` distinguishes `t3_linked_no_telemetry` standby towers from an online machine genuinely running at `0% CPU / 0% GPU`. Standby towers must render **100% pitch-black** — zero lit windows, zero lit lobbies, zero lit hardware annex interiors or status LEDs, and zero glowing accent coves or beacons.
@@ -77,9 +78,9 @@ Packed into `float4 OceanClocks` / `simd_float4 oceanClocks`:
 
 ---
 
-## 5. Ocean Building Footprint Primitives (`MaxBuildingFootprints = 32`)
+## 5. Ocean Building Footprint Primitives (`MaxBuildingFootprints = 64`)
 
-Every active tower core, satellite pavilion, `+X` Memory wing, `-X` SSD vault, and `-Z` HDD archive silo emits an exact world-space waterline primitive into the `32 × float4` ocean footprint buffer:
+Every active tower core, satellite pavilion, `+X` Memory wing, `-X` SSD vault, and `-Z` HDD archive silo emits an exact world-space waterline primitive into the `64 × float4` ocean footprint buffer:
 
 | Primitive Kind | `x` | `y` | `z` | `w` | Signed Distance (`sdFootprint2D`) |
 | --- | --- | --- | --- | --- | --- |

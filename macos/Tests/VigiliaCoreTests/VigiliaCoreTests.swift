@@ -155,6 +155,7 @@ struct VigiliaCoreTests {
       #expect(defaultsLoaded.hudDensity == .missionControl)
       #expect(defaultsLoaded.showBuildingCallouts == true)
       #expect(defaultsLoaded.showFpsCounter == false)
+      #expect(defaultsLoaded.showInternetMoon == true)
       #expect(HudDensityPreset.missionControl.next == .compact)
       #expect(HudDensityPreset.compact.next == .cinematic)
       #expect(HudDensityPreset.cinematic.next == .pure3D)
@@ -165,6 +166,7 @@ struct VigiliaCoreTests {
          hudDensity: .compact,
          showBuildingCallouts: false,
          showFpsCounter: true,
+         showInternetMoon: false,
          redactedMode: true,
          multiMonitorMode: .mirror,
          daemonUrl: "http://127.0.0.1:19888",
@@ -177,6 +179,7 @@ struct VigiliaCoreTests {
       #expect(restored.hudDensity == .compact)
       #expect(restored.showBuildingCallouts == false)
       #expect(restored.showFpsCounter == true)
+      #expect(restored.showInternetMoon == false)
       #expect(restored.streamURL()?.absoluteString == "http://127.0.0.1:19888/v1/stream?redacted=1")
    }
 
@@ -641,15 +644,21 @@ struct VigiliaCoreTests {
          )
       }
       let offlinePeer = NodeTelemetry(
-         id: "p7", label: "OFFLINE", os: .linux, isLocal: false, source: .manual, status: .offline,
+         id: "p17", label: "OFFLINE", os: .linux, isLocal: false, source: .manual, status: .offline,
          cpuPercent: 100.0, ramPercent: 0.0, ramUsedGb: 0.0, ramTotalGb: 32.0,
          gpuPercent: 100.0, activeAgents: 0, sparkline: []
       )
       let standbyPeer = NodeTelemetry(
-         id: "p8", label: "STANDBY", os: .linux, isLocal: false, source: .t3Linked, status: .t3LinkedNoTelemetry,
+         id: "p18", label: "STANDBY", os: .linux, isLocal: false, source: .t3Linked, status: .t3LinkedNoTelemetry,
          cpuPercent: 100.0, ramPercent: 0.0, ramUsedGb: 0.0, ramTotalGb: 32.0,
          gpuPercent: 100.0, activeAgents: 0, sparkline: []
       )
+
+      var peers: [NodeTelemetry] = (1...15).map { onlinePeer("p\($0)", load: 10.0) }
+      peers.append(onlinePeer("p16", load: 98.0))
+      peers.append(onlinePeer("p16", load: 98.0))
+      peers.append(offlinePeer)
+      peers.append(standbyPeer)
 
       let snapshot = VigiliaSnapshot(
          generatedAt: "2026-12-11T12:00:00Z",
@@ -657,20 +666,7 @@ struct VigiliaCoreTests {
          redacted: false,
          demo: false,
          localNode: local,
-         peers: [
-            onlinePeer("p1", load: 10.0),
-            onlinePeer("p2", load: 10.0),
-            onlinePeer("p3", load: 10.0),
-            onlinePeer("p4", load: 10.0),
-            onlinePeer("p5", load: 10.0),
-            onlinePeer("p6", load: 10.0),
-            onlinePeer("p7", load: 10.0),
-            onlinePeer("p8", load: 10.0),
-            onlinePeer("p9", load: 98.0),
-            onlinePeer("p9", load: 98.0),
-            offlinePeer,
-            standbyPeer
-         ],
+         peers: peers,
          mission: MissionSpotlight(headline: "Fleet Ocean Test", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
          opsStream: []
       )
@@ -679,9 +675,10 @@ struct VigiliaCoreTests {
       let fullLoad = MetropolisSceneMath.computeAggregateFleetLoad(snapshot: snapshot, spikeAmp: 0.0)
       let bindingsOnlyLoad = MetropolisSceneMath.computeAggregateFleetLoad(bindings: bindings, spikeAmp: 0.0)
 
+      #expect(bindings.count == MetropolisSceneMath.maxFleetTowerSlots)
       #expect(bindingsOnlyLoad >= 0.09 && bindingsOnlyLoad <= 0.11)
       #expect(fullLoad > bindingsOnlyLoad + 0.25)
-      #expect(fullLoad >= 0.40 && fullLoad <= 0.42)
+      #expect(fullLoad >= 0.37 && fullLoad <= 0.40)
    }
 
    @Test("Legacy and HDD-only nodes omit fabricated SSD/network wings and emit honest footprints")
@@ -913,28 +910,34 @@ struct VigiliaCoreTests {
       #expect(parcel.phase == .emerging)
       #expect(parcel.sinkOffsetY < 0.0)
 
-      for i in 1...60 {
+      for i in 1...80 {
+         manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(Double(i) * 0.1))
+      }
+      #expect(manager.parcels[assignedSlot].phase == .emerging)
+      #expect(manager.parcels[assignedSlot].elevation > 0.40 && manager.parcels[assignedSlot].elevation < 0.60)
+
+      for i in 81...170 {
          manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(Double(i) * 0.1))
       }
       #expect(manager.parcels[assignedSlot].phase == .active)
       #expect(manager.parcels[assignedSlot].powerLevel > 0.98)
 
-      for i in 1...24 {
-         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(6.0 + Double(i) * 0.5))
+      for i in 1...64 {
+         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(17.0 + Double(i) * 0.5))
       }
       #expect(manager.parcels[assignedSlot].phase == .weathering)
       #expect(manager.parcels[assignedSlot].decayFactor > 0.15)
       #expect(manager.parcels[assignedSlot].calloutOpacity == 0.0)
 
-      for i in 1...48 {
-         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(18.0 + Double(i) * 0.5))
+      for i in 1...120 {
+         manager.update(snapshot: emptySnap, deltaSeconds: 0.5, now: now.addingTimeInterval(49.0 + Double(i) * 0.5))
       }
       #expect(manager.parcels[assignedSlot].phase == .submerging)
       #expect(manager.parcels[assignedSlot].sinkOffsetY < -1.0)
 
       // Re-awaken same thread in place
-      for i in 1...60 {
-         manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(42.0 + Double(i) * 0.1))
+      for i in 1...160 {
+         manager.update(snapshot: activeSnap, deltaSeconds: 0.1, now: now.addingTimeInterval(109.0 + Double(i) * 0.1))
       }
       #expect(manager.parcels[assignedSlot].phase == .active)
       #expect(manager.parcels[assignedSlot].decayFactor < 0.05)
@@ -962,5 +965,66 @@ struct VigiliaCoreTests {
       #expect(VigiliaSettings.sanitizedCameraSpeed(0.01) == VigiliaSettings.minCameraSpeed)
       #expect(VigiliaSettings.sanitizedCameraSpeed(9.0) == VigiliaSettings.maxCameraSpeed)
       #expect(VigiliaSettings.sanitizedCameraSpeed(.nan) == VigiliaSettings.defaultCameraSpeed)
+   }
+
+   @Test("16-node generic fleet spaces towers cleanly, assigns diverse styles, adapts camera framing, and toggles Internet Moon uplinks")
+   func genericSixteenNodeFleetAndInternetMoonToggle() {
+      let local = NodeTelemetry(
+         id: "primary", label: "PRIMARY", os: .macos, isLocal: true, source: .local, status: .online,
+         cpuPercent: 30.0, ramPercent: 40.0, ramUsedGb: 25.6, ramTotalGb: 64.0,
+         cpuCores: 16, gpuPercent: 35.0, gpuVramGb: 16.0, activeAgents: 1, sparkline: []
+      )
+      var peers: [NodeTelemetry] = []
+      for i in 1...15 {
+         peers.append(
+            NodeTelemetry(
+               id: "cluster-\(i)", label: "NODE-\(i)", os: .linux, isLocal: false, source: .t3Linked, status: .online,
+               cpuPercent: Double(25 + i * 2), ramPercent: 45.0, ramUsedGb: 16.0,
+               ramTotalGb: i % 3 == 0 ? 128.0 : (i % 3 == 1 ? 64.0 : 32.0),
+               cpuCores: i % 2 == 0 ? 32 : 12,
+               gpuPercent: i % 3 == 0 ? 60.0 : nil,
+               gpuVramGb: i % 3 == 0 ? 24.0 : nil,
+               ssdTotalGb: 2_048.0,
+               hddTotalGb: i % 4 == 0 ? 8_192.0 : nil,
+               activeAgents: 0, sparkline: []
+            )
+         )
+      }
+
+      let largeSnap = VigiliaSnapshot(
+         generatedAt: "2026-12-13T12:00:00Z", mode: .activeOps, redacted: false, demo: false,
+         localNode: local, peers: peers,
+         mission: MissionSpotlight(headline: "16-Node Fleet", headlineSource: .template, idleSeconds: 0, activeThreads: [], recentCompleted: []),
+         opsStream: []
+      )
+      let bindings = MetropolisSceneMath.bindHeroCitadels(from: largeSnap)
+      #expect(bindings.count == 16)
+      for a in 0..<bindings.count {
+         for b in (a + 1)..<bindings.count {
+            let d = simd_distance(bindings[a].position, bindings[b].position)
+            #expect(d >= 40.0)
+         }
+      }
+      let styles = Set(bindings.map(\.buildingStyle))
+      #expect(styles.count >= 4)
+      #expect(MetropolisSceneMath.clusterFramingScale(for: bindings) > 1.15)
+      let packed = MetropolisSceneMath.packBuildingFootprints(bindings: bindings)
+      #expect(packed.activeCount >= 32 && packed.activeCount <= MetropolisSceneMath.maxOceanFootprints)
+
+      let withMoon = MetropolisSceneMath.buildDynamicWorldGeometry(from: bindings, showInternetMoon: true)
+      let noMoon = MetropolisSceneMath.buildDynamicWorldGeometry(from: bindings, showInternetMoon: false)
+      #expect(withMoon.routeSamples.contains { $0.name.hasPrefix("link-internet-") })
+      #expect(!noMoon.routeSamples.contains { $0.name.hasPrefix("link-internet-") })
+
+      let hasFoundation = withMoon.cityVertices.contains { Int($0.uvAndTowerMeta.w.rounded()) == 10 }
+      #expect(hasFoundation)
+      let minGlassY = withMoon.cityVertices
+         .filter {
+            let pt = Int($0.uvAndTowerMeta.w.rounded())
+            return pt == 0 || pt == 7 || pt == 8 || pt == 9
+         }
+         .map(\.positionAndBldId.y)
+         .min() ?? 0.0
+      #expect(minGlassY >= 5.19)
    }
 }

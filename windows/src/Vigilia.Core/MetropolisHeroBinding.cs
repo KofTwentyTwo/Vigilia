@@ -40,7 +40,8 @@ public sealed record MetropolisHeroBinding(
    float TiltZ = 0f,
    float SinkOffsetY = 0f,
    float LinkOpacity = 1f,
-   float CalloutOpacity = 1f)
+   float CalloutOpacity = 1f,
+   BuildingStyle Style = BuildingStyle.FlagshipCitadel)
 {
    /// <summary>
    /// Gets a value indicating whether this binding represents a satellite workload or service pavilion.

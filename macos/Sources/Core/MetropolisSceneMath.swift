@@ -313,6 +313,22 @@ public struct ProjectedScreenPoint: Sendable, Equatable {
    }
 }
 
+/// Architectural silhouette archetype selected dynamically from each host's hardware capabilities.
+public enum BuildingStyle: Int, Sendable, Equatable {
+   /// Stepped flagship tower with structural pilasters, twin spires, and subtle vertical light coves.
+   case flagshipCitadel = 0
+   /// Tapered heavy compute monolith for high-GPU / high-VRAM machines.
+   case computeMonolith = 1
+   /// Sleek faceted crystalline stepped spire for compact or balanced hosts.
+   case crystallineSpire = 2
+   /// Tri-wing gateway hub with broad flanking Curtain-Wall shafts for high-core-count hosts.
+   case gatewayFortress = 3
+   /// Broad fortified storage bastion with deep terraced podiums for multi-TB archive/NAS hosts.
+   case storageBastion = 4
+   /// Modern tiered setback curtain-wall skyscraper for general-purpose peer workstations.
+   case setbackCurtainTower = 5
+}
+
 /// Visual tone category for a hero citadel callout.
 public enum HeroCitadelTone: String, Sendable, Equatable {
    /// Primary flagship ice-cyan tone (Workstation / local node).
@@ -332,9 +348,11 @@ public struct HeroCitadelBinding: Sendable, Equatable {
    /// Default baseline horizontal footprint radius in world units for a reference fleet citadel.
    public static let defaultRadius: Float = 9.5
 
-   /// Architectural slot index (`0..4`).
+   /// Architectural slot index (`0..15` for fleet towers, `100..106` for satellite parcels).
    public let slotIndex: Int
-   /// Shader role identifier (`1.0` Workstation .. `5.0` Darth lattice).
+   /// Hardware-driven architectural silhouette archetype for this tower.
+   public let buildingStyle: BuildingStyle
+   /// Shader role identifier (`1.0` primary .. `5.0` offline lattice).
    public let shaderRole: Float
    /// World-space base position of the citadel.
    public let position: SIMD3<Float>
@@ -431,6 +449,7 @@ public struct HeroCitadelBinding: Sendable, Equatable {
    /// Creates a `HeroCitadelBinding`.
    public init(
       slotIndex: Int,
+      buildingStyle: BuildingStyle = .flagshipCitadel,
       shaderRole: Float,
       position: SIMD3<Float>,
       height: Float,
@@ -472,6 +491,7 @@ public struct HeroCitadelBinding: Sendable, Equatable {
       calloutOpacity: Float = 1.0
    ) {
       self.slotIndex = slotIndex
+      self.buildingStyle = buildingStyle
       self.shaderRole = shaderRole
       self.position = position
       self.height = height
@@ -756,8 +776,14 @@ public enum MetropolisSceneMath {
    public static let packetCount: Int = 240
    /// Raised projection near plane for crisp 32-bit depth precision and zero distant Z-fighting.
    public static let defaultNearPlane: Float = 2.5
-   /// Far projection plane covering the entire real-entity constellation and zoomed-out panoramic vistas.
-   public static let defaultFarPlane: Float = 960.0
+   /// Far projection plane covering the entire real-entity constellation, Internet Moon, and zoomed-out panoramic vistas.
+   public static let defaultFarPlane: Float = 1_400.0
+   /// Maximum concurrent fleet host towers placed in the concentric harbor layout.
+   public static let maxFleetTowerSlots: Int = 16
+   /// Maximum number of ocean collision footprint primitives packed per frame.
+   public static let maxOceanFootprints: Int = 64
+   /// World-space celestial anchor of the bright cloud-veiled Internet Moon receiving skyward optical uplink wisps.
+   public static let internetMoonWorldPos = SIMD3<Float>(-52.0, 212.0, -560.0)
    /// Maximum combined horizontal field of view across multi-monitor arrays to prevent side-display distortion.
    public static let maxSpanHorizontalFovDegrees: Float = 104.0
 
@@ -781,59 +807,28 @@ public enum MetropolisSceneMath {
       public let defaultTone: HeroCitadelTone
    }
 
-   /// The 5 iconic hero citadel anchors tightly composed to match Windows Direct3D 11 (`MetropolisSceneBuilder.cs`).
-   public static let heroAnchors: [HeroAnchor] = [
-      HeroAnchor(
-         slotIndex: 0,
-         shaderRole: 1.0,
-         position: SIMD3<Float>(0.0, 0.0, 0.0),
-         height: 82.0,
-         spireTop: 98.0,
-         exclusionRadius: 11.5,
-         defaultName: "WORKSTATION",
-         defaultTone: .accent
-      ),
-      HeroAnchor(
-         slotIndex: 1,
-         shaderRole: 2.0,
-         position: SIMD3<Float>(-66.0, 0.0, -18.0),
-         height: 68.0,
-         spireTop: 84.0,
-         exclusionRadius: 11.0,
-         defaultName: "DARK HORSE",
-         defaultTone: .crimson
-      ),
-      HeroAnchor(
-         slotIndex: 2,
-         shaderRole: 3.0,
-         position: SIMD3<Float>(64.0, 0.0, -16.0),
-         height: 64.0,
-         spireTop: 80.0,
-         exclusionRadius: 9.0,
-         defaultName: "GROGU",
-         defaultTone: .secondary
-      ),
-      HeroAnchor(
-         slotIndex: 3,
-         shaderRole: 4.0,
-         position: SIMD3<Float>(16.0, 0.0, -72.0),
-         height: 62.0,
-         spireTop: 75.0,
-         exclusionRadius: 10.5,
-         defaultName: "LORE",
-         defaultTone: .amber
-      ),
-      HeroAnchor(
-         slotIndex: 4,
-         shaderRole: 5.0,
-         position: SIMD3<Float>(-48.0, 0.0, -68.0),
-         height: 58.0,
-         spireTop: 70.0,
-         exclusionRadius: 8.5,
-         defaultName: "DARTH",
-         defaultTone: .offline
-      )
+   /// The 16 concentric harbor fleet anchors (minimum 46.9m spacing) matching Windows Direct3D 11 (`MetropolisSceneBuilder.cs`).
+   public static let fleetAnchors: [HeroAnchor] = [
+      HeroAnchor(slotIndex: 0, shaderRole: 1.0, position: SIMD3<Float>(0.0, 0.0, 0.0), height: 82.0, spireTop: 98.0, exclusionRadius: 11.5, defaultName: "NODE-01", defaultTone: .accent),
+      HeroAnchor(slotIndex: 1, shaderRole: 2.0, position: SIMD3<Float>(-66.0, 0.0, -18.0), height: 68.0, spireTop: 84.0, exclusionRadius: 11.0, defaultName: "NODE-02", defaultTone: .crimson),
+      HeroAnchor(slotIndex: 2, shaderRole: 3.0, position: SIMD3<Float>(64.0, 0.0, -16.0), height: 64.0, spireTop: 80.0, exclusionRadius: 9.0, defaultName: "NODE-03", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 3, shaderRole: 4.0, position: SIMD3<Float>(16.0, 0.0, -72.0), height: 62.0, spireTop: 75.0, exclusionRadius: 10.5, defaultName: "NODE-04", defaultTone: .amber),
+      HeroAnchor(slotIndex: 4, shaderRole: 5.0, position: SIMD3<Float>(-48.0, 0.0, -68.0), height: 58.0, spireTop: 70.0, exclusionRadius: 8.5, defaultName: "NODE-05", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 5, shaderRole: 3.0, position: SIMD3<Float>(96.0, 0.0, -58.0), height: 56.0, spireTop: 68.0, exclusionRadius: 8.5, defaultName: "NODE-06", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 6, shaderRole: 4.0, position: SIMD3<Float>(-96.0, 0.0, -54.0), height: 56.0, spireTop: 68.0, exclusionRadius: 8.5, defaultName: "NODE-07", defaultTone: .amber),
+      HeroAnchor(slotIndex: 7, shaderRole: 3.0, position: SIMD3<Float>(-16.0, 0.0, -108.0), height: 54.0, spireTop: 66.0, exclusionRadius: 8.5, defaultName: "NODE-08", defaultTone: .accent),
+      HeroAnchor(slotIndex: 8, shaderRole: 4.0, position: SIMD3<Float>(56.0, 0.0, -100.0), height: 54.0, spireTop: 66.0, exclusionRadius: 8.5, defaultName: "NODE-09", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 9, shaderRole: 3.0, position: SIMD3<Float>(-126.0, 0.0, -10.0), height: 52.0, spireTop: 64.0, exclusionRadius: 8.2, defaultName: "NODE-10", defaultTone: .amber),
+      HeroAnchor(slotIndex: 10, shaderRole: 4.0, position: SIMD3<Float>(124.0, 0.0, -8.0), height: 52.0, spireTop: 64.0, exclusionRadius: 8.2, defaultName: "NODE-11", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 11, shaderRole: 3.0, position: SIMD3<Float>(-86.0, 0.0, -110.0), height: 52.0, spireTop: 64.0, exclusionRadius: 8.2, defaultName: "NODE-12", defaultTone: .accent),
+      HeroAnchor(slotIndex: 12, shaderRole: 4.0, position: SIMD3<Float>(114.0, 0.0, -106.0), height: 52.0, spireTop: 64.0, exclusionRadius: 8.2, defaultName: "NODE-13", defaultTone: .amber),
+      HeroAnchor(slotIndex: 13, shaderRole: 3.0, position: SIMD3<Float>(22.0, 0.0, -142.0), height: 50.0, spireTop: 62.0, exclusionRadius: 8.0, defaultName: "NODE-14", defaultTone: .secondary),
+      HeroAnchor(slotIndex: 14, shaderRole: 4.0, position: SIMD3<Float>(-48.0, 0.0, -144.0), height: 50.0, spireTop: 62.0, exclusionRadius: 8.0, defaultName: "NODE-15", defaultTone: .accent),
+      HeroAnchor(slotIndex: 15, shaderRole: 3.0, position: SIMD3<Float>(-134.0, 0.0, -86.0), height: 50.0, spireTop: 62.0, exclusionRadius: 8.0, defaultName: "NODE-16", defaultTone: .secondary)
    ]
+
+   /// The 5 inner iconic hero citadel anchors preserved for compatibility and spline framing tests.
+   public static let heroAnchors: [HeroAnchor] = Array(fleetAnchors.prefix(5))
 
    /// Diagonal volumetric god-ray shafts positioned behind the flagship citadel.
    public static let godRays: [GodRaySpec] = [
@@ -866,7 +861,7 @@ public enum MetropolisSceneMath {
       static let spikeTriggerThreshold: Float = 0.5
       static let fleetAvgLoadWeight: Float = 0.72
       static let fleetPeakLoadWeight: Float = 0.28
-      static let satelliteSlotThreshold = 10
+      static let satelliteSlotThreshold = 100
       static let satelliteFootprintHalf: Float = 4.35
       static let latticeFootprintHalf: Float = 6.0
       static let workstationFootprintHalf: Float = 8.05
@@ -874,21 +869,11 @@ public enum MetropolisSceneMath {
       static let spireFootprintHalf: Float = 7.25
       static let gatewayFootprintHalfW: Float = 8.20
       static let gatewayFootprintHalfD: Float = 6.10
+      static let storageBastionFootprintHalfW: Float = 8.40
+      static let storageBastionFootprintHalfD: Float = 7.40
+      static let setbackTowerFootprintHalf: Float = 7.40
       static let outerRimFootprintHalf: Float = 7.10
       static let circleFootprintSentinel: Float = -1.0
-
-      static let presetMistPlumes: [MistPlumeSpec] = [
-         MistPlumeSpec(position: SIMD3<Float>(-66.0, 8.2, -18.0), scale: 68.0, tint: .crimson, seed: 0.0),
-         MistPlumeSpec(position: SIMD3<Float>(-58.0, 6.2, -4.0), scale: 62.0, tint: .fog, seed: 2.15),
-         MistPlumeSpec(position: SIMD3<Float>(0.0, 7.6, -2.0), scale: 66.0, tint: .bright, seed: 4.11),
-         MistPlumeSpec(position: SIMD3<Float>(4.0, 6.4, 14.0), scale: 60.0, tint: .fog, seed: 6.28),
-         MistPlumeSpec(position: SIMD3<Float>(64.0, 8.0, -16.0), scale: 66.0, tint: .secondary, seed: 8.22),
-         MistPlumeSpec(position: SIMD3<Float>(54.0, 6.0, -2.0), scale: 60.0, tint: .fog, seed: 9.65),
-         MistPlumeSpec(position: SIMD3<Float>(16.0, 8.8, -72.0), scale: 72.0, tint: .fog, seed: 10.96),
-         MistPlumeSpec(position: SIMD3<Float>(-34.0, 6.6, 10.0), scale: 64.0, tint: .fog, seed: 13.47),
-         MistPlumeSpec(position: SIMD3<Float>(34.0, 6.8, 12.0), scale: 64.0, tint: .fog, seed: 16.83),
-         MistPlumeSpec(position: SIMD3<Float>(-22.0, 7.2, -34.0), scale: 68.0, tint: .fog, seed: 18.41)
-      ]
    }
 
    /// Projection, off-axis frustum, adaptive canvas zoom, billboard, OLED drift, roaming, and spline constants.
@@ -941,13 +926,62 @@ public enum MetropolisSceneMath {
       static let flythroughCanyonFovGain: Float = 4.0
    }
 
-   /// Builds deterministic drifting low-altitude ground mist plumes.
-   public static func buildMistPlumes() -> [MistPlumeSpec] {
+   /// Builds deterministic drifting low-altitude ground mist plumes dynamically anchored around the active fleet towers (zero hardcoded peer coordinates).
+   public static func buildMistPlumes(for bindings: [HeroCitadelBinding] = []) -> [MistPlumeSpec] {
       var rand = Mulberry32(seed: AtmosphereConstants.mistSeed)
-      var list: [MistPlumeSpec] = AtmosphereConstants.presetMistPlumes
+      var list: [MistPlumeSpec] = []
+      var seedCursor: Float = 0.0
+      var maxExtent: Float = 42.0
+
+      for binding in bindings {
+         if binding.isSatellite {
+            continue
+         }
+         let distFromOrigin = hypot(binding.position.x, binding.position.z)
+         maxExtent = max(maxExtent, distFromOrigin + 28.0)
+
+         let tint: MistPlumeSpec.Tint
+         if binding.isOffline || binding.isStandby {
+            tint = .fog
+         } else if binding.isBottlenecked || binding.tone == .crimson {
+            tint = .crimson
+         } else if binding.slotIndex == 0 {
+            tint = .bright
+         } else if binding.tone == .secondary {
+            tint = .secondary
+         } else {
+            tint = .fog
+         }
+
+         list.append(
+            MistPlumeSpec(
+               position: SIMD3<Float>(binding.position.x, 7.6, binding.position.z - 2.0),
+               scale: 66.0,
+               tint: tint,
+               seed: seedCursor
+            )
+         )
+         seedCursor += 2.15
+         list.append(
+            MistPlumeSpec(
+               position: SIMD3<Float>(binding.position.x + 6.0, 6.2, binding.position.z + 12.0),
+               scale: 60.0,
+               tint: .fog,
+               seed: seedCursor
+            )
+         )
+         seedCursor += 1.96
+      }
+
+      if list.isEmpty {
+         list.append(MistPlumeSpec(position: SIMD3<Float>(0.0, 7.6, -2.0), scale: 66.0, tint: .bright, seed: 0.0))
+         list.append(MistPlumeSpec(position: SIMD3<Float>(4.0, 6.4, 14.0), scale: 60.0, tint: .fog, seed: 2.15))
+      }
+
+      let outerRadiusRange = max(AtmosphereConstants.mistDistanceRange, maxExtent)
       for idx in 0..<AtmosphereConstants.proceduralMistCount {
          let angle = rand.nextFloat() * AtmosphereConstants.fullCircleRadians
-         let distance = AtmosphereConstants.mistDistanceBase + rand.nextFloat() * AtmosphereConstants.mistDistanceRange
+         let distance = AtmosphereConstants.mistDistanceBase + rand.nextFloat() * outerRadiusRange
          let pos = SIMD3<Float>(
             cos(angle) * distance,
             AtmosphereConstants.mistHeightBase + rand.nextFloat() * AtmosphereConstants.mistHeightRange,
@@ -1028,7 +1062,7 @@ public enum MetropolisSceneMath {
 
    /// Packs exact world-space tower core, hardware wing box, and circular HDD silo footprint primitives for directional ocean wave collision.
    /// Boxes use `(cx, cz, halfW, halfD)` with `halfD >= 0`; circular HDD silos use `(cx, cz, radius, -1)`.
-   public static func packBuildingFootprints(bindings: [HeroCitadelBinding], maxCount: Int = 32) -> (footprints: [SIMD4<Float>], activeCount: Int) {
+   public static func packBuildingFootprints(bindings: [HeroCitadelBinding], maxCount: Int = MetropolisSceneMath.maxOceanFootprints) -> (footprints: [SIMD4<Float>], activeCount: Int) {
       var packed = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: maxCount)
       var cursor = 0
 
@@ -1041,63 +1075,67 @@ public enum MetropolisSceneMath {
 
       for binding in bindings {
          if cursor >= maxCount { break }
-         if binding.slotIndex >= AtmosphereConstants.satelliteSlotThreshold {
+         if binding.isSatellite {
             if binding.lifecycleElevation <= 0.02 {
                continue
             }
             let emergeFrac = min(1.0, max(0.0, binding.lifecycleElevation / 0.28))
             let smoothEmerge = emergeFrac * emergeFrac * (3.0 - 2.0 * emergeFrac)
-            let extent = AtmosphereConstants.satelliteFootprintHalf * smoothEmerge + 0.85 * binding.surgeWake
+            let extent = (AtmosphereConstants.satelliteFootprintHalf + FoundationConstants.wingWaterlineOutset) * smoothEmerge + 0.85 * binding.surgeWake
             write(SIMD4<Float>(binding.position.x, binding.position.z, extent, extent))
             continue
          }
 
          let ws = min(HardwareScaleConstants.maxWidthScale, max(HardwareScaleConstants.minWidthScale, binding.radius / HeroCitadelBinding.defaultRadius))
-         let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(slotIndex: binding.slotIndex, isOffline: binding.isOffline, ws: ws)
-         write(SIMD4<Float>(binding.position.x, binding.position.z, baseHalfW, baseHalfD))
+         let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(style: binding.buildingStyle, isOffline: binding.isOffline, ws: ws)
+         let wallOutset = FoundationConstants.waterlineOutset * ws
+         write(SIMD4<Float>(binding.position.x, binding.position.z, baseHalfW + wallOutset, baseHalfD + wallOutset))
 
          if binding.isOffline || binding.isStandby {
             continue
          }
 
+         let wingOutset = FoundationConstants.wingWaterlineOutset * ws
          if hasMemoryWing(binding) {
             let mem = computeMemoryWingGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
-            write(SIMD4<Float>(mem.centerX, mem.centerZ, mem.width * ProjectionConstants.half, mem.depth * ProjectionConstants.half))
+            write(SIMD4<Float>(mem.centerX, mem.centerZ, mem.width * ProjectionConstants.half + wingOutset, mem.depth * ProjectionConstants.half + wingOutset))
          }
          if binding.ssdTotalGb > 0.0 {
             let ssd = computeSsdVaultGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
-            let spanHalfD = ssd.zOffset + ssd.podDepth * ProjectionConstants.half
-            write(SIMD4<Float>(ssd.centerX, binding.position.z, ssd.podWidth * ProjectionConstants.half, spanHalfD))
+            let spanHalfD = ssd.zOffset + ssd.podDepth * ProjectionConstants.half + wingOutset
+            write(SIMD4<Float>(ssd.centerX, binding.position.z, ssd.podWidth * ProjectionConstants.half + wingOutset, spanHalfD))
          }
          if binding.hddTotalGb > 0.0 {
             let hdd = computeHddSiloGeometry(binding: binding, baseHalfD: baseHalfD, ws: ws)
             if hdd.isTwin {
-               write(SIMD4<Float>(binding.position.x - hdd.twinOffsetX, hdd.centerZ, hdd.radius, AtmosphereConstants.circleFootprintSentinel))
-               write(SIMD4<Float>(binding.position.x + hdd.twinOffsetX, hdd.centerZ, hdd.radius * HardwareWingConstants.hddTwinSecondScale, AtmosphereConstants.circleFootprintSentinel))
+               write(SIMD4<Float>(binding.position.x - hdd.twinOffsetX, hdd.centerZ, hdd.radius + wingOutset, AtmosphereConstants.circleFootprintSentinel))
+               write(SIMD4<Float>(binding.position.x + hdd.twinOffsetX, hdd.centerZ, hdd.radius * HardwareWingConstants.hddTwinSecondScale + wingOutset, AtmosphereConstants.circleFootprintSentinel))
             } else {
-               write(SIMD4<Float>(binding.position.x, hdd.centerZ, hdd.radius, AtmosphereConstants.circleFootprintSentinel))
+               write(SIMD4<Float>(binding.position.x, hdd.centerZ, hdd.radius + wingOutset, AtmosphereConstants.circleFootprintSentinel))
             }
          }
       }
       return (packed, cursor)
    }
 
-   /// Resolves the waterline horizontal half-extents for a fleet citadel slot scaled by `ws`.
-   private static func resolveTowerFootprintHalfExtents(slotIndex: Int, isOffline: Bool, ws: Float) -> (halfW: Float, halfD: Float) {
+   /// Resolves the waterline horizontal half-extents for a fleet tower style scaled by `ws`.
+   private static func resolveTowerFootprintHalfExtents(style: BuildingStyle, isOffline: Bool, ws: Float) -> (halfW: Float, halfD: Float) {
       if isOffline {
          return (AtmosphereConstants.latticeFootprintHalf * ws, AtmosphereConstants.latticeFootprintHalf * ws)
       }
-      switch slotIndex {
-      case 0:
+      switch style {
+      case .flagshipCitadel:
          return (AtmosphereConstants.workstationFootprintHalf * ws, AtmosphereConstants.workstationFootprintHalf * ws)
-      case 1:
+      case .computeMonolith:
          return (AtmosphereConstants.monolithFootprintHalf * ws, AtmosphereConstants.monolithFootprintHalf * ws)
-      case 2:
+      case .crystallineSpire:
          return (AtmosphereConstants.spireFootprintHalf * ws, AtmosphereConstants.spireFootprintHalf * ws)
-      case 3:
+      case .gatewayFortress:
          return (AtmosphereConstants.gatewayFootprintHalfW * ws, AtmosphereConstants.gatewayFootprintHalfD * ws)
-      default:
-         return (AtmosphereConstants.outerRimFootprintHalf * ws, AtmosphereConstants.outerRimFootprintHalf * ws)
+      case .storageBastion:
+         return (AtmosphereConstants.storageBastionFootprintHalfW * ws, AtmosphereConstants.storageBastionFootprintHalfD * ws)
+      case .setbackCurtainTower:
+         return (AtmosphereConstants.setbackTowerFootprintHalf * ws, AtmosphereConstants.setbackTowerFootprintHalf * ws)
       }
    }
 
@@ -1146,6 +1184,31 @@ public enum MetropolisSceneMath {
       }
       let zoomedEye = pose.target + (pose.eye - pose.target) * zoomOut
       return CameraPose(eye: zoomedEye, target: pose.target, fovDegrees: pose.fovDegrees)
+   }
+
+   /// Computes an adaptive pullback scale (`1.0...1.55`) based on the horizontal bounding radius of active fleet towers
+   /// so large 6–16 node clusters remain majestically framed without clipping outer rings.
+   public static func clusterFramingScale(for bindings: [HeroCitadelBinding]) -> Float {
+      var maxDist: Float = 0.0
+      for b in bindings where !b.isSatellite {
+         maxDist = max(maxDist, hypot(b.position.x, b.position.z))
+      }
+      let refRadius: Float = 86.0
+      guard maxDist > refRadius else {
+         return 1.0
+      }
+      let extra = (maxDist - refRadius) / 145.0
+      return min(1.55, 1.0 + extra * 0.55)
+   }
+
+   /// Pulls the camera eye back smoothly along its sightline by `scale` while keeping vertical altitude gracefully lifted.
+   public static func applyClusterFramingScale(_ pose: CameraPose, scale: Float) -> CameraPose {
+      guard scale > ProjectionConstants.zoomNoOpThreshold else {
+         return pose
+      }
+      let offset = pose.eye - pose.target
+      let scaledOffset = SIMD3<Float>(offset.x * scale, offset.y * (1.0 + (scale - 1.0) * 0.65), offset.z * scale)
+      return CameraPose(eye: pose.target + scaledOffset, target: pose.target, fovDegrees: pose.fovDegrees)
    }
 
    /// Builds an off-axis asymmetric right-handed perspective projection matrix for Metal NDC `z in [0, 1]`
@@ -1624,7 +1687,7 @@ public enum MetropolisSceneMath {
       static let localShaderRole: Float = 1.0
       static let llmShaderRole: Float = 4.0
 
-      static let satelliteSlotBase = 10
+      static let satelliteSlotBase = 100
       static let maxSatelliteThreads = 6
       static let satelliteMinHeight: Float = 22.0
       static let satelliteMaxHeight: Float = 36.0
@@ -1714,7 +1777,40 @@ public enum MetropolisSceneMath {
       return (heightScale, footprintScale)
    }
 
-   /// Dynamically maps a live `VigiliaSnapshot` strictly to real fleet nodes (local host + actual `snapshot.peers`)
+   /// Selects an architectural silhouette archetype purely from each host's reported hardware specs and a deterministic FNV-1a ID tie-breaker.
+   public static func resolveBuildingStyle(for node: NodeTelemetry, isLocal: Bool) -> BuildingStyle {
+      if isLocal {
+         return .flagshipCitadel
+      }
+      if (node.hddTotalGb ?? 0.0) >= 4_096.0 {
+         return .storageBastion
+      }
+      if (node.gpuVramGb ?? 0.0) >= 16.0 {
+         return .computeMonolith
+      }
+      if (node.cpuCores ?? 0) >= 24 && node.ramTotalGb >= 64.0 {
+         return .gatewayFortress
+      }
+      if node.ramTotalGb > 0.0 && node.ramTotalGb <= 32.0 && (node.gpuVramGb ?? 0.0) < 12.0 {
+         return .crystallineSpire
+      }
+      let key = (node.id.isEmpty ? node.label : node.id).lowercased()
+      let hash = fnv1aHash(key)
+      let fallbacks: [BuildingStyle] = [.setbackCurtainTower, .crystallineSpire, .gatewayFortress, .computeMonolith, .storageBastion]
+      return fallbacks[Int(hash % UInt32(fallbacks.count))]
+   }
+
+   /// Computes a deterministic 32-bit FNV-1a hash of `text` matching Windows `MetropolisSceneBuilder.ComputeFnv1aHash`.
+   private static func fnv1aHash(_ text: String) -> UInt32 {
+      var hash: UInt32 = 2_166_136_261
+      for byte in text.utf8 {
+         hash ^= UInt32(byte)
+         hash = hash &* 16_777_619
+      }
+      return hash
+   }
+
+   /// Dynamically maps a live `VigiliaSnapshot` strictly to real fleet nodes (local host + up to 15 remote `snapshot.peers`)
    /// plus real active T3 workstreams / LLM service pavilions — ZERO visual-filler or phantom placeholder towers.
    public static func bindHeroCitadels(
       from snapshot: VigiliaSnapshot,
@@ -1723,7 +1819,7 @@ public enum MetropolisSceneMath {
       var bindings: [HeroCitadelBinding] = []
 
       let local = snapshot.localNode
-      let localAnchor = Self.heroAnchors[0]
+      let localAnchor = Self.fleetAnchors[0]
       let localScale = computeHardwareScale(for: local)
       let localHeight = (HardwareScaleConstants.baseTowerHeight * localScale.heightScale * HardwareScaleConstants.quantizationPrecision).rounded()
          / HardwareScaleConstants.quantizationPrecision
@@ -1732,9 +1828,11 @@ public enum MetropolisSceneMath {
       let localSpire = localHeight + max(HardwareScaleConstants.minSpireExtension, HardwareScaleConstants.baseSpireExtension * localScale.heightScale)
       let localLoad = Float(min(HardwareScaleConstants.maxPercent, max(0.0, local.peakLoadPercent)) / HardwareScaleConstants.maxPercent)
       let localHw = extractHardwareTelemetry(for: local)
+      let localStyle = resolveBuildingStyle(for: local, isLocal: true)
       bindings.append(
          HeroCitadelBinding(
             slotIndex: 0,
+            buildingStyle: localStyle,
             shaderRole: localAnchor.shaderRole,
             position: localAnchor.position,
             height: localHeight,
@@ -1766,10 +1864,10 @@ public enum MetropolisSceneMath {
          )
       )
 
-      let maxPeers = min(snapshot.peers.count, Self.heroAnchors.count - 1)
+      let maxPeers = min(snapshot.peers.count, Self.fleetAnchors.count - 1)
       for pIdx in 0..<maxPeers {
          let node = snapshot.peers[pIdx]
-         let anchor = Self.heroAnchors[pIdx + 1]
+         let anchor = Self.fleetAnchors[pIdx + 1]
          let peerScale = computeHardwareScale(for: node)
          let peerHeight = (HardwareScaleConstants.baseTowerHeight * peerScale.heightScale * HardwareScaleConstants.quantizationPrecision).rounded()
             / HardwareScaleConstants.quantizationPrecision
@@ -1795,9 +1893,11 @@ public enum MetropolisSceneMath {
             tone = anchor.defaultTone
          }
          let peerHw = (offline || standby) ? HardwareTelemetrySample.zero : extractHardwareTelemetry(for: node)
+         let peerStyle = resolveBuildingStyle(for: node, isLocal: false)
          bindings.append(
             HeroCitadelBinding(
                slotIndex: anchor.slotIndex,
+               buildingStyle: peerStyle,
                shaderRole: offline ? HardwareScaleConstants.offlineShaderRole : anchor.shaderRole,
                position: anchor.position,
                height: peerHeight,
@@ -1990,7 +2090,7 @@ public enum MetropolisSceneMath {
    }
 
    /// Builds dynamic 3D architecture and transparent unstructured gossamer links strictly from real bound entities.
-   public static func buildDynamicWorldGeometry(from bindings: [HeroCitadelBinding]) -> MetropolisGeometryPack {
+   public static func buildDynamicWorldGeometry(from bindings: [HeroCitadelBinding], showInternetMoon: Bool = true) -> MetropolisGeometryPack {
       var cityBuilder = CityMeshBuilder()
       var buildingCount = 0
 
@@ -2002,14 +2102,14 @@ public enum MetropolisSceneMath {
          )
          if binding.isOffline {
             appendSteelLattice(to: &cityBuilder, id: Float(binding.slotIndex + 1), role: binding.shaderRole, cx: binding.position.x, cz: binding.position.z, h0: binding.height, ws: ws)
-         } else if binding.slotIndex >= HardwareScaleConstants.satelliteSlotBase {
+         } else if binding.isSatellite {
             appendWorkloadPavilion(to: &cityBuilder, binding: binding)
          } else {
             appendFleetCitadel(to: &cityBuilder, binding: binding, ws: ws)
          }
       }
 
-      let routes = buildEntityRoutes(from: bindings)
+      let routes = buildEntityRoutes(from: bindings, showInternetMoon: showInternetMoon)
       let connectionGeometry = buildTransparentConnectionGeometry(from: routes)
 
       return MetropolisGeometryPack(
@@ -2037,7 +2137,7 @@ public enum MetropolisSceneMath {
          let netTier = Int((b.netLinkGbps * HardwareScaleConstants.specQuantizeNetScale).rounded())
          let ssdTier = Int((b.ssdTotalGb / HardwareScaleConstants.specQuantizeStorageStepGb).rounded())
          let hddTier = Int((b.hddTotalGb / HardwareScaleConstants.specQuantizeStorageStepGb).rounded())
-         return "\(b.slotIndex):\(b.isOffline ? 0 : 1):\(b.isStandby ? 1 : 0):\(Int((b.height * scale).rounded())):\(Int((b.radius * scale).rounded())):\(netTiers):\(ramBlades):\(ramTier):\(netTier):\(hasSsd):\(ssdTier):\(hddSilos):\(hddTier)"
+         return "\(b.slotIndex):\(b.buildingStyle.rawValue):\(b.isOffline ? 0 : 1):\(b.isStandby ? 1 : 0):\(Int((b.height * scale).rounded())):\(Int((b.radius * scale).rounded())):\(netTiers):\(ramBlades):\(ramTier):\(netTier):\(hasSsd):\(ssdTier):\(hddSilos):\(hddTier)"
       }.joined(separator: ";")
    }
 
@@ -2053,6 +2153,28 @@ public enum MetropolisSceneMath {
       static let memoryWing: Float = 7.0
       static let ssdVault: Float = 8.0
       static let hddSilo: Float = 9.0
+      static let foundation: Float = 10.0
+   }
+
+   /// Concrete/granite battered seawall foundation dimensions matching Windows `MetropolisSceneBuilder.cs`.
+   private enum FoundationConstants {
+      static let baseY: Float = -3.4
+      static let ledgeY: Float = 4.15
+      static let ledgeHeight: Float = 0.48
+      static let topY: Float = 6.2
+      static let copingHeight: Float = 0.32
+      static let bottomOutset: Float = 2.75
+      static let waterlineOutset: Float = 2.10
+      static let ledgeOutset: Float = 2.38
+      static let terraceOutset: Float = 1.30
+      static let copingOutset: Float = 1.50
+      static let wingLedgeY: Float = 3.80
+      static let wingTopY: Float = 5.2
+      static let wingBottomOutset: Float = 1.95
+      static let wingWaterlineOutset: Float = 1.45
+      static let wingTerraceOutset: Float = 0.90
+      static let latticeTopY: Float = 4.8
+      static let minTierBodyHeight: Float = 2.0
    }
 
    /// Proportions and layout constants for architectural Network, Memory, SSD, and HDD hardware subsystem wings.
@@ -2347,50 +2469,27 @@ public enum MetropolisSceneMath {
       static let ribbonCrossAngles: [Float] = [0.0, Float.pi * 0.5]
    }
 
-   /// Appends the hero citadel architecture matching `binding.slotIndex` (Workstation, Dark Horse, Grogu, Lore, or generic peer tower).
+   /// Appends the hardware-driven architectural silhouette matching `binding.buildingStyle` at `binding.position`.
    private static func appendFleetCitadel(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, ws: Float) {
-      switch binding.slotIndex {
-      case RouteConstants.workstationSlotIndex:
-         appendWorkstationCitadel(to: &mb, h0: binding.height, ws: ws)
-      case RouteConstants.darkHorseSlotIndex:
-         appendDarkHorseCitadel(to: &mb, cx: binding.position.x, cz: binding.position.z, h0: binding.height, ws: ws)
-      case RouteConstants.groguSlotIndex:
-         appendGroguCitadel(to: &mb, cx: binding.position.x, cz: binding.position.z, h0: binding.height, ws: ws)
-      case RouteConstants.loreSlotIndex:
-         appendLoreCitadel(to: &mb, cx: binding.position.x, cz: binding.position.z, h0: binding.height, ws: ws)
-      default:
-         let cx = binding.position.x
-         let cz = binding.position.z
-         let id = Float(binding.slotIndex + 1)
-         let h0 = binding.height
-         let hs = h0 / BuildingConstants.fallbackCitadelRefHeight
-         mb.addTaperedBox(
-            cx: cx, y0: 0.0, cz: cz,
-            w0: BuildingConstants.fallbackBaseBottomWidth * ws, d0: BuildingConstants.fallbackBaseBottomWidth * ws,
-            w1: BuildingConstants.fallbackBaseTopWidth * ws, d1: BuildingConstants.fallbackBaseTopWidth * ws,
-            h: BuildingConstants.fallbackBaseHeight * hs,
-            bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim
-         )
-         mb.addBox(
-            cx: cx, y0: BuildingConstants.fallbackBaseHeight * hs, cz: cz,
-            w: BuildingConstants.fallbackCollarWidth * ws, h: BuildingConstants.fallbackCollarHeight * hs, d: BuildingConstants.fallbackCollarWidth * ws,
-            bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
-         )
-         mb.addBox(
-            cx: cx, y0: BuildingConstants.fallbackShaftY * hs, cz: cz,
-            w: BuildingConstants.fallbackShaftWidth * ws, h: BuildingConstants.fallbackShaftHeight * hs, d: BuildingConstants.fallbackShaftWidth * ws,
-            bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim
-         )
-         mb.addBox(
-            cx: cx, y0: BuildingConstants.fallbackCrownY * hs, cz: cz,
-            w: BuildingConstants.fallbackCrownWidth * ws, h: BuildingConstants.fallbackCrownHeight * hs, d: BuildingConstants.fallbackCrownWidth * ws,
-            bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
-         )
-         mb.addBox(
-            cx: cx, y0: h0, cz: cz,
-            w: BuildingConstants.fallbackSpireWidth, h: BuildingConstants.fallbackSpireHeight * hs, d: BuildingConstants.fallbackSpireWidth,
-            bldId: id, role: binding.shaderRole, towerH: h0, partType: PartType.spire, roofType: PartType.spire
-         )
+      let id = Float(binding.slotIndex + 1)
+      let role = binding.shaderRole
+      let cx = binding.position.x
+      let cz = binding.position.z
+      let h0 = binding.height
+
+      switch binding.buildingStyle {
+      case .flagshipCitadel:
+         appendWorkstationCitadel(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
+      case .computeMonolith:
+         appendDarkHorseCitadel(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
+      case .crystallineSpire:
+         appendGroguCitadel(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
+      case .gatewayFortress:
+         appendLoreCitadel(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
+      case .storageBastion:
+         appendStorageBastionCitadel(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
+      case .setbackCurtainTower:
+         appendSetbackCurtainTower(to: &mb, id: id, role: role, cx: cx, cz: cz, h0: h0, ws: ws)
       }
 
       if !binding.isStandby {
@@ -2402,7 +2501,7 @@ public enum MetropolisSceneMath {
    private static func appendHardwareSubsystemWings(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, ws: Float) {
       let id = Float(binding.slotIndex + 1)
       let role = binding.shaderRole
-      let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(slotIndex: binding.slotIndex, isOffline: false, ws: ws)
+      let (baseHalfW, baseHalfD) = resolveTowerFootprintHalfExtents(style: binding.buildingStyle, isOffline: false, ws: ws)
 
       if hasNetworkArray(binding) {
          appendNetworkCommsArray(to: &mb, binding: binding, id: id, role: role, ws: ws)
@@ -2483,16 +2582,74 @@ public enum MetropolisSceneMath {
       }
    }
 
-   /// Appends the +X side stepped architectural Memory Bank Annex with smoked-glass curtain walls,
-   /// mid-height mechanical floor, vertical brise-soleil piers, and rooftop mechanical penthouse.
+   /// Emits a monumental two-tier battered concrete/granite seawall foundation extending well below wave troughs
+   /// up to a dry plinth terrace so glass curtain walls never enter the ocean directly.
+   private static func appendSeawallFoundationPlinth(
+      to mb: inout CityMeshBuilder,
+      cx: Float,
+      cz: Float,
+      bodyWidth: Float,
+      bodyDepth: Float,
+      topY: Float,
+      ledgeY: Float,
+      bottomOutset: Float,
+      waterlineOutset: Float,
+      terraceOutset: Float,
+      id: Float,
+      role: Float,
+      towerH: Float
+   ) {
+      let lowerH = ledgeY - FoundationConstants.baseY
+      mb.addTaperedBox(
+         cx: cx, y0: FoundationConstants.baseY, cz: cz,
+         w0: bodyWidth + bottomOutset * 2.0, d0: bodyDepth + bottomOutset * 2.0,
+         w1: bodyWidth + waterlineOutset * 2.0, d1: bodyDepth + waterlineOutset * 2.0,
+         h: lowerH,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+
+      let ledgeOutset = waterlineOutset + (FoundationConstants.ledgeOutset - FoundationConstants.waterlineOutset)
+      mb.addBox(
+         cx: cx, y0: ledgeY, cz: cz,
+         w: bodyWidth + ledgeOutset * 2.0, h: FoundationConstants.ledgeHeight, d: bodyDepth + ledgeOutset * 2.0,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+
+      let upperBaseY = ledgeY + FoundationConstants.ledgeHeight
+      let upperH = max(0.45, topY - upperBaseY)
+      mb.addBox(
+         cx: cx, y0: upperBaseY, cz: cz,
+         w: bodyWidth + terraceOutset * 2.0, h: upperH, d: bodyDepth + terraceOutset * 2.0,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+
+      let copingOutset = terraceOutset + (FoundationConstants.copingOutset - FoundationConstants.terraceOutset)
+      mb.addBox(
+         cx: cx, y0: topY - FoundationConstants.copingHeight, cz: cz,
+         w: bodyWidth + copingOutset * 2.0, h: FoundationConstants.copingHeight, d: bodyDepth + copingOutset * 2.0,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+   }
+
+   /// Appends the +X side stepped architectural Memory Bank Annex seated on a battered concrete seawall plinth,
+   /// with smoked-glass curtain walls, mid-height mechanical floor, vertical piers, and rooftop chiller penthouse.
    private static func appendMemoryBankWing(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
       let geom = computeMemoryWingGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
-      let mechY = geom.height * 0.54
-      let mechH = min(1.45, geom.height * 0.08)
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: geom.centerX, cz: geom.centerZ, bodyWidth: geom.width, bodyDepth: geom.depth,
+         topY: FoundationConstants.wingTopY, ledgeY: FoundationConstants.wingLedgeY,
+         bottomOutset: FoundationConstants.wingBottomOutset * ws,
+         waterlineOutset: FoundationConstants.wingWaterlineOutset * ws,
+         terraceOutset: FoundationConstants.wingTerraceOutset * ws,
+         id: id, role: role, towerH: binding.height
+      )
+      let bodyH = max(FoundationConstants.minTierBodyHeight, geom.height - FoundationConstants.wingTopY)
+      let mechY = FoundationConstants.wingTopY + bodyH * 0.54
+      let mechH = min(1.45, bodyH * 0.08)
 
       mb.addNormalizedBox(
-         cx: geom.centerX, y0: 0.0, cz: geom.centerZ,
-         w: geom.width, h: geom.height, d: geom.depth,
+         cx: geom.centerX, y0: FoundationConstants.wingTopY, cz: geom.centerZ,
+         w: geom.width, h: bodyH, d: geom.depth,
          bldId: id, role: role, towerH: binding.height, partType: PartType.memoryWing, roofType: PartType.roofOrTrim,
          vMin: 0.0, vMax: 1.0
       )
@@ -2518,30 +2675,42 @@ public enum MetropolisSceneMath {
          let t: Float = geom.bladeCount > 1 ? (Float(b) / Float(geom.bladeCount - 1)) - ProjectionConstants.half : 0.0
          let bz = geom.centerZ + t * (geom.depth - bladeW)
          mb.addBox(
-            cx: bladeX, y0: 0.0, cz: bz,
-            w: HardwareWingConstants.memBladeOutset * 0.85 + bladeW, h: geom.height, d: bladeW,
+            cx: bladeX, y0: FoundationConstants.wingTopY, cz: bz,
+            w: HardwareWingConstants.memBladeOutset * 0.85 + bladeW, h: bodyH, d: bladeW,
             bldId: id, role: role, towerH: binding.height, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim
          )
       }
    }
 
-   /// Appends the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes with smoked-glass facades,
-   /// structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
+   /// Appends the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes seated on battered concrete seawall plinths,
+   /// with smoked-glass facades, structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
    private static func appendSsdVaultPods(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfW: Float, id: Float, role: Float, ws: Float) {
       let geom = computeSsdVaultGeometry(binding: binding, baseHalfW: baseHalfW, ws: ws)
       let primaryZ = binding.position.z + geom.zOffset
       let secondaryZ = binding.position.z - geom.zOffset
       let secW = geom.podWidth * HardwareWingConstants.ssdSecondaryWidthRatio
+      let spanD = geom.zOffset * 2.0 + geom.podDepth
+
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: geom.centerX, cz: binding.position.z, bodyWidth: geom.podWidth, bodyDepth: spanD,
+         topY: FoundationConstants.wingTopY, ledgeY: FoundationConstants.wingLedgeY,
+         bottomOutset: FoundationConstants.wingBottomOutset * ws,
+         waterlineOutset: FoundationConstants.wingWaterlineOutset * ws,
+         terraceOutset: FoundationConstants.wingTerraceOutset * ws,
+         id: id, role: role, towerH: binding.height
+      )
+      let primaryBodyH = max(FoundationConstants.minTierBodyHeight, geom.primaryHeight - FoundationConstants.wingTopY)
+      let secondaryBodyH = max(FoundationConstants.minTierBodyHeight, geom.secondaryHeight - FoundationConstants.wingTopY)
 
       mb.addNormalizedBox(
-         cx: geom.centerX, y0: 0.0, cz: primaryZ,
-         w: geom.podWidth, h: geom.primaryHeight, d: geom.podDepth,
+         cx: geom.centerX, y0: FoundationConstants.wingTopY, cz: primaryZ,
+         w: geom.podWidth, h: primaryBodyH, d: geom.podDepth,
          bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
          vMin: 0.0, vMax: 1.0
       )
       mb.addNormalizedBox(
-         cx: geom.centerX, y0: 0.0, cz: secondaryZ,
-         w: secW, h: geom.secondaryHeight, d: geom.podDepth,
+         cx: geom.centerX, y0: FoundationConstants.wingTopY, cz: secondaryZ,
+         w: secW, h: secondaryBodyH, d: geom.podDepth,
          bldId: id, role: role, towerH: binding.height, partType: PartType.ssdVault, roofType: PartType.roofOrTrim,
          vMin: 0.0, vMax: 1.0
       )
@@ -2549,7 +2718,7 @@ public enum MetropolisSceneMath {
       let collarW = geom.podWidth + HardwareWingConstants.ssdCollarOutset * ws
       let collarD = geom.podDepth + HardwareWingConstants.ssdCollarOutset * ws
       mb.addBox(
-         cx: geom.centerX, y0: geom.primaryHeight * HardwareWingConstants.ssdCollarMidRatio, cz: primaryZ,
+         cx: geom.centerX, y0: FoundationConstants.wingTopY + primaryBodyH * HardwareWingConstants.ssdCollarMidRatio, cz: primaryZ,
          w: collarW, h: HardwareWingConstants.ssdCollarHeight * 1.45, d: collarD,
          bldId: id, role: role, towerH: binding.height, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
@@ -2577,12 +2746,12 @@ public enum MetropolisSceneMath {
       appendProudCornerPilasters(
          to: &mb, cx: geom.centerX, cz: primaryZ,
          wallHalfW: geom.podWidth * ProjectionConstants.half, wallHalfD: geom.podDepth * ProjectionConstants.half,
-         y0: 0.0, height: geom.primaryHeight, size: 0.34 * ws, bldId: id, role: role, towerH: binding.height
+         y0: FoundationConstants.wingTopY, height: primaryBodyH, size: 0.34 * ws, bldId: id, role: role, towerH: binding.height
       )
       appendProudCornerPilasters(
          to: &mb, cx: geom.centerX, cz: secondaryZ,
          wallHalfW: secW * ProjectionConstants.half, wallHalfD: geom.podDepth * ProjectionConstants.half,
-         y0: 0.0, height: geom.secondaryHeight, size: 0.30 * ws, bldId: id, role: role, towerH: binding.height
+         y0: FoundationConstants.wingTopY, height: secondaryBodyH, size: 0.30 * ws, bldId: id, role: role, towerH: binding.height
       )
    }
 
@@ -2590,7 +2759,7 @@ public enum MetropolisSceneMath {
    private static func appendHddArchiveSilos(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding, baseHalfD: Float, id: Float, role: Float, ws: Float) {
       let geom = computeHddSiloGeometry(binding: binding, baseHalfD: baseHalfD, ws: ws)
       if geom.isTwin {
-         appendSingleHddSilo(to: &mb, cx: binding.position.x - geom.twinOffsetX, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height)
+         appendSingleHddSilo(to: &mb, cx: binding.position.x - geom.twinOffsetX, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height, ws: ws)
          appendSingleHddSilo(
             to: &mb,
             cx: binding.position.x + geom.twinOffsetX,
@@ -2599,14 +2768,16 @@ public enum MetropolisSceneMath {
             height: geom.height * HardwareWingConstants.hddTwinSecondScale,
             id: id,
             role: role,
-            towerH: binding.height
+            towerH: binding.height,
+            ws: ws
          )
       } else {
-         appendSingleHddSilo(to: &mb, cx: binding.position.x, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height)
+         appendSingleHddSilo(to: &mb, cx: binding.position.x, cz: geom.centerZ, radius: geom.radius, height: geom.height, id: id, role: role, towerH: binding.height, ws: ws)
       }
    }
 
-   /// Emits a single octagonal architectural HDD Archive Rotunda with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
+   /// Emits a single octagonal architectural HDD Archive Rotunda seated on a stepped granite sea caisson
+   /// with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
    private static func appendSingleHddSilo(
       to mb: inout CityMeshBuilder,
       cx: Float,
@@ -2615,16 +2786,30 @@ public enum MetropolisSceneMath {
       height: Float,
       id: Float,
       role: Float,
-      towerH: Float
+      towerH: Float,
+      ws: Float
    ) {
+      let caissonLowerH = FoundationConstants.wingLedgeY - FoundationConstants.baseY
       mb.addOctagonalSilo(
-         cx: cx, y0: 0.0, cz: cz,
-         radius: radius, height: height, sides: HardwareWingConstants.hddSides,
+         cx: cx, y0: FoundationConstants.baseY, cz: cz,
+         radius: radius + FoundationConstants.wingWaterlineOutset * ws, height: caissonLowerH, sides: HardwareWingConstants.hddSides,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+      mb.addOctagonalSilo(
+         cx: cx, y0: FoundationConstants.wingLedgeY, cz: cz,
+         radius: radius + FoundationConstants.wingTerraceOutset * ws, height: FoundationConstants.wingTopY - FoundationConstants.wingLedgeY, sides: HardwareWingConstants.hddSides,
+         bldId: id, role: role, towerH: towerH, partType: PartType.foundation, roofType: PartType.foundation
+      )
+
+      let bodyH = max(FoundationConstants.minTierBodyHeight, height - FoundationConstants.wingTopY)
+      mb.addOctagonalSilo(
+         cx: cx, y0: FoundationConstants.wingTopY, cz: cz,
+         radius: radius, height: bodyH, sides: HardwareWingConstants.hddSides,
          bldId: id, role: role, towerH: towerH, partType: PartType.hddSilo, roofType: PartType.roofOrTrim
       )
       for frac in HardwareWingConstants.hddBandFractions {
          let by = min(height - HardwareWingConstants.hddBandHeight - HardwareWingConstants.hddBandTopClearance, height * frac)
-         if by > 0.0 {
+         if by > FoundationConstants.wingTopY + 0.35 {
             mb.addOctagonalSilo(
                cx: cx, y0: by, cz: cz,
                radius: radius + HardwareWingConstants.hddBandOutset, height: HardwareWingConstants.hddBandHeight,
@@ -2641,24 +2826,39 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends a sleek two-tier smoked-glass workload pavilion with mechanical louver core, proud pilasters, and spire.
+   /// Appends a sleek two-tier smoked-glass workload pavilion mounted on a battered concrete sea caisson with proud pilasters and spire.
    private static func appendWorkloadPavilion(to mb: inout CityMeshBuilder, binding: HeroCitadelBinding) {
       let cx = binding.position.x
       let cz = binding.position.z
       let h0 = binding.height
-      let id = Float(BuildingConstants.pavilionIdBase + binding.slotIndex)
+      let parcelIdx = binding.satelliteParcelIndex >= 0
+         ? binding.satelliteParcelIndex
+         : max(0, min(SatelliteLifecycleManager.Constants.parcelCount - 1, binding.slotIndex - HardwareScaleConstants.satelliteSlotBase))
+      let id = Float(50 + parcelIdx)
       let role: Float = 0.0
-      let lowerH = h0 * BuildingConstants.pavilionLowerHeightRatio
-      let upperY = lowerH + BuildingConstants.pavilionMechBandHeight
+
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: cx, cz: cz,
+         bodyWidth: BuildingConstants.pavilionLowerFootprint, bodyDepth: BuildingConstants.pavilionLowerFootprint,
+         topY: FoundationConstants.wingTopY, ledgeY: FoundationConstants.wingLedgeY,
+         bottomOutset: FoundationConstants.wingBottomOutset,
+         waterlineOutset: FoundationConstants.wingWaterlineOutset,
+         terraceOutset: FoundationConstants.wingTerraceOutset,
+         id: id, role: role, towerH: h0
+      )
+
+      let lowerTopY = max(FoundationConstants.wingTopY + FoundationConstants.minTierBodyHeight, h0 * BuildingConstants.pavilionLowerHeightRatio)
+      let lowerGlassH = lowerTopY - FoundationConstants.wingTopY
+      let upperY = lowerTopY + BuildingConstants.pavilionMechBandHeight
       let upperH = max(BuildingConstants.pavilionMinUpperHeight, h0 - upperY)
 
       mb.addBox(
-         cx: cx, y0: 0.0, cz: cz,
-         w: BuildingConstants.pavilionLowerFootprint, h: lowerH, d: BuildingConstants.pavilionLowerFootprint,
+         cx: cx, y0: FoundationConstants.wingTopY, cz: cz,
+         w: BuildingConstants.pavilionLowerFootprint, h: lowerGlassH, d: BuildingConstants.pavilionLowerFootprint,
          bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: cx, y0: lowerH, cz: cz,
+         cx: cx, y0: lowerTopY, cz: cz,
          w: BuildingConstants.pavilionMechFootprint, h: BuildingConstants.pavilionMechBandHeight, d: BuildingConstants.pavilionMechFootprint,
          bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
@@ -2670,7 +2870,7 @@ public enum MetropolisSceneMath {
       appendProudCornerPilasters(
          to: &mb, cx: cx, cz: cz,
          wallHalfW: BuildingConstants.pavilionLowerPilasterHalf, wallHalfD: BuildingConstants.pavilionLowerPilasterHalf,
-         y0: 0.0, height: lowerH, size: BuildingConstants.pavilionLowerPilasterSize,
+         y0: FoundationConstants.wingTopY, height: lowerGlassH, size: BuildingConstants.pavilionLowerPilasterSize,
          bldId: id, role: role, towerH: h0
       )
       appendProudCornerPilasters(
@@ -2721,20 +2921,30 @@ public enum MetropolisSceneMath {
       }
    }
 
-   /// Appends a hardware-scaled open 3D steel truss lattice tower for an offline peer node.
+   /// Appends a hardware-scaled open 3D steel truss lattice tower mounted on a battered concrete marine pier for an offline peer node.
    private static func appendSteelLattice(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
       let scale = h0 / BuildingConstants.latticeRefHeight
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: cx, cz: cz,
+         bodyWidth: BuildingConstants.latticeBaseWidth * ws, bodyDepth: BuildingConstants.latticeBaseWidth * ws,
+         topY: FoundationConstants.latticeTopY, ledgeY: FoundationConstants.ledgeY,
+         bottomOutset: FoundationConstants.bottomOutset * ws,
+         waterlineOutset: FoundationConstants.waterlineOutset * ws,
+         terraceOutset: FoundationConstants.terraceOutset * ws,
+         id: id, role: role, towerH: h0
+      )
+      let padH = BuildingConstants.latticeBaseHeight * 0.55
       mb.addBox(
-         cx: cx, y0: 0.0, cz: cz,
-         w: BuildingConstants.latticeBaseWidth * ws, h: BuildingConstants.latticeBaseHeight * scale, d: BuildingConstants.latticeBaseWidth * ws,
+         cx: cx, y0: FoundationConstants.latticeTopY, cz: cz,
+         w: BuildingConstants.latticeBaseWidth * ws, h: padH, d: BuildingConstants.latticeBaseWidth * ws,
          bldId: id, role: role, towerH: h0, partType: PartType.steelLattice, roofType: PartType.steelLattice
       )
       let levels = BuildingConstants.latticeLevels
 
       /// Computes the four world-space corner vertices for a scaled horizontal lattice tier.
-      func corners(for level: LatticeLevel) -> [SIMD3<Float>] {
+      func corners(for level: LatticeLevel, levelIndex: Int) -> [SIMD3<Float>] {
          let r = level.halfExtent * ws
-         let y = level.elevation * scale
+         let y = levelIndex == 0 ? (FoundationConstants.latticeTopY + padH) : (level.elevation * scale)
          return [
             SIMD3<Float>(cx - r, y, cz - r),
             SIMD3<Float>(cx + r, y, cz - r),
@@ -2743,8 +2953,8 @@ public enum MetropolisSceneMath {
          ]
       }
       for idx in 0..<(levels.count - 1) {
-         let a = corners(for: levels[idx])
-         let b = corners(for: levels[idx + 1])
+         let a = corners(for: levels[idx], levelIndex: idx)
+         let b = corners(for: levels[idx + 1], levelIndex: idx + 1)
          let legR = max(
             BuildingConstants.latticeLegMinRadius,
             (BuildingConstants.latticeLegBaseRadius - Float(idx) * BuildingConstants.latticeLegTaperStep) * ws
@@ -2774,101 +2984,223 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Builds arched gossamer optical link routes connecting the local host, active peers, and active workload pavilions.
-   private static func buildEntityRoutes(from bindings: [HeroCitadelBinding]) -> [SampledRoute] {
-      guard bindings.count > 1, !bindings[0].isOffline else {
+   /// Builds arched gossamer optical link routes connecting the local host, active peers, active workload pavilions, and optional skyward Internet Moon uplinks.
+   private static func buildEntityRoutes(from bindings: [HeroCitadelBinding], showInternetMoon: Bool = true) -> [SampledRoute] {
+      guard !bindings.isEmpty else {
          return []
       }
-      let local = bindings[0]
       var routes: [SampledRoute] = []
-      var activePeers: [HeroCitadelBinding] = []
+      if bindings.count > 1 && !bindings[0].isOffline {
+         let local = bindings[0]
+         var activePeers: [HeroCitadelBinding] = []
 
-      for idx in 1..<bindings.count {
-         let target = bindings[idx]
-         if target.isOffline {
-            continue
-         }
-         if target.slotIndex >= HardwareScaleConstants.satelliteSlotBase {
-            let baseLane: Float = target.tone == .amber ? RouteConstants.laneAmberOrCongested : RouteConstants.lanePrimary
-            let parcelIdx = target.satelliteParcelIndex >= 0
-               ? target.satelliteParcelIndex
-               : max(0, min(SatelliteLifecycleManager.Constants.parcelCount - 1, target.slotIndex - HardwareScaleConstants.satelliteSlotBase))
-            let encodedLane = baseLane + Self.satelliteRouteLaneStride * Float(parcelIdx + 1)
-            routes.append(
-               sampleSoftLinkRoute(
-                  from: local,
-                  to: target,
-                  startY: min(local.height * RouteConstants.satStartHeightRatio, RouteConstants.satStartHeightCap),
-                  endY: target.height * RouteConstants.satEndHeightRatio,
-                  archHeight: RouteConstants.satArchHeight,
-                  width: RouteConstants.satWidth,
-                  laneType: encodedLane,
-                  congested: false,
-                  tag: "sat"
-               )
-            )
-         } else {
-            activePeers.append(target)
-            let laneType: Float = target.isBottlenecked
-               ? RouteConstants.laneAmberOrCongested
-               : (target.slotIndex == RouteConstants.groguSlotIndex ? RouteConstants.laneSecondary : RouteConstants.lanePrimary)
-            let isCongested = target.isBottlenecked || target.slotIndex == RouteConstants.darkHorseSlotIndex
-            routes.append(
-               sampleSoftLinkRoute(
-                  from: local,
-                  to: target,
-                  startY: local.height * RouteConstants.primaryStartHeightRatio,
-                  endY: target.height * RouteConstants.primaryEndHeightRatio,
-                  archHeight: RouteConstants.primaryArchHeight,
-                  width: target.isStandby ? RouteConstants.primaryStandbyWidth : RouteConstants.primaryActiveWidth,
-                  laneType: laneType,
-                  congested: isCongested,
-                  tag: "primary"
-               )
-            )
-            if !target.isStandby {
+         for idx in 1..<bindings.count {
+            let target = bindings[idx]
+            if target.isOffline {
+               continue
+            }
+            if target.isSatellite {
+               let baseLane: Float = target.tone == .amber ? RouteConstants.laneAmberOrCongested : RouteConstants.lanePrimary
+               let parcelIdx = target.satelliteParcelIndex >= 0
+                  ? target.satelliteParcelIndex
+                  : max(0, min(SatelliteLifecycleManager.Constants.parcelCount - 1, target.slotIndex - HardwareScaleConstants.satelliteSlotBase))
+               let encodedLane = baseLane + Self.satelliteRouteLaneStride * Float(parcelIdx + 1)
                routes.append(
                   sampleSoftLinkRoute(
                      from: local,
                      to: target,
-                     startY: local.height * RouteConstants.auxStartHeightRatio,
-                     endY: target.height * RouteConstants.auxEndHeightRatio,
-                     archHeight: RouteConstants.auxArchHeight,
-                     width: RouteConstants.auxWidth,
+                     startY: min(local.height * RouteConstants.satStartHeightRatio, RouteConstants.satStartHeightCap),
+                     endY: target.height * RouteConstants.satEndHeightRatio,
+                     archHeight: RouteConstants.satArchHeight,
+                     width: RouteConstants.satWidth,
+                     laneType: encodedLane,
+                     congested: false,
+                     tag: "sat"
+                  )
+               )
+            } else {
+               activePeers.append(target)
+               let laneType: Float = (target.isBottlenecked || target.tone == .crimson || target.tone == .amber)
+                  ? RouteConstants.laneAmberOrCongested
+                  : (target.tone == .secondary ? RouteConstants.laneSecondary : RouteConstants.lanePrimary)
+               let isCongested = target.isBottlenecked || target.slotIndex == RouteConstants.darkHorseSlotIndex
+               routes.append(
+                  sampleSoftLinkRoute(
+                     from: local,
+                     to: target,
+                     startY: local.height * RouteConstants.primaryStartHeightRatio,
+                     endY: target.height * RouteConstants.primaryEndHeightRatio,
+                     archHeight: RouteConstants.primaryArchHeight,
+                     width: target.isStandby ? RouteConstants.primaryStandbyWidth : RouteConstants.primaryActiveWidth,
                      laneType: laneType,
                      congested: isCongested,
-                     tag: "aux"
+                     tag: "primary"
+                  )
+               )
+               if !target.isStandby {
+                  routes.append(
+                     sampleSoftLinkRoute(
+                        from: local,
+                        to: target,
+                        startY: local.height * RouteConstants.auxStartHeightRatio,
+                        endY: target.height * RouteConstants.auxEndHeightRatio,
+                        archHeight: RouteConstants.auxArchHeight,
+                        width: RouteConstants.auxWidth,
+                        laneType: laneType,
+                        congested: isCongested,
+                        tag: "aux"
+                     )
+                  )
+               }
+            }
+         }
+
+         if activePeers.count >= RouteConstants.maxPeerMeshLinks {
+            for idx in 0..<(activePeers.count - 1) {
+               let a = activePeers[idx]
+               let b = activePeers[idx + 1]
+               if a.isStandby || b.isStandby {
+                  continue
+               }
+               let congested = a.isBottlenecked || b.isBottlenecked
+               routes.append(
+                  sampleSoftLinkRoute(
+                     from: a,
+                     to: b,
+                     startY: a.height * RouteConstants.meshHeightRatio,
+                     endY: b.height * RouteConstants.meshHeightRatio,
+                     archHeight: RouteConstants.meshArchHeight,
+                     width: RouteConstants.meshWidth,
+                     laneType: congested ? RouteConstants.laneAmberOrCongested : RouteConstants.laneSecondary,
+                     congested: congested,
+                     tag: "mesh"
                   )
                )
             }
          }
       }
 
-      if activePeers.count >= RouteConstants.maxPeerMeshLinks {
-         for idx in 0..<min(RouteConstants.maxPeerMeshLinks, activePeers.count - 1) {
-            let a = activePeers[idx]
-            let b = activePeers[idx + 1]
-            if a.isStandby && b.isStandby {
-               continue
-            }
-            let congested = a.isBottlenecked || b.isBottlenecked
+      if showInternetMoon {
+         appendInternetUplinkRoutes(to: &routes, bindings: bindings)
+      }
+      return routes
+   }
+
+   /// Appends sweeping skyward gossamer optical wisps curving from active online fleet towers into the cloud-veiled Internet Moon.
+   private static func appendInternetUplinkRoutes(to routes: inout [SampledRoute], bindings: [HeroCitadelBinding]) {
+      let maxUplinkTowers = 6
+      let primaryWidth: Float = 4.20
+      let peerWidth: Float = 3.40
+      var uplinkCount = 0
+
+      for binding in bindings where uplinkCount < maxUplinkTowers {
+         let isLocal = binding.slotIndex == RouteConstants.workstationSlotIndex
+         if binding.isSatellite || binding.isOffline || (!isLocal && binding.isStandby) {
+            continue
+         }
+         let laneType: Float
+         if isLocal {
+            laneType = RouteConstants.lanePrimary
+         } else if binding.isBottlenecked || binding.tone == .crimson || binding.tone == .amber {
+            laneType = RouteConstants.laneAmberOrCongested
+         } else if binding.tone == .secondary {
+            laneType = RouteConstants.laneSecondary
+         } else {
+            laneType = RouteConstants.lanePrimary
+         }
+         let spreadIdx = Float(uplinkCount) - Float(maxUplinkTowers - 1) * ProjectionConstants.half
+         routes.append(
+            sampleInternetUplinkArc(
+               name: "link-internet-\(binding.slotIndex)-a",
+               from: binding,
+               spreadIndex: spreadIdx,
+               swaySign: (uplinkCount % 2 == 0) ? -1.0 : 1.0,
+               width: isLocal ? primaryWidth : peerWidth,
+               laneType: laneType
+            )
+         )
+         if isLocal {
             routes.append(
-               sampleSoftLinkRoute(
-                  from: a,
-                  to: b,
-                  startY: a.height * RouteConstants.meshHeightRatio,
-                  endY: b.height * RouteConstants.meshHeightRatio,
-                  archHeight: RouteConstants.meshArchHeight,
-                  width: RouteConstants.meshWidth,
-                  laneType: congested ? RouteConstants.laneAmberOrCongested : RouteConstants.laneSecondary,
-                  congested: congested,
-                  tag: "mesh"
+               sampleInternetUplinkArc(
+                  name: "link-internet-0-b",
+                  from: binding,
+                  spreadIndex: spreadIdx + 0.65,
+                  swaySign: 1.0,
+                  width: peerWidth,
+                  laneType: RouteConstants.laneSecondary
                )
             )
          }
+         uplinkCount += 1
+      }
+   }
+
+   /// Samples a 64-segment skyward cubic Bezier wisp climbing from a tower's rooftop crown into the Internet Moon halo.
+   private static func sampleInternetUplinkArc(
+      name: String,
+      from: HeroCitadelBinding,
+      spreadIndex: Float,
+      swaySign: Float,
+      width: Float,
+      laneType: Float
+   ) -> SampledRoute {
+      let p0 = SIMD3<Float>(from.position.x, from.height * 0.92, from.position.z)
+      let p3 = SIMD3<Float>(
+         Self.internetMoonWorldPos.x + spreadIndex * 5.5,
+         Self.internetMoonWorldPos.y + abs(spreadIndex) * 4.0 * 0.4,
+         Self.internetMoonWorldPos.z
+      )
+      let chord = p3 - p0
+      let dir = safeNormalize(chord, fallback: SIMD3<Float>(0.0, 0.0, -1.0))
+      let side = safeNormalize(simd_cross(dir, SIMD3<Float>(0.0, 1.0, 0.0)), fallback: SIMD3<Float>(1.0, 0.0, 0.0))
+      let initialLift: Float = 58.0
+      let midSway: Float = 28.0
+      let p1 = p0 + chord * 0.24 + SIMD3<Float>(0.0, initialLift + abs(spreadIndex) * 5.0, 0.0) + side * (swaySign * midSway)
+      let p2 = p0 + chord * 0.68 + SIMD3<Float>(0.0, initialLift * 0.55, 0.0) + side * (swaySign * midSway * 0.45)
+
+      let segs = RouteConstants.softLinkSegments
+      var positions: [SIMD3<Float>] = []
+      var tangents: [SIMD3<Float>] = []
+      var rights: [SIMD3<Float>] = []
+      positions.reserveCapacity(segs + 1)
+      tangents.reserveCapacity(segs + 1)
+      rights.reserveCapacity(segs + 1)
+
+      var totalLen: Float = 0.0
+      for i in 0...segs {
+         let u = Float(i) / Float(segs)
+         let inv = 1.0 - u
+         let inv2 = inv * inv
+         let u2 = u * u
+         let p = (inv2 * inv) * p0
+            + (RouteConstants.bezierCubicCoeff * inv2 * u) * p1
+            + (RouteConstants.bezierCubicCoeff * inv * u2) * p2
+            + (u2 * u) * p3
+         let dt = (RouteConstants.bezierCubicCoeff * inv2) * (p1 - p0)
+            + (RouteConstants.bezierDerivMidCoeff * inv * u) * (p2 - p1)
+            + (RouteConstants.bezierCubicCoeff * u2) * (p3 - p2)
+         let tan = safeNormalize(dt, fallback: dir)
+         let right = safeNormalize(simd_cross(tan, SIMD3<Float>(0.0, 1.0, 0.0)), fallback: SIMD3<Float>(1.0, 0.0, 0.0))
+         if i > 0 {
+            totalLen += simd_length(p - positions[i - 1])
+         }
+         positions.append(p)
+         tangents.append(tan)
+         rights.append(right)
       }
 
-      return routes
+      return SampledRoute(
+         name: name,
+         isConduit: true,
+         isClosed: false,
+         width: width,
+         laneType: laneType,
+         isCongested: false,
+         positions: positions,
+         tangents: tangents,
+         rights: rights,
+         totalLength: totalLen
+      )
    }
 
    /// Samples a 64-segment cubic Bezier optical link arc between two bound entities with subtle lateral sway and parabolic lift.
@@ -3486,25 +3818,46 @@ public enum MetropolisSceneMath {
       return len > ProjectionConstants.normalizeEpsilon ? (v / len) : fallback
    }
 
-   /// Appends the stepped flagship citadel with mechanical louver bands, proud corner pilasters, recessed light coves, and twin spires.
-   private static func appendWorkstationCitadel(to mb: inout CityMeshBuilder, h0: Float, ws: Float) {
-      let id = CitadelSpecs.wsId
-      let role = CitadelSpecs.wsId
+   /// Appends the stepped flagship citadel seated on a battered concrete seawall foundation with proud corner pilasters, coves, and twin spires.
+   private static func appendWorkstationCitadel(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
       let hs: Float = h0 / CitadelSpecs.wsRefHeight
 
       for tier in CitadelSpecs.wsTiers {
+         var baseY = tier.baseY * hs
+         var tierH = tier.height * hs
+         if tier.baseY <= ProjectionConstants.normalizeEpsilon && tier.partType == PartType.wall {
+            appendSeawallFoundationPlinth(
+               to: &mb, cx: cx + tier.offsetX * ws, cz: cz + tier.offsetZ * ws,
+               bodyWidth: tier.width * ws, bodyDepth: tier.depth * ws,
+               topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+               bottomOutset: FoundationConstants.bottomOutset * ws,
+               waterlineOutset: FoundationConstants.waterlineOutset * ws,
+               terraceOutset: FoundationConstants.terraceOutset * ws,
+               id: id, role: role, towerH: h0
+            )
+            let topY = baseY + tierH
+            baseY = FoundationConstants.topY
+            tierH = max(FoundationConstants.minTierBodyHeight, topY - FoundationConstants.topY)
+         }
          mb.addBox(
-            cx: tier.offsetX * ws, y0: tier.baseY * hs, cz: tier.offsetZ * ws,
-            w: tier.width * ws, h: tier.height * hs, d: tier.depth * ws,
+            cx: cx + tier.offsetX * ws, y0: baseY, cz: cz + tier.offsetZ * ws,
+            w: tier.width * ws, h: tierH, d: tier.depth * ws,
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
 
       for pilaster in CitadelSpecs.wsPilasters {
+         var baseY = pilaster.baseY * hs
+         var pilH = pilaster.height * hs
+         if pilaster.baseY <= ProjectionConstants.normalizeEpsilon {
+            let topY = baseY + pilH
+            baseY = FoundationConstants.topY
+            pilH = max(BuildingConstants.pilasterMinHeight, topY - FoundationConstants.topY)
+         }
          appendProudCornerPilasters(
-            to: &mb, cx: 0.0, cz: 0.0,
+            to: &mb, cx: cx, cz: cz,
             wallHalfW: pilaster.cornerOffset * ws, wallHalfD: pilaster.cornerOffset * ws,
-            y0: pilaster.baseY * hs, height: pilaster.height * hs, size: pilaster.width * ws,
+            y0: baseY, height: pilH, size: pilaster.width * ws,
             bldId: id, role: role, towerH: h0
          )
       }
@@ -3512,41 +3865,55 @@ public enum MetropolisSceneMath {
       let coveFace = CitadelSpecs.wsCoveFaceScale * ws + CitadelSpecs.wsCoveFaceOffset
       for rawOff in CitadelSpecs.wsCoveOffsets {
          let off = rawOff * ws
-         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
-         mb.addBox(cx: off, y0: CitadelSpecs.wsCoveY * hs, cz: -coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
-         mb.addBox(cx: coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
-         mb.addBox(cx: -coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: cx + off, y0: CitadelSpecs.wsCoveY * hs, cz: cz + coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: cx + off, y0: CitadelSpecs.wsCoveY * hs, cz: cz - coveFace, w: CitadelSpecs.wsCoveWidth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveDepth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: cx + coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: cz + off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
+         mb.addBox(cx: cx - coveFace, y0: CitadelSpecs.wsCoveY * hs, cz: cz + off, w: CitadelSpecs.wsCoveDepth, h: CitadelSpecs.wsCoveHeight * hs, d: CitadelSpecs.wsCoveWidth, bldId: id, role: role, towerH: h0, partType: PartType.glowFin, roofType: PartType.roofOrTrim)
       }
 
       mb.addBox(
-         cx: 0.0, y0: h0, cz: 0.0,
+         cx: cx, y0: h0, cz: cz,
          w: CitadelSpecs.wsCrownCapWidth * ws, h: CitadelSpecs.wsCrownCapHeight * hs, d: CitadelSpecs.wsCrownCapWidth * ws,
          bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim
       )
       mb.addBox(
-         cx: CitadelSpecs.wsSpirePrimaryOffsetX * ws, y0: h0, cz: CitadelSpecs.wsSpirePrimaryOffsetZ * ws,
+         cx: cx + CitadelSpecs.wsSpirePrimaryOffsetX * ws, y0: h0, cz: cz + CitadelSpecs.wsSpirePrimaryOffsetZ * ws,
          w: CitadelSpecs.wsSpirePrimaryWidth, h: CitadelSpecs.wsSpirePrimaryHeight * hs, d: CitadelSpecs.wsSpirePrimaryWidth,
          bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire
       )
       mb.addBox(
-         cx: CitadelSpecs.wsSpireSecondaryOffsetX * ws, y0: h0, cz: CitadelSpecs.wsSpireSecondaryOffsetZ * ws,
+         cx: cx + CitadelSpecs.wsSpireSecondaryOffsetX * ws, y0: h0, cz: cz + CitadelSpecs.wsSpireSecondaryOffsetZ * ws,
          w: CitadelSpecs.wsSpireSecondaryWidth, h: CitadelSpecs.wsSpireSecondaryHeight * hs, d: CitadelSpecs.wsSpireSecondaryWidth,
          bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire
       )
    }
 
-   /// Appends the tapered compute monolith citadel with anodized mechanical louver band, upper pilasters, and dual aviation spires.
-   private static func appendDarkHorseCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
-      let id = CitadelSpecs.dhId
-      let role = CitadelSpecs.dhId
+   /// Appends the tapered compute monolith citadel seated on a battered concrete seawall foundation with louver band, pilasters, and dual spires.
+   private static func appendDarkHorseCitadel(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
       let hs: Float = h0 / CitadelSpecs.dhRefHeight
 
       for tier in CitadelSpecs.dhTaperedTiers {
+         var baseY = tier.baseY * hs
+         var tierH = tier.height * hs
+         if tier.baseY <= ProjectionConstants.normalizeEpsilon && tier.partType == PartType.wall {
+            appendSeawallFoundationPlinth(
+               to: &mb, cx: cx, cz: cz,
+               bodyWidth: tier.bottomWidth * ws, bodyDepth: tier.bottomWidth * ws,
+               topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+               bottomOutset: FoundationConstants.bottomOutset * ws,
+               waterlineOutset: FoundationConstants.waterlineOutset * ws,
+               terraceOutset: FoundationConstants.terraceOutset * ws,
+               id: id, role: role, towerH: h0
+            )
+            let topY = baseY + tierH
+            baseY = FoundationConstants.topY
+            tierH = max(FoundationConstants.minTierBodyHeight, topY - FoundationConstants.topY)
+         }
          mb.addTaperedBox(
-            cx: cx, y0: tier.baseY * hs, cz: cz,
+            cx: cx, y0: baseY, cz: cz,
             w0: tier.bottomWidth * ws, d0: tier.bottomWidth * ws,
             w1: tier.topWidth * ws, d1: tier.topWidth * ws,
-            h: tier.height * hs,
+            h: tierH,
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
@@ -3578,18 +3945,26 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends the stepped crystalline spire citadel with tapered podium, louver core, proud pilasters, and central mast.
-   private static func appendGroguCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
-      let id = CitadelSpecs.grId
-      let role = CitadelSpecs.grId
+   /// Appends the stepped crystalline spire citadel seated on a battered concrete seawall foundation with tapered podium, louver core, and mast.
+   private static func appendGroguCitadel(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
       let hs: Float = h0 / CitadelSpecs.grRefHeight
 
       let base = CitadelSpecs.grBaseTier
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: cx, cz: cz,
+         bodyWidth: base.bottomWidth * ws, bodyDepth: base.bottomWidth * ws,
+         topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+         bottomOutset: FoundationConstants.bottomOutset * ws,
+         waterlineOutset: FoundationConstants.waterlineOutset * ws,
+         terraceOutset: FoundationConstants.terraceOutset * ws,
+         id: id, role: role, towerH: h0
+      )
+      let baseGlassH = max(FoundationConstants.minTierBodyHeight, base.height * hs - FoundationConstants.topY)
       mb.addTaperedBox(
-         cx: cx, y0: base.baseY * hs, cz: cz,
+         cx: cx, y0: FoundationConstants.topY, cz: cz,
          w0: base.bottomWidth * ws, d0: base.bottomWidth * ws,
          w1: base.topWidth * ws, d1: base.topWidth * ws,
-         h: base.height * hs,
+         h: baseGlassH,
          bldId: id, role: role, towerH: h0, partType: base.partType, roofType: base.roofType
       )
       for tier in CitadelSpecs.grBoxTiers {
@@ -3615,16 +3990,30 @@ public enum MetropolisSceneMath {
       )
    }
 
-   /// Appends the tri-wing gateway fortress citadel with continuous smoked-glass wings and offset aviation spires.
-   private static func appendLoreCitadel(to mb: inout CityMeshBuilder, cx: Float, cz: Float, h0: Float, ws: Float) {
-      let id = CitadelSpecs.lrId
-      let role = CitadelSpecs.lrId
+   /// Appends the tri-wing gateway fortress citadel seated on a battered concrete seawall foundation with smoked-glass wings and offset spires.
+   private static func appendLoreCitadel(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
       let hs: Float = h0 / CitadelSpecs.lrRefHeight
 
       for tier in CitadelSpecs.lrBoxTiers {
+         var baseY = tier.baseY * hs
+         var tierH = tier.height * hs
+         if tier.baseY <= ProjectionConstants.normalizeEpsilon && tier.partType == PartType.wall {
+            appendSeawallFoundationPlinth(
+               to: &mb, cx: cx + tier.offsetX * ws, cz: cz + tier.offsetZ * ws,
+               bodyWidth: tier.width * ws, bodyDepth: tier.depth * ws,
+               topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+               bottomOutset: FoundationConstants.bottomOutset * ws,
+               waterlineOutset: FoundationConstants.waterlineOutset * ws,
+               terraceOutset: FoundationConstants.terraceOutset * ws,
+               id: id, role: role, towerH: h0
+            )
+            let topY = baseY + tierH
+            baseY = FoundationConstants.topY
+            tierH = max(FoundationConstants.minTierBodyHeight, topY - FoundationConstants.topY)
+         }
          mb.addBox(
-            cx: cx + tier.offsetX * ws, y0: tier.baseY * hs, cz: cz + tier.offsetZ * ws,
-            w: tier.width * ws, h: tier.height * hs, d: tier.depth * ws,
+            cx: cx + tier.offsetX * ws, y0: baseY, cz: cz + tier.offsetZ * ws,
+            w: tier.width * ws, h: tierH, d: tier.depth * ws,
             bldId: id, role: role, towerH: h0, partType: tier.partType, roofType: tier.roofType
          )
       }
@@ -3639,6 +4028,56 @@ public enum MetropolisSceneMath {
          w: CitadelSpecs.lrSpireSecondaryWidth, h: CitadelSpecs.lrSpireSecondaryHeight * hs, d: CitadelSpecs.lrSpireSecondaryWidth,
          bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire
       )
+   }
+
+   /// Appends a broad terraced storage bastion tower suited to high-capacity archive and NAS fleet hosts.
+   private static func appendStorageBastionCitadel(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
+      let hs = h0 / 64.0
+      let baseW: Float = 16.8 * ws
+      let baseD: Float = 14.8 * ws
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: cx, cz: cz, bodyWidth: baseW, bodyDepth: baseD,
+         topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+         bottomOutset: FoundationConstants.bottomOutset * ws,
+         waterlineOutset: FoundationConstants.waterlineOutset * ws,
+         terraceOutset: FoundationConstants.terraceOutset * ws,
+         id: id, role: role, towerH: h0
+      )
+      let lowerGlassH = max(FoundationConstants.minTierBodyHeight, 22.0 * hs - FoundationConstants.topY)
+      mb.addBox(cx: cx, y0: FoundationConstants.topY, cz: cz, w: baseW, h: lowerGlassH, d: baseD, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 22.0 * hs, cz: cz, w: 17.2 * ws, h: 1.4 * hs, d: 15.2 * ws, bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 23.4 * hs, cz: cz, w: 14.2 * ws, h: 24.6 * hs, d: 12.6 * ws, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 48.0 * hs, cz: cz, w: 14.6 * ws, h: 1.8 * hs, d: 13.0 * ws, bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 49.8 * hs, cz: cz, w: 10.6 * ws, h: 10.2 * hs, d: 9.6 * ws, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 60.0 * hs, cz: cz, w: 8.0 * ws, h: 4.0 * hs, d: 7.4 * ws, bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+      appendProudCornerPilasters(to: &mb, cx: cx, cz: cz, wallHalfW: baseW * 0.5, wallHalfD: baseD * 0.5, y0: FoundationConstants.topY, height: lowerGlassH, size: 1.05 * ws, bldId: id, role: role, towerH: h0)
+      appendProudCornerPilasters(to: &mb, cx: cx, cz: cz, wallHalfW: 7.1 * ws, wallHalfD: 6.3 * ws, y0: 23.4 * hs, height: 24.6 * hs, size: 0.85 * ws, bldId: id, role: role, towerH: h0)
+      mb.addBox(cx: cx - 1.4 * ws, y0: h0, cz: cz, w: 0.22, h: 11.5 * hs, d: 0.22, bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire)
+      mb.addBox(cx: cx + 1.5 * ws, y0: h0, cz: cz, w: 0.18, h: 8.6 * hs, d: 0.18, bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire)
+   }
+
+   /// Appends a modern tiered setback curtain-wall skyscraper for general-purpose peer workstations.
+   private static func appendSetbackCurtainTower(to mb: inout CityMeshBuilder, id: Float, role: Float, cx: Float, cz: Float, h0: Float, ws: Float) {
+      let hs = h0 / 66.0
+      let baseW: Float = 14.8 * ws
+      appendSeawallFoundationPlinth(
+         to: &mb, cx: cx, cz: cz, bodyWidth: baseW, bodyDepth: baseW,
+         topY: FoundationConstants.topY, ledgeY: FoundationConstants.ledgeY,
+         bottomOutset: FoundationConstants.bottomOutset * ws,
+         waterlineOutset: FoundationConstants.waterlineOutset * ws,
+         terraceOutset: FoundationConstants.terraceOutset * ws,
+         id: id, role: role, towerH: h0
+      )
+      let baseGlassH = max(FoundationConstants.minTierBodyHeight, 24.0 * hs - FoundationConstants.topY)
+      mb.addBox(cx: cx, y0: FoundationConstants.topY, cz: cz, w: baseW, h: baseGlassH, d: baseW, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 24.0 * hs, cz: cz, w: 15.2 * ws, h: 0.9 * hs, d: 15.2 * ws, bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 24.9 * hs, cz: cz, w: 12.2 * ws, h: 21.6 * hs, d: 12.2 * ws, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 46.5 * hs, cz: cz, w: 11.6 * ws, h: 2.0 * hs, d: 11.6 * ws, bldId: id, role: role, towerH: h0, partType: PartType.mechanicalCore, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 48.5 * hs, cz: cz, w: 9.6 * ws, h: 13.5 * hs, d: 9.6 * ws, bldId: id, role: role, towerH: h0, partType: PartType.wall, roofType: PartType.roofOrTrim)
+      mb.addBox(cx: cx, y0: 62.0 * hs, cz: cz, w: 6.8 * ws, h: 4.0 * hs, d: 6.8 * ws, bldId: id, role: role, towerH: h0, partType: PartType.roofOrTrim, roofType: PartType.roofOrTrim)
+      appendProudCornerPilasters(to: &mb, cx: cx, cz: cz, wallHalfW: baseW * 0.5, wallHalfD: baseW * 0.5, y0: FoundationConstants.topY, height: baseGlassH, size: 0.92 * ws, bldId: id, role: role, towerH: h0)
+      appendProudCornerPilasters(to: &mb, cx: cx, cz: cz, wallHalfW: 6.1 * ws, wallHalfD: 6.1 * ws, y0: 24.9 * hs, height: 21.6 * hs, size: 0.78 * ws, bldId: id, role: role, towerH: h0)
+      mb.addBox(cx: cx, y0: h0, cz: cz, w: 0.22, h: 12.2 * hs, d: 0.22, bldId: id, role: role, towerH: h0, partType: PartType.spire, roofType: PartType.spire)
    }
 
    /// Appends the reference unscaled Darth outer-rim steel lattice tower with split cruciform upper crossarms.

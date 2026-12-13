@@ -482,20 +482,20 @@ public static class DemoSnapshotGenerator
    /// </summary>
    private static List<ThreadSummary> BuildDemoActiveThreads(long tick, string now)
    {
-      int cycleTick = (int)(Math.Abs(tick) % 90);
-      int rotatingSubagents = (cycleTick / 15) % 3;
+      int cycleTick = (int)(Math.Abs(tick) % 200);
+      int rotatingSubagents = (cycleTick / 32) % 3;
       var activeThreads = new List<ThreadSummary>(4)
       {
          CreateDemoThread("demo-t1", "Implement 4x MSAA PBR Glass & 3D Optical Docking Ports", "Vigilia", "main", "antigravity", "gemini-4-neon", PrimaryThreadSubagents, now),
          CreateDemoThread("demo-t2", "Verify Metal .saver shader bundle & SSE stream on Dark Horse", "Vigilia", "main", "claudeAgent", "claude-opus", SecondaryThreadSubagents + (rotatingSubagents > 0 ? 1 : 0), now),
       };
 
-      if(cycleTick < 52)
+      if(cycleTick < 115)
       {
          activeThreads.Add(CreateDemoThread("demo-t3", "Tailscale mesh telemetry collector & latency histogram", "FleetWatch", "feat/mesh", "codex", "gpt-5.3-codex", rotatingSubagents, now));
       }
 
-      if(cycleTick >= 28 && cycleTick < 76)
+      if(cycleTick >= 60 && cycleTick < 165)
       {
          activeThreads.Add(CreateDemoThread("demo-t4", "Ocean Gerstner GGX glint & atmospheric mist pass", "Vigilia", "feat/realism", "antigravity", "gemini-4-neon", 1, now));
       }
@@ -542,21 +542,21 @@ public static class DemoSnapshotGenerator
             ThreadId = "demo-done-1",
             Title = "Finalize protocol/snapshot.v1.schema.json",
             Project = "Vigilia",
-            CompletedAt = utcNow.AddSeconds(-3).ToString("O", CultureInfo.InvariantCulture),
+            CompletedAt = utcNow.AddSeconds(-8).ToString("O", CultureInfo.InvariantCulture),
          },
          new CompletedTask
          {
             ThreadId = "demo-done-2",
             Title = "Always-on secret scrubber & fuzz corpus",
             Project = "Vigilia",
-            CompletedAt = utcNow.AddSeconds(-22).ToString("O", CultureInfo.InvariantCulture),
+            CompletedAt = utcNow.AddSeconds(-48).ToString("O", CultureInfo.InvariantCulture),
          },
          new CompletedTask
          {
             ThreadId = "demo-done-3",
             Title = "Tailscale label-to-IP peer resolver",
             Project = "FleetWatch",
-            CompletedAt = utcNow.AddSeconds(-35).ToString("O", CultureInfo.InvariantCulture),
+            CompletedAt = utcNow.AddSeconds(-95).ToString("O", CultureInfo.InvariantCulture),
          },
       ];
    }

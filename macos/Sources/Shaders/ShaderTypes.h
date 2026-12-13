@@ -11,7 +11,7 @@
  * - uvAndTowerMeta:   xy = facade UV coordinates, z = total tower height, w = structural part type
  *                     (0 = curtain wall, 1 = pilaster/roof, 2 = antenna/spire, 3 = light cove/dock,
  *                      4 = lattice, 5 = anodized steel mechanical louvers, 6 = network comms array,
- *                      7 = memory bank wing, 8 = SSD vault pods, 9 = HDD archive silos).
+ *                      7 = memory bank wing, 8 = SSD vault pods, 9 = HDD archive silos, 10 = granite seawall foundation).
  */
 typedef struct {
    simd_float4 positionAndBldId;
@@ -73,6 +73,9 @@ typedef struct {
  * - heroLoads1:           x = offline lattice load, y = hot primary, z = hot bottleneck, w = hot secondary.
  * - heroBottleneckB:      x = hot tertiary, y = hot offline lattice, z = active building footprint count, w = reserved padding.
  * - oceanClocks:          x = monotonic waveClock, y = monotonic surfClock, z = monotonic fogClock, w = elapsed time.
+ * - accentLightPrimary:   xyz = dynamic primary host accent light world pos, w = intensity [0..1].
+ * - accentLightAlert:     xyz = dynamic hottest/bottlenecked tower accent light world pos, w = intensity [0..1].
+ * - accentLightSecondary: xyz = dynamic secondary active peer accent light world pos, w = intensity [0..1].
  */
 typedef struct {
    simd_float4x4 viewProjection;
@@ -94,6 +97,9 @@ typedef struct {
    simd_float4 heroLoads1;
    simd_float4 heroBottleneckB;
    simd_float4 oceanClocks;
+   simd_float4 accentLightPrimary;
+   simd_float4 accentLightAlert;
+   simd_float4 accentLightSecondary;
 } MetropolisFrameUniforms;
 
 /**

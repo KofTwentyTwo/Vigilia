@@ -8,7 +8,7 @@ Cross-platform **Windows (Direct3D 11 + Direct2D)** and **macOS (Metal 3 + CoreT
 
 | | |
 | --- | --- |
-| **Version** | `0.6.0` |
+| **Version** | `0.7.0` |
 | **Tier** | Internal |
 | **Standards** | Conforms to [KofTwentyTwo standards](https://git.kof22.com/KofTwentyTwo/standards) (`v1.0`) |
 | **Platforms** | Windows 10/11 (`x64`) · macOS 14+ (`Apple Silicon`) |
@@ -19,14 +19,14 @@ Cross-platform **Windows (Direct3D 11 + Direct2D)** and **macOS (Metal 3 + CoreT
 Download the latest installer from the **[Releases](../../releases/latest)** page:
 
 ### Windows
-1. Download **`Vigilia-0.6.0-Windows-Setup.exe`**.
+1. Download **`Vigilia-0.7.0-Windows-Setup.exe`**.
 2. Double-click to run the standard Windows Setup wizard.
    - Installs the **Vigilia** desktop fleet monitor in your **Start Menu**, the native **Vigilia** screen saver, and the local telemetry service for your user account (no administrator prompt required).
    - Sets **Vigilia** as your active Windows screen saver automatically.
    - Uninstall anytime from **Windows Settings → Apps → Installed Apps**.
 
 ### macOS
-1. Download **`Vigilia-0.6.0-macOS.pkg`** (or **`Vigilia-0.6.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
+1. Download **`Vigilia-0.7.0-macOS.pkg`** (or **`Vigilia-0.7.0-macOS.dmg`** and double-click **Install Vigilia.pkg**).
 2. Follow the standard macOS Installer wizard (no administrator password required).
    - Installs **`Vigilia.app`** into **`~/Applications/`** for live desktop fleet monitoring, **`Vigilia.saver`** into **`~/Library/Screen Savers/`**, and starts the local telemetry daemon automatically.
 3. Open **System Settings → Screen Saver** and select **Vigilia** (or open **Vigilia** from your **Applications** folder anytime).

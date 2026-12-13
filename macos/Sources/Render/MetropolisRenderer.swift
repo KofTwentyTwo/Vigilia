@@ -500,13 +500,13 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let singleSampleCount = 1
       static let nearPlane: Float = MetropolisSceneMath.defaultNearPlane
       static let farPlane: Float = MetropolisSceneMath.defaultFarPlane
-      static let floorHalfExtent: Float = 640.0
+      static let floorHalfExtent: Float = 1_150.0
       static let oceanGridCells = 160
-      static let oceanGridLinearWeight: Float = 0.34
-      static let oceanGridCubicWeight: Float = 0.66
-      static let maxBuildingFootprints = 32
-      static let maxHeroTelemetrySlots = 8
-      static let maxTrackedCalloutSlots = 16
+      static let oceanGridLinearWeight: Float = 0.24
+      static let oceanGridCubicWeight: Float = 0.76
+      static let maxBuildingFootprints = 64
+      static let maxHeroTelemetrySlots = 16
+      static let maxTrackedCalloutSlots = 24
       static let noGpuSentinel: Float = -1.0
       static let buildingSatelliteVertexIndex = 2
       static let buildingTelemetryAFragmentIndex = 1
@@ -599,7 +599,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let fullscreenTriangleVertexCount = 3
       static let quadVertexCount = 6
 
-      static let maxTrackedHeroSlots = 8
+      static let maxTrackedHeroSlots = 16
       static let heroSlotPrimary = 0
       static let heroSlotBottleneck = 1
       static let heroSlotSecondary = 2
@@ -663,8 +663,8 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       static let bloomWideBlurRadiusPass1: Float = 2.0
 
       static let minRenderTargetDimension = 16
-      static let reflectionDivisor = 4
-      static let reflectionUpdateIntervalFrames = 2
+      static let reflectionDivisor = 2
+      static let reflectionUpdateIntervalFrames = 1
       static let minReflectionDimension = 8
       static let bloomTightDivisor = 4
       static let minBloomTightDimension = 4
@@ -720,7 +720,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
    private var hudSpriteScratch: [MetropolisHudSpriteVertex] = []
    private let hudSpriteBuffers: [MTLBuffer]
    private var currentBufferIndex = 0
-   private let mistPlumes: [MistPlumeSpec]
+   private var mistPlumes: [MistPlumeSpec]
 
    // Resize-Aware Offscreen HDR (+ Memoryless 4x MSAA) + Reflection + Bloom Render Targets
    private var drawablePixelSize: (width: Int, height: Int) = (0, 0)
@@ -1333,19 +1333,27 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          simulationTime: simulationTime,
          dt: dt
       )
-      let bottleneckActive = smoothedHeroHot[Constants.heroSlotBottleneck]
       let spikeAmp: Float = config.spikeOverride ? 1.0 : 0.0
+      var bottleneckActive: Float = spikeAmp
+      for binding in heroBindings where !binding.isSatellite && !binding.isOffline && !binding.isStandby {
+         let sIdx = binding.slotIndex
+         if sIdx >= 0 && sIdx < Constants.maxTrackedHeroSlots {
+            bottleneckActive = max(bottleneckActive, smoothedHeroHot[sIdx])
+         }
+      }
 
-      // 2. Rebuild real-entity world buffers ONLY if topology changed, then update translucent data motes
-      let signature = MetropolisSceneMath.topologySignature(for: heroBindings)
+      // 2. Rebuild real-entity world buffers ONLY if topology or moon toggle changed, then update translucent data motes
+      let showInternetMoon = config.settings.showInternetMoon
+      let signature = MetropolisSceneMath.topologySignature(for: heroBindings) + (showInternetMoon ? "|M1" : "|M0")
       if signature != currentTopologySignature {
-         let rebuilt = MetropolisSceneMath.buildDynamicWorldGeometry(from: heroBindings)
+         let rebuilt = MetropolisSceneMath.buildDynamicWorldGeometry(from: heroBindings, showInternetMoon: showInternetMoon)
          geometryPack = rebuilt
          cityVertexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.cityVertices)
          cityIndexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.cityIndices)
          ribbonVertexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.ribbonVertices)
          ribbonIndexBuffer = Self.makeBuffer(device: sharedContext.device, array: rebuilt.ribbonIndices)
          packetFleet = MetropolisSceneMath.buildPacketFleet(routes: rebuilt.routeSamples)
+         mistPlumes = MetropolisSceneMath.buildMistPlumes(for: heroBindings)
          currentTopologySignature = signature
       }
 
@@ -1375,7 +1383,9 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       let logicalBoundsH = Float(max(1.0, logicalBounds.height))
       let activeSpan = config.displaySpan ?? DisplaySpanViewport.singleScreen(width: logicalBoundsW, height: logicalBoundsH)
       let basePose = MetropolisSceneMath.cameraPose(at: cameraClock, mode: config.cameraMode)
-      let pose = MetropolisSceneMath.zoomedCameraPose(basePose, for: activeSpan)
+      let clusterScale = MetropolisSceneMath.clusterFramingScale(for: heroBindings)
+      let framedPose = MetropolisSceneMath.applyClusterFramingScale(basePose, scale: clusterScale)
+      let pose = MetropolisSceneMath.zoomedCameraPose(framedPose, for: activeSpan)
       let proj = MetropolisSceneMath.perspectiveMetalOffAxis(
          fovRadians: pose.fovDegrees * Constants.degreesToRadians,
          span: activeSpan,
@@ -1390,6 +1400,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
       let heroUniformLoads = packHeroLoadUniforms(heroBindings: heroBindings)
       let heroTelemetry = packHeroTelemetryArrays(heroBindings: heroBindings)
+      let accentLights = computeDynamicAccentLights(heroBindings: heroBindings, spikeAmp: spikeAmp)
       var satUniforms = packSatelliteLifecycleUniforms()
       let (buildingFootprints, activeFootprintCount) = MetropolisSceneMath.packBuildingFootprints(
          bindings: heroBindings,
@@ -1405,17 +1416,21 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: -1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
          fleetLoad: smoothedFleetLoad,
+         showInternetMoon: showInternetMoon,
          luminanceScale: luminanceScale, palette: basePalette,
          viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
-         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount,
+         accentLights: accentLights
       )
       var mainUniforms = makeFrameUniforms(
          vp: vp, invVP: invVP, camPos: pose.eye, mirrorY: 1.0,
          spikeAmp: spikeAmp, nightFactor: nightFactor, bottleneck: bottleneckActive,
          fleetLoad: smoothedFleetLoad,
+         showInternetMoon: showInternetMoon,
          luminanceScale: luminanceScale, palette: basePalette,
          viewportPx: SIMD2<Float>(Float(drawableWidth), Float(drawableHeight)), driftPx: oledDrift,
-         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount
+         heroLoads0: heroUniformLoads.loads0, heroLoads1: heroUniformLoads.loads1, heroBottleneckB: bottleneckWithCount,
+         accentLights: accentLights
       )
 
       // 4. PASS 1: Quarter-Resolution Planar Reflection Pass (refreshed every 2nd frame for blurred dark puddles, always on capture)
@@ -2116,7 +2131,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       return (loads0, loads1, bottleneckB)
    }
 
-   /// Packs per-host CPU, GPU, memory, directional network RX/TX, standby state, SSD, and HDD normalized telemetry vectors for up to 8 fleet slots.
+   /// Packs per-host CPU, GPU, memory, directional network RX/TX, standby state, smoothed thermal envelope, SSD, and HDD normalized telemetry vectors for up to 16 fleet slots.
    private func packHeroTelemetryArrays(heroBindings: [HeroCitadelBinding]) -> (
       telemetryA: [SIMD4<Float>],
       telemetryB: [SIMD4<Float>],
@@ -2127,7 +2142,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       var telC = Array(repeating: SIMD4<Float>(0.0, 0.0, 0.0, 0.0), count: Constants.maxHeroTelemetrySlots)
       for binding in heroBindings {
          let slotIdx = binding.slotIndex
-         if slotIdx < 0 || slotIdx >= Constants.maxHeroTelemetrySlots {
+         if binding.isSatellite || slotIdx < 0 || slotIdx >= Constants.maxHeroTelemetrySlots {
             continue
          }
          telA[slotIdx] = SIMD4<Float>(
@@ -2140,7 +2155,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
             binding.netRxActivity,
             binding.netTxActivity,
             binding.isStandby ? 1.0 : 0.0,
-            0.0
+            smoothedHeroHot[slotIdx]
          )
          telC[slotIdx] = SIMD4<Float>(
             binding.ssdUsedLoad,
@@ -2150,6 +2165,57 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          )
       }
       return (telA, telB, telC)
+   }
+
+   /// Computes dynamic spire/water accent lights strictly from active fleet towers (zero phantom lights on 1-node clusters).
+   private func computeDynamicAccentLights(heroBindings: [HeroCitadelBinding], spikeAmp: Float) -> (
+      primary: SIMD4<Float>,
+      alert: SIMD4<Float>,
+      secondary: SIMD4<Float>
+   ) {
+      var primaryLight = SIMD4<Float>(0.0, 42.0, 0.0, 0.0)
+      var alertLight = SIMD4<Float>(0.0, 34.0, 0.0, 0.0)
+      var secondaryLight = SIMD4<Float>(0.0, 28.0, 0.0, 0.0)
+
+      var hottestScore: Float = 0.0
+      var bestSecondaryLoad: Float = -1.0
+      var firstPeer: HeroCitadelBinding?
+
+      for binding in heroBindings where !binding.isSatellite && !binding.isOffline {
+         let yPos = max(18.0, binding.height * 0.52)
+         if binding.slotIndex == Constants.heroSlotPrimary {
+            primaryLight = SIMD4<Float>(binding.position.x, yPos, binding.position.z, binding.isStandby ? 0.25 : 1.0)
+            continue
+         }
+
+         if binding.isStandby {
+            continue
+         }
+
+         if firstPeer == nil {
+            firstPeer = binding
+         }
+
+         let sIdx = binding.slotIndex
+         let hot = (sIdx >= 0 && sIdx < Constants.maxTrackedHeroSlots) ? smoothedHeroHot[sIdx] : 0.0
+         if hot > hottestScore {
+            hottestScore = hot
+            alertLight = SIMD4<Float>(binding.position.x, yPos, binding.position.z, min(1.0, hot))
+         }
+
+         if binding.normalizedLoad > bestSecondaryLoad {
+            bestSecondaryLoad = binding.normalizedLoad
+            secondaryLight = SIMD4<Float>(binding.position.x, yPos, binding.position.z, min(1.0, 0.45 + binding.normalizedLoad * 0.55))
+         }
+      }
+
+      if spikeAmp > 0.05 && alertLight.w < spikeAmp {
+         if let target = firstPeer ?? heroBindings.first(where: { !$0.isSatellite && !$0.isOffline }) {
+            alertLight = SIMD4<Float>(target.position.x, max(18.0, target.height * 0.52), target.position.z, spikeAmp)
+         }
+      }
+
+      return (primaryLight, alertLight, secondaryLight)
    }
 
    /// Packs organic satellite parcel elevation, scale, tilt, power, weathering decay, surge wake, and link opacity for Metal shaders.
@@ -2347,16 +2413,24 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       encoder.setFragmentTexture(sharedContext.noiseTexture, index: 0)
       encoder.setFragmentSamplerState(sharedContext.linearWrapSampler, index: 0)
 
-      // 6a. Bottleneck peer molten crimson shockwave vortex rings
-      if (bottleneckActive > Constants.shockwaveBottleneckThreshold || spikeAmp > Constants.shockwaveSpikeThreshold),
-         let dh = heroBindings.first(where: { $0.slotIndex == Constants.heroSlotBottleneck })
-      {
-         let dhR = min(Constants.heroRadiusMaxScale, max(Constants.heroRadiusMinScale, dh.radius / Constants.heroBaselineRadius))
-         let smoothFade = bottleneckActive * bottleneckActive * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * bottleneckActive)
-         let radiusScale = (Constants.shockwaveRadiusBase + Constants.shockwaveRadiusFadeGain * smoothFade) * dhR
+      // 6a. Molten crimson shockwave vortex rings rendered dynamically on every active bottlenecked fleet tower
+      var drewShockwave = false
+      for tower in heroBindings where !tower.isSatellite && !tower.isOffline && !tower.isStandby {
+         let sIdx = tower.slotIndex
+         let hot = (sIdx >= 0 && sIdx < Constants.maxTrackedHeroSlots) ? smoothedHeroHot[sIdx] : 0.0
+         let effectiveHot = (spikeAmp > Constants.shockwaveSpikeThreshold && !drewShockwave && sIdx == Constants.heroSlotBottleneck)
+            ? max(hot, spikeAmp)
+            : hot
+         guard effectiveHot > Constants.shockwaveBottleneckThreshold else {
+            continue
+         }
+         drewShockwave = true
+         let towerR = min(Constants.heroRadiusMaxScale, max(Constants.heroRadiusMinScale, tower.radius / Constants.heroBaselineRadius))
+         let smoothFade = effectiveHot * effectiveHot * (Constants.smoothstepCoeffA - Constants.smoothstepCoeffB * effectiveHot)
+         let radiusScale = (Constants.shockwaveRadiusBase + Constants.shockwaveRadiusFadeGain * smoothFade) * towerR
          for ring in Constants.shockwaveRings {
             let model = MetropolisSceneMath.horizontalRingMatrix(
-               center: SIMD3<Float>(dh.position.x, dh.height * ring.heightFraction, dh.position.z),
+               center: SIMD3<Float>(tower.position.x, tower.height * ring.heightFraction, tower.position.z),
                radius: (ring.baseRadius + spikeAmp * ring.spikeRadiusGain) * radiusScale,
                tiltX: ring.tiltX,
                tiltZ: ring.tiltZ
@@ -2570,7 +2644,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
 
    // MARK: - Uniform & Render Target Helpers
 
-   /// Packs camera matrices, palette colors, simulation flags, OLED drift, fleet sea-load, and per-hero loads into `MetropolisFrameUniforms`.
+   /// Packs camera matrices, palette colors, simulation flags, OLED drift, fleet sea-load, dynamic accent lights, and per-hero loads into `MetropolisFrameUniforms`.
    private func makeFrameUniforms(
       vp: simd_float4x4,
       invVP: simd_float4x4,
@@ -2580,13 +2654,15 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
       nightFactor: Float,
       bottleneck: Float,
       fleetLoad: Float,
+      showInternetMoon: Bool,
       luminanceScale: Float,
       palette: MetropolisPalette,
       viewportPx: SIMD2<Float>,
       driftPx: SIMD2<Float>,
       heroLoads0: SIMD4<Float>,
       heroLoads1: SIMD4<Float>,
-      heroBottleneckB: SIMD4<Float>
+      heroBottleneckB: SIMD4<Float>,
+      accentLights: (primary: SIMD4<Float>, alert: SIMD4<Float>, secondary: SIMD4<Float>)
    ) -> MetropolisFrameUniforms {
       MetropolisFrameUniforms(
          viewProjection: vp,
@@ -2595,7 +2671,7 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          flags: SIMD4<Float>(mirrorY, spikeAmp, nightFactor, bottleneck),
          skyZenithAndPadding: SIMD4<Float>(palette.skyZenith.x, palette.skyZenith.y, palette.skyZenith.z, luminanceScale),
          skyHorizonAndPadding: SIMD4<Float>(palette.skyHorizon.x, palette.skyHorizon.y, palette.skyHorizon.z, fleetLoad),
-         fogColorAndPadding: SIMD4<Float>(palette.fogColor.x, palette.fogColor.y, palette.fogColor.z, 0.0),
+         fogColorAndPadding: SIMD4<Float>(palette.fogColor.x, palette.fogColor.y, palette.fogColor.z, showInternetMoon ? 1.0 : 0.0),
          metalBaseAndPadding: SIMD4<Float>(palette.metalBase.x, palette.metalBase.y, palette.metalBase.z, 0.0),
          floorBaseAndPadding: SIMD4<Float>(palette.floorBase.x, palette.floorBase.y, palette.floorBase.z, 0.0),
          primaryAndPadding: SIMD4<Float>(palette.primary.x, palette.primary.y, palette.primary.z, 0.0),
@@ -2607,7 +2683,10 @@ public final class MetropolisRenderer: NSObject, MTKViewDelegate, @unchecked Sen
          heroLoads0: heroLoads0,
          heroLoads1: heroLoads1,
          heroBottleneckB: heroBottleneckB,
-         oceanClocks: SIMD4<Float>(oceanWaveClock, oceanSurfClock, oceanFogClock, simulationTime)
+         oceanClocks: SIMD4<Float>(oceanWaveClock, oceanSurfClock, oceanFogClock, simulationTime),
+         accentLightPrimary: accentLights.primary,
+         accentLightAlert: accentLights.alert,
+         accentLightSecondary: accentLights.secondary
       )
    }
 

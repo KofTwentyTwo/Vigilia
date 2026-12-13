@@ -230,9 +230,9 @@ public enum DemoSnapshotGenerator {
       let nowDate = Date()
       let isoFmt = ISO8601DateFormatter()
       let timestamp = isoFmt.string(from: nowDate)
-      let doneStamp1 = isoFmt.string(from: nowDate.addingTimeInterval(-3.0))
-      let doneStamp2 = isoFmt.string(from: nowDate.addingTimeInterval(-22.0))
-      let doneStamp3 = isoFmt.string(from: nowDate.addingTimeInterval(-35.0))
+      let doneStamp1 = isoFmt.string(from: nowDate.addingTimeInterval(-8.0))
+      let doneStamp2 = isoFmt.string(from: nowDate.addingTimeInterval(-48.0))
+      let doneStamp3 = isoFmt.string(from: nowDate.addingTimeInterval(-95.0))
 
       let ioScale: Double = spike ? Constants.spikeIoMultiplier : 1.0
       let workstation = NodeTelemetry(

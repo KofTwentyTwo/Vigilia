@@ -28,9 +28,9 @@ public static class MetropolisCamera
    public const float DefaultNearPlane = 2.5f;
 
    /// <summary>
-   /// Default far clipping plane distance in world units.
+   /// Default far clipping plane distance in world units (spans zoomed multi-monitor views and the distant Internet Moon uplink wisps).
    /// </summary>
-   public const float DefaultFarPlane = 960.0f;
+   public const float DefaultFarPlane = 1400.0f;
 
    /// <summary>
    /// Maximum horizontal field of view in degrees allowed across a spanned multi-monitor frustum.
@@ -57,6 +57,9 @@ public static class MetropolisCamera
    private const float FlythroughBaseFieldOfViewDegrees = 43f;
    private const float FlythroughLowAltitudeFovBoostDegrees = 4f;
    private const float MinZoomOutThreshold = 1.0001f;
+   private const float ClusterBaselineRadius = 86f;
+   private const float ClusterFramingSpan = 170f;
+   private const float MaxClusterFramingScale = 1.55f;
    private const float MinAspectRatio = 0.1f;
    private const float DegreesToRadians = MathF.PI / 180f;
    private const float HalfFactor = 0.5f;
@@ -344,6 +347,59 @@ public static class MetropolisCamera
       Vector3 flyTarget = EvaluateCatmullRom(s_flythroughTarget, flyU, closed: true);
       float lowBlend = Math.Clamp((FlythroughLowBlendCeilingY - flyEye.Y) / FlythroughLowBlendRangeY, 0f, 1f);
       return new CameraPose(flyEye, flyTarget, FlythroughBaseFieldOfViewDegrees + (lowBlend * FlythroughLowAltitudeFovBoostDegrees));
+   }
+
+   /// <summary>
+   /// Computes an automatic framing pullback multiplier in <c>[1.0, 1.55]</c> when a cluster grows beyond the 5-node inner harbor
+   /// so large 6..16-node fleets remain cleanly framed with zero clipped outer towers.
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>Framing distance multiplier (<c>1.0</c> for compact 1..5-node clusters).</returns>
+   public static float ComputeClusterFramingScale(IReadOnlyList<MetropolisHeroBinding> bindings)
+   {
+      float maxRadius = 0f;
+      for(int i = 0; i < bindings.Count; i++)
+      {
+         MetropolisHeroBinding b = bindings[i];
+         if(b.IsSatellite)
+         {
+            continue;
+         }
+
+         float r = MathF.Sqrt((b.Slot.Position.X * b.Slot.Position.X) + (b.Slot.Position.Z * b.Slot.Position.Z)) + b.Slot.Radius;
+         if(r > maxRadius)
+         {
+            maxRadius = r;
+         }
+      }
+
+      if(maxRadius <= ClusterBaselineRadius)
+      {
+         return 1.0f;
+      }
+
+      return Math.Clamp(1.0f + ((maxRadius - ClusterBaselineRadius) / ClusterFramingSpan), 1.0f, MaxClusterFramingScale);
+   }
+
+   /// <summary>
+   /// Scales a camera pose outward from its look target to accommodate expanded multi-ring fleet clusters.
+   /// </summary>
+   /// <param name="pose">Baseline camera pose.</param>
+   /// <param name="framingScale">Framing pullback multiplier computed by <see cref="ComputeClusterFramingScale"/>.</param>
+   /// <returns>The adjusted <see cref="CameraPose"/>.</returns>
+   public static CameraPose ApplyClusterFramingScale(CameraPose pose, float framingScale)
+   {
+      if(framingScale <= MinZoomOutThreshold)
+      {
+         return pose;
+      }
+
+      Vector3 delta = pose.Eye - pose.Target;
+      var scaledEye = new Vector3(
+         pose.Target.X + (delta.X * framingScale),
+         pose.Target.Y + (delta.Y * (1.0f + ((framingScale - 1.0f) * 0.65f))),
+         pose.Target.Z + (delta.Z * framingScale));
+      return pose with { Eye = scaledEye };
    }
 
    /// <summary>

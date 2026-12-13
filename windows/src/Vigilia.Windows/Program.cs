@@ -71,7 +71,7 @@ internal static class Program
 
       if(!string.IsNullOrWhiteSpace(options.CapturePath))
       {
-         RunOffscreenCapture(options, settings);
+         RunOffscreenCapture(options, settings, forceNoMoon: HasFlag(args, "--no-moon"));
          return ExitCodeSuccess;
       }
 
@@ -88,13 +88,14 @@ internal static class Program
    /// <summary>
    /// Renders a single frame to a hidden Win32 window and exports the result to a PNG file.
    /// </summary>
-   private static void RunOffscreenCapture(ScreenSaverLaunchOptions options, VigiliaSettings settings)
+   private static void RunOffscreenCapture(ScreenSaverLaunchOptions options, VigiliaSettings settings, bool forceNoMoon = false)
    {
       List<string> registeredFonts = RegisterPrivateFonts();
       try
       {
          string fontFamily = registeredFonts.Count > 0 ? "JetBrains Mono" : "Consolas";
          bool redacted = options.ForceRedacted || settings.RedactedMode;
+         bool showMoon = !forceNoMoon && settings.ShowInternetMoon;
          var palette = CyberdeckPalette.Resolve(options.PaletteOverride ?? settings.PaletteId);
          MetropolisCameraMode cameraMode = options.CameraOverride ?? settings.ResolvedCameraMode;
          float sampleTime = cameraMode == MetropolisCameraMode.CanyonDive ? CanyonDiveCaptureTimeSeconds : DefaultCaptureTimeSeconds;
@@ -131,7 +132,8 @@ internal static class Program
             hudDensity: settings.ResolvedHudDensity,
             showBuildingCallouts: settings.ShowBuildingCallouts,
             showFpsCounter: true,
-            cameraSpeed: settings.NormalizedCameraSpeed);
+            cameraSpeed: settings.NormalizedCameraSpeed,
+            showInternetMoon: showMoon);
       }
       finally
       {
@@ -339,7 +341,8 @@ internal static class Program
             initialHudDensity: settings.ResolvedHudDensity,
             showBuildingCallouts: settings.ShowBuildingCallouts,
             showFpsCounter: settings.ShowFpsCounter,
-            initialCameraSpeed: settings.NormalizedCameraSpeed));
+            initialCameraSpeed: settings.NormalizedCameraSpeed,
+            showInternetMoon: settings.ShowInternetMoon));
          return;
       }
 
@@ -362,7 +365,8 @@ internal static class Program
             settings.ResolvedHudDensity,
             settings.ShowBuildingCallouts,
             settings.ShowFpsCounter,
-            settings.NormalizedCameraSpeed);
+            settings.NormalizedCameraSpeed,
+            settings.ShowInternetMoon);
          windowedForm.FormClosed += (_, _) => requestExit();
          forms.Add(windowedForm);
          return;

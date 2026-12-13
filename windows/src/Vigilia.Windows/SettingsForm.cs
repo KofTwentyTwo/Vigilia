@@ -9,7 +9,7 @@ namespace Vigilia.Windows;
 internal sealed class SettingsForm : Form
 {
    private const int FormWidth = 640;
-   private const int FormHeight = 816;
+   private const int FormHeight = 866;
    private const int OuterMargin = 20;
    private const int CardWidth = FormWidth - (OuterMargin * 2);
    private const int HeaderTitleY = 14;
@@ -53,6 +53,7 @@ internal sealed class SettingsForm : Form
    private readonly ComboBox _multiMonitorCombo;
    private readonly FluentToggleSwitch _calloutsToggle;
    private readonly FluentToggleSwitch _fpsCounterToggle;
+   private readonly FluentToggleSwitch _internetMoonToggle;
    private readonly FluentToggleSwitch _redactedToggle;
    private readonly ComboBox _fpsCombo;
    private readonly TextBox _daemonUrlText;
@@ -78,8 +79,8 @@ internal sealed class SettingsForm : Form
 
       AddSectionHeading("Overlay & Privacy", cursorY);
       cursorY += SectionLabelHeight + 4;
-      (_calloutsToggle, _fpsCounterToggle, _redactedToggle) = BuildOverlayCard(currentSettings, cursorY);
-      cursorY += (RowHeight * 3) + SectionGap;
+      (_calloutsToggle, _fpsCounterToggle, _internetMoonToggle, _redactedToggle) = BuildOverlayCard(currentSettings, cursorY);
+      cursorY += (RowHeight * 4) + SectionGap;
 
       AddSectionHeading("Telemetry & Performance", cursorY);
       cursorY += SectionLabelHeight + 4;
@@ -117,6 +118,7 @@ internal sealed class SettingsForm : Form
          HudDensity = VigiliaSettings.ToConfigValue(hudPreset),
          ShowBuildingCallouts = _calloutsToggle.Checked,
          ShowFpsCounter = _fpsCounterToggle.Checked,
+         ShowInternetMoon = _internetMoonToggle.Checked,
          RedactedMode = _redactedToggle.Checked,
          MultiMonitorMode = _multiMonitorCombo.SelectedIndex == SecondaryOptionIndex ? "mirror" : "role_aware",
          DaemonUrl = daemonUrl,
@@ -309,16 +311,17 @@ internal sealed class SettingsForm : Form
    /// <summary>
    /// Builds the Overlay &amp; Privacy card with Windows 11 pill toggle switches.
    /// </summary>
-   private (FluentToggleSwitch Callouts, FluentToggleSwitch Fps, FluentToggleSwitch Redacted) BuildOverlayCard(VigiliaSettings settings, int topY)
+   private (FluentToggleSwitch Callouts, FluentToggleSwitch Fps, FluentToggleSwitch InternetMoon, FluentToggleSwitch Redacted) BuildOverlayCard(VigiliaSettings settings, int topY)
    {
-      FluentCardPanel card = CreateCard(topY, rows: 3);
+      FluentCardPanel card = CreateCard(topY, rows: 4);
 
       FluentToggleSwitch callouts = AddToggleRow(card, 0, "Building callouts", "Show floating 3D labels above host towers", settings.ShowBuildingCallouts);
       FluentToggleSwitch fps = AddToggleRow(card, 1, "FPS & HDR counter", "Show live frame rate and HDR status in top-right", settings.ShowFpsCounter);
-      FluentToggleSwitch redacted = AddToggleRow(card, 2, "Public / redacted mode", "Mask hostnames, Tailscale IPs, branches, and ops", settings.RedactedMode);
+      FluentToggleSwitch internetMoon = AddToggleRow(card, 2, "Internet moon & uplinks", "Show cloud-veiled moon and skyward optical wisps", settings.ShowInternetMoon);
+      FluentToggleSwitch redacted = AddToggleRow(card, 3, "Public / redacted mode", "Mask hostnames, Tailscale IPs, branches, and ops", settings.RedactedMode);
 
       Controls.Add(card);
-      return (callouts, fps, redacted);
+      return (callouts, fps, internetMoon, redacted);
    }
 
    /// <summary>

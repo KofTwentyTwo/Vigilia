@@ -13,11 +13,11 @@ public sealed class SatelliteLifecycleManager
    /// <summary>Total fixed satellite water parcels in the outer ring.</summary>
    public const int ParcelCount = 7;
 
-   /// <summary>Duration in seconds for a new pavilion to surge smoothly out of the ocean and mist.</summary>
-   public const float EmergeDurationSeconds = 5.0f;
+   /// <summary>Duration in seconds for a new pavilion to rise with monumental architectural weight out of the ocean.</summary>
+   public const float EmergeDurationSeconds = 16.0f;
 
-   /// <summary>Duration in seconds for an evicted decayed tower to accelerate its sink before replacement.</summary>
-   public const float EvictSinkDurationSeconds = 3.0f;
+   /// <summary>Duration in seconds for an evicted decayed tower to sink smoothly beneath the waves before replacement.</summary>
+   public const float EvictSinkDurationSeconds = 12.0f;
 
    /// <summary>Live power-down duration in seconds (2 minutes).</summary>
    public const float LivePowerDownSeconds = 120.0f;
@@ -31,25 +31,25 @@ public sealed class SatelliteLifecycleManager
    /// <summary>Live misty link evaporation window in seconds.</summary>
    public const float LiveLinkFadeSeconds = 15.0f;
 
-   /// <summary>Accelerated Demo Mode power-down duration in seconds.</summary>
-   public const float DemoPowerDownSeconds = 4.0f;
+   /// <summary>Demo Mode power-down duration in seconds (proportional slow cadence).</summary>
+   public const float DemoPowerDownSeconds = 12.0f;
 
-   /// <summary>Accelerated Demo Mode weathering end mark in seconds.</summary>
-   public const float DemoWeatherEndSeconds = 30.0f;
+   /// <summary>Demo Mode weathering end mark in seconds.</summary>
+   public const float DemoWeatherEndSeconds = 75.0f;
 
-   /// <summary>Accelerated Demo Mode full decay duration in seconds.</summary>
-   public const float DemoTotalDecaySeconds = 45.0f;
+   /// <summary>Demo Mode full decay duration in seconds before complete submersion.</summary>
+   public const float DemoTotalDecaySeconds = 120.0f;
 
-   /// <summary>Accelerated Demo Mode misty link evaporation window in seconds.</summary>
-   public const float DemoLinkFadeSeconds = 2.5f;
+   /// <summary>Demo Mode misty link evaporation window in seconds.</summary>
+   public const float DemoLinkFadeSeconds = 6.0f;
 
    private const float BaseWorkloadHeight = 24.0f;
    private const float ParcelHeightParityStep = 2.5f;
    private const float BaseLlmHeight = 26.0f;
    private const float SubagentScaleStep = 0.14f;
    private const int MaxSubagentScaleCount = 4;
-   private const float HeightScaleSmoothRate = 2.4f;
-   private const float ReawakenSmoothRate = 1.6f;
+   private const float HeightScaleSmoothRate = 0.65f;
+   private const float ReawakenSmoothRate = 0.45f;
    private const float SubmergedMarginY = 4.5f;
    private const float MinTiltRadians = 0.028f; // ~1.6 deg
    private const float TiltSpanRadians = 0.022f; // up to ~2.85 deg
@@ -60,8 +60,8 @@ public sealed class SatelliteLifecycleManager
    private const float LinkCondenseEndElevation = 0.92f;
    private const float CalloutFadeStartElevation = 0.72f;
    private const float CalloutFadeEndElevation = 0.98f;
-   private const float SurgeWakeVelocityGain = 4.2f;
-   private const float SurgeWakeDecayRate = 2.0f;
+   private const float SurgeWakeVelocityGain = 11.0f;
+   private const float SurgeWakeDecayRate = 0.9f;
    private const float ActiveLoadFactor = 0.56f;
    private const float LlmLoadFactor = 0.48f;
    private const float WorkloadSpireDelta = 7.0f;
@@ -348,15 +348,14 @@ public sealed class SatelliteLifecycleManager
    }
 
    /// <summary>
-   /// Advances a newly born parcel through its ~5s ocean surge emergence curve.
+   /// Advances a newly born parcel through its monumental 16s quintic ease-in-out ocean emergence curve.
    /// </summary>
    private static void StepEmerging(SatelliteParcelState parcel, float dt)
    {
       parcel.EmergeElapsedSeconds += dt;
       float t = Math.Clamp(parcel.EmergeElapsedSeconds / EmergeDurationSeconds, 0f, 1f);
-      float inv = 1f - t;
-      parcel.Elevation = 1f - (inv * inv * inv);
-      parcel.PowerLevel = SmoothStep(0.10f, 0.96f, t);
+      parcel.Elevation = t * t * t * ((t * ((6f * t) - 15f)) + 10f);
+      parcel.PowerLevel = SmoothStep(0.14f, 0.96f, t);
       parcel.DecayFactor = 0f;
       parcel.TiltX = 0f;
       parcel.TiltZ = 0f;
@@ -478,19 +477,22 @@ public sealed class SatelliteLifecycleManager
       if(dt > 1e-4f)
       {
          float velocity = MathF.Abs(parcel.Elevation - prevElevation) / dt;
-         float targetWake = Math.Clamp(velocity * SurgeWakeVelocityGain, 0f, 1f);
+         float motionBoil = parcel.Phase is SatellitePhase.Emerging or SatellitePhase.Submerging or SatellitePhase.Evicting
+            ? 0.28f + (MathF.Sin(parcel.Elevation * MathF.PI) * 0.58f)
+            : 0f;
+         float targetWake = Math.Clamp(MathF.Max(velocity * SurgeWakeVelocityGain, motionBoil), 0f, 1f);
          if(targetWake > parcel.SurgeWake)
          {
             parcel.SurgeWake = targetWake;
          }
          else
          {
-            parcel.SurgeWake = MathF.Max(0f, parcel.SurgeWake - (dt * SurgeWakeDecayRate));
+            parcel.SurgeWake = MathF.Max(motionBoil, parcel.SurgeWake - (dt * SurgeWakeDecayRate));
          }
       }
       else if(parcel.Phase is SatellitePhase.Emerging or SatellitePhase.Submerging or SatellitePhase.Evicting)
       {
-         parcel.SurgeWake = MathF.Sin(parcel.Elevation * MathF.PI) * 0.72f;
+         parcel.SurgeWake = 0.28f + (MathF.Sin(parcel.Elevation * MathF.PI) * 0.58f);
       }
    }
 

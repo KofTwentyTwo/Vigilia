@@ -330,36 +330,35 @@ public sealed class Metropolis3DTests
    [Fact]
    public void ComputeAggregateFleetLoadAggregatesAllUniqueOnlinePeersBeyondSlotCap()
    {
+      var peers = new List<NodeTelemetry>();
+      for(int i = 1; i <= 15; i++)
+      {
+         peers.Add(new NodeTelemetry { Id = $"p{i}", Label = $"P{i}", Status = "online", CpuPercent = 10f });
+      }
+
+      // 16th peer (overflow beyond 16-tower cap) carries 98% load plus duplicate & offline/standby entries
+      peers.Add(new NodeTelemetry { Id = "p16", Label = "P16", Status = "online", CpuPercent = 98f, GpuPercent = 98f });
+      peers.Add(new NodeTelemetry { Id = "p16", Label = "P16-DUP", Status = "online", CpuPercent = 98f, GpuPercent = 98f });
+      peers.Add(new NodeTelemetry { Id = "p17", Label = "OFFLINE", Status = "offline", CpuPercent = 100f });
+      peers.Add(new NodeTelemetry { Id = "p18", Label = "STANDBY", Status = "t3_linked_no_telemetry", CpuPercent = 100f });
+
       VigiliaSnapshot snapshot = new()
       {
          LocalNode = new NodeTelemetry { Id = "local", Label = "LOCAL", Status = "online", CpuPercent = 10f, GpuPercent = 10f },
-         Peers =
-         [
-            new NodeTelemetry { Id = "p1", Label = "P1", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p2", Label = "P2", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p3", Label = "P3", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p4", Label = "P4", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p5", Label = "P5", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p6", Label = "P6", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p7", Label = "P7", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p8", Label = "P8", Status = "online", CpuPercent = 10f },
-            new NodeTelemetry { Id = "p9", Label = "P9", Status = "online", CpuPercent = 98f, GpuPercent = 98f },
-            new NodeTelemetry { Id = "p9", Label = "P9-DUP", Status = "online", CpuPercent = 98f, GpuPercent = 98f },
-            new NodeTelemetry { Id = "p10", Label = "OFFLINE", Status = "offline", CpuPercent = 100f },
-            new NodeTelemetry { Id = "p11", Label = "STANDBY", Status = "t3_linked_no_telemetry", CpuPercent = 100f },
-         ],
+         Peers = peers,
       };
 
       IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(snapshot, redacted: false, forceBottleneckSpike: false);
       float fullFleetLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(snapshot, spikeAmp: 0f);
       float bindingOnlyLoad = MetropolisSceneBuilder.ComputeAggregateFleetLoad(bindings, spikeAmp: 0f);
 
-      // Slot cap (8 towers) hides p9 from bindings, so bindingOnlyLoad stays at 0.10 while fullFleetLoad captures p9's 0.98 peak and average.
+      // Slot cap (16 towers) hides p16 from bindings, so bindingOnlyLoad stays at 0.10 while fullFleetLoad captures p16's 0.98 peak and average.
+      Assert.Equal(MetropolisSceneBuilder.MaxFleetTowerSlots, bindings.Count);
       Assert.InRange(bindingOnlyLoad, 0.09f, 0.11f);
       Assert.True(fullFleetLoad > bindingOnlyLoad + 0.25f);
 
-      // Expected across 10 unique online nodes (nine at 0.10 + one at 0.98): avg=0.188, peak=0.98 => 0.72*avg + 0.28*peak ~= 0.4098.
-      Assert.InRange(fullFleetLoad, 0.40f, 0.42f);
+      // Expected across 17 unique online nodes (sixteen at 0.10 + one at 0.98): avg=0.1518, peak=0.98 => 0.72*avg + 0.28*peak ~= 0.3837.
+      Assert.InRange(fullFleetLoad, 0.37f, 0.40f);
    }
 
    [Fact]
@@ -564,6 +563,123 @@ public sealed class Metropolis3DTests
             bool isClearBelowRoof = v.Position.Y <= maxSiloWallY - 0.10f;
             bool isClearAboveRoof = v.Position.Y >= maxSiloWallY + 0.10f;
             Assert.True(isMainRoof || isClearBelowRoof || isClearAboveRoof);
+         }
+      }
+   }
+
+   [Fact]
+   public void SixteenNodeFleetHasZeroOverlapsDiverseStylesAdaptiveFramingAndSeawallFoundations()
+   {
+      VigiliaSnapshot largeSnap = CreateSixteenNodeClusterSnapshot();
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(largeSnap, redacted: false, forceBottleneckSpike: false);
+      Assert.Equal(16, bindings.Count);
+
+      for(int a = 0; a < bindings.Count; a++)
+      {
+         for(int b = a + 1; b < bindings.Count; b++)
+         {
+            float dist = Vector3.Distance(bindings[a].Slot.Position, bindings[b].Slot.Position);
+            Assert.True(dist >= 40f, $"Towers {a} and {b} are too close ({dist:F1}m).");
+         }
+      }
+
+      Assert.True(new HashSet<BuildingStyle>(bindings.Select(b => b.Style)).Count >= 4);
+      Assert.True(MetropolisCamera.ComputeClusterFramingScale(bindings) > 1.15f);
+
+      Span<Vector4> footprints = stackalloc Vector4[MetropolisSceneBuilder.MaxOceanFootprints];
+      int fpCount = MetropolisSceneBuilder.PackBuildingFootprints(bindings, footprints);
+      Assert.InRange(fpCount, 32, MetropolisSceneBuilder.MaxOceanFootprints);
+
+      MetropolisDynamicWorld worldWithMoon = MetropolisSceneBuilder.BuildDynamicWorld(bindings, showInternetMoon: true);
+      MetropolisDynamicWorld worldNoMoon = MetropolisSceneBuilder.BuildDynamicWorld(bindings, showInternetMoon: false);
+      Assert.Contains(worldWithMoon.Routes, r => r.Name.StartsWith("link-internet-", StringComparison.Ordinal));
+      Assert.DoesNotContain(worldNoMoon.Routes, r => r.Name.StartsWith("link-internet-", StringComparison.Ordinal));
+
+      AssertSeawallFoundationAndRaisedGlass(worldWithMoon);
+   }
+
+   private static VigiliaSnapshot CreateSixteenNodeClusterSnapshot()
+   {
+      var peers = new List<NodeTelemetry>();
+      for(int i = 1; i <= 15; i++)
+      {
+         peers.Add(new NodeTelemetry
+         {
+            Id = $"cluster-node-{i}",
+            Label = $"NODE-{i:00}",
+            Status = "online",
+            CpuPercent = 25f + (i * 2f),
+            RamTotalGb = i % 3 == 0 ? 128f : (i % 3 == 1 ? 64f : 32f),
+            CpuCores = i % 2 == 0 ? 32 : 12,
+            GpuPercent = i % 3 == 0 ? 60f : null,
+            GpuVramGb = i % 3 == 0 ? 24f : null,
+            SsdTotalGb = 2048f,
+            HddTotalGb = i % 4 == 0 ? 8192f : null,
+         });
+      }
+
+      return new VigiliaSnapshot
+      {
+         LocalNode = new NodeTelemetry { Id = "primary", Label = "PRIMARY", Status = "online", CpuPercent = 30f, RamTotalGb = 64f, CpuCores = 16, GpuPercent = 35f, GpuVramGb = 16f },
+         Peers = peers,
+      };
+   }
+
+   private static void AssertSeawallFoundationAndRaisedGlass(MetropolisDynamicWorld world)
+   {
+      bool hasFoundation = false;
+      float minGlassY = float.MaxValue;
+      foreach(MetropolisVertex v in world.BuildingsMesh.Vertices.Span)
+      {
+         int part = (int)MathF.Round(v.Meta.W);
+         if(part == 10)
+         {
+            hasFoundation = true;
+         }
+         else if(part == 0 || part == 7 || part == 8 || part == 9)
+         {
+            minGlassY = MathF.Min(minGlassY, v.Position.Y);
+         }
+      }
+
+      Assert.True(hasFoundation);
+      Assert.True(minGlassY >= 5.19f, $"Glass facade dipped below seawall plinth ({minGlassY:F2}).");
+   }
+
+   [Fact]
+   public void SingleNodeClusterEmitsInternetMoonUplinksWhenEnabledAndRespectsMoonSettingToggle()
+   {
+      VigiliaSnapshot soloSnap = new()
+      {
+         LocalNode = new NodeTelemetry { Id = "solo", Label = "SOLO", Status = "online", CpuPercent = 18f, RamTotalGb = 32f, CpuCores = 8 },
+         Peers = [],
+      };
+
+      IReadOnlyList<MetropolisHeroBinding> bindings = MetropolisSceneBuilder.BindHeroNodes(soloSnap, redacted: false, forceBottleneckSpike: false);
+      Assert.Single(bindings);
+      Assert.Equal(1.0f, MetropolisCamera.ComputeClusterFramingScale(bindings));
+
+      MetropolisDynamicWorld withMoon = MetropolisSceneBuilder.BuildDynamicWorld(bindings, showInternetMoon: true);
+      MetropolisDynamicWorld withoutMoon = MetropolisSceneBuilder.BuildDynamicWorld(bindings, showInternetMoon: false);
+      Assert.True(withMoon.Routes.Count >= 2);
+      Assert.All(withMoon.Routes, r => Assert.StartsWith("link-internet-", r.Name, StringComparison.Ordinal));
+      Assert.Empty(withoutMoon.Routes);
+
+      string tempDir = Path.Combine(Path.GetTempPath(), $"vigilia-moon-test-{Guid.NewGuid():N}");
+      try
+      {
+         var defaultSettings = new VigiliaSettings();
+         Assert.True(defaultSettings.ShowInternetMoon);
+         VigiliaSettings disabled = defaultSettings with { ShowInternetMoon = false };
+         disabled.Save(tempDir);
+         var loaded = VigiliaSettings.Load(tempDir);
+         Assert.False(loaded.ShowInternetMoon);
+      }
+      finally
+      {
+         if(Directory.Exists(tempDir))
+         {
+            Directory.Delete(tempDir, recursive: true);
          }
       }
    }

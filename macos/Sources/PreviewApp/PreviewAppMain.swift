@@ -306,6 +306,9 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
          settings.redactedMode.toggle()
          renderer.updateSettings(settings)
          syncClientSettings()
+      case "m":
+         settings.showInternetMoon.toggle()
+         renderer.updateSettings(settings)
       case "d":
          settings.demoMode.toggle()
          renderer.updateSettings(settings)

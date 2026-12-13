@@ -9,7 +9,7 @@ namespace Vigilia.Core.Tests;
 public sealed class SatelliteLifecycleTests
 {
    /// <summary>
-   /// Verifies that an active thread spawns in a fixed water parcel, rises smoothly out of the ocean over ~5s,
+   /// Verifies that an active thread spawns in a fixed water parcel, rises smoothly with monumental weight over 16s,
    /// and preserves the exact same parcel index without teleporting when subagents change.
    /// </summary>
    [Fact]
@@ -28,10 +28,19 @@ public sealed class SatelliteLifecycleTests
       Assert.True(parcel.SurgeWake > 0.2f);
       int assignedSlot = parcel.ParcelIndex;
 
-      // Advance 6 seconds -> fully emerged & powered on
-      for(int i = 0; i < 60; i++)
+      // At 8s (midpoint of 16s quintic ease-in-out), building is still smoothly rising
+      for(int i = 0; i < 75; i++)
       {
-         manager.Update(snap, deltaSeconds: 0.1f, utcNow: now.AddSeconds((i + 1) * 0.1));
+         manager.Update(snap, deltaSeconds: 0.1f, utcNow: now.AddSeconds(0.5 + ((i + 1) * 0.1)));
+      }
+
+      Assert.Equal(SatellitePhase.Emerging, parcel.Phase);
+      Assert.InRange(parcel.Elevation, 0.40f, 0.60f);
+
+      // Advance remaining 9 seconds (17s total) -> fully emerged & powered on
+      for(int i = 0; i < 90; i++)
+      {
+         manager.Update(snap, deltaSeconds: 0.1f, utcNow: now.AddSeconds(8.0 + ((i + 1) * 0.1)));
       }
 
       Assert.Equal(SatellitePhase.Active, parcel.Phase);
@@ -42,9 +51,9 @@ public sealed class SatelliteLifecycleTests
 
       // Increase subagents -> same parcel, smooth target height glide (HeightScale > 1)
       VigiliaSnapshot scaled = BuildSnapshot([MakeThread("thr-alpha", "Vigilia", subagents: 3)], [], demo: false);
-      for(int i = 0; i < 40; i++)
+      for(int i = 0; i < 60; i++)
       {
-         manager.Update(scaled, deltaSeconds: 0.1f, utcNow: now.AddSeconds(6.0 + ((i + 1) * 0.1)));
+         manager.Update(scaled, deltaSeconds: 0.1f, utcNow: now.AddSeconds(17.0 + ((i + 1) * 0.1)));
       }
 
       Assert.Equal(assignedSlot, parcel.ParcelIndex);
@@ -63,7 +72,7 @@ public sealed class SatelliteLifecycleTests
       VigiliaSnapshot activeSnap = BuildSnapshot([MakeThread("thr-decay", "Vigilia", subagents: 1)], [], demo: true);
 
       manager.Update(activeSnap, 0.0f, now);
-      for(int i = 0; i < 60; i++)
+      for(int i = 0; i < 170; i++)
       {
          manager.Update(activeSnap, 0.1f, now.AddSeconds((i + 1) * 0.1));
       }
@@ -72,15 +81,15 @@ public sealed class SatelliteLifecycleTests
       Assert.NotNull(parcel);
       Assert.Equal(SatellitePhase.Active, parcel.Phase);
 
-      // Remove active thread in demo mode (accelerated ~45s total decay)
+      // Remove active thread in demo mode (120s total decay)
       VigiliaSnapshot emptySnap = BuildSnapshot([], [], demo: true);
-      manager.Update(emptySnap, 0.5f, now.AddSeconds(6.5));
+      manager.Update(emptySnap, 0.5f, now.AddSeconds(17.5));
       Assert.Equal(SatellitePhase.PowerDown, parcel.Phase);
 
-      // Advance into Stage 2 Weathering (~12s)
-      for(int i = 0; i < 24; i++)
+      // Advance into Stage 2 Weathering (~32s decay age)
+      for(int i = 0; i < 64; i++)
       {
-         manager.Update(emptySnap, 0.5f, now.AddSeconds(7.0 + (i * 0.5)));
+         manager.Update(emptySnap, 0.5f, now.AddSeconds(18.0 + (i * 0.5)));
       }
 
       Assert.Equal(SatellitePhase.Weathering, parcel.Phase);
@@ -88,20 +97,20 @@ public sealed class SatelliteLifecycleTests
       Assert.True(parcel.LinkOpacity < 0.05f);
       Assert.Equal(0f, parcel.CalloutOpacity);
 
-      // Advance into Stage 3 Tilted Submersion (~36s total decay)
-      for(int i = 0; i < 48; i++)
+      // Advance into Stage 3 Tilted Submersion (~92s total decay)
+      for(int i = 0; i < 120; i++)
       {
-         manager.Update(emptySnap, 0.5f, now.AddSeconds(19.0 + (i * 0.5)));
+         manager.Update(emptySnap, 0.5f, now.AddSeconds(50.0 + (i * 0.5)));
       }
 
       Assert.Equal(SatellitePhase.Submerging, parcel.Phase);
       Assert.True(parcel.SinkOffsetY < -1.0f);
       Assert.True(MathF.Abs(parcel.TiltX) > 0.002f || MathF.Abs(parcel.TiltZ) > 0.002f);
 
-      // Advance past full 45s demo decay -> parcel clears cleanly
-      for(int i = 0; i < 30; i++)
+      // Advance past full 120s demo decay -> parcel clears cleanly
+      for(int i = 0; i < 70; i++)
       {
-         manager.Update(emptySnap, 0.5f, now.AddSeconds(43.0 + (i * 0.5)));
+         manager.Update(emptySnap, 0.5f, now.AddSeconds(110.0 + (i * 0.5)));
       }
 
       Assert.Equal(SatellitePhase.Empty, parcel.Phase);
@@ -119,7 +128,7 @@ public sealed class SatelliteLifecycleTests
       VigiliaSnapshot activeSnap = BuildSnapshot([MakeThread("thr-wake", "Vigilia", subagents: 1)], [], demo: true);
       VigiliaSnapshot emptySnap = BuildSnapshot([], [], demo: true);
 
-      for(int i = 0; i < 60; i++)
+      for(int i = 0; i < 170; i++)
       {
          manager.Update(activeSnap, 0.1f, now.AddSeconds(i * 0.1));
       }
@@ -128,18 +137,18 @@ public sealed class SatelliteLifecycleTests
       Assert.NotNull(parcel);
       int originalSlot = parcel.ParcelIndex;
 
-      // Decay partway into Stage 3
-      for(int i = 0; i < 72; i++)
+      // Decay partway into Stage 3 (~95s decay age)
+      for(int i = 0; i < 190; i++)
       {
-         manager.Update(emptySnap, 0.5f, now.AddSeconds(6.0 + (i * 0.5)));
+         manager.Update(emptySnap, 0.5f, now.AddSeconds(17.0 + (i * 0.5)));
       }
 
       Assert.Equal(SatellitePhase.Submerging, parcel.Phase);
 
-      // Resume same thread -> straightens, clears weathering, rises back in original slot
-      for(int i = 0; i < 60; i++)
+      // Resume same thread -> straightens, clears weathering, rises smoothly back in original slot
+      for(int i = 0; i < 160; i++)
       {
-         manager.Update(activeSnap, 0.1f, now.AddSeconds(42.0 + (i * 0.1)));
+         manager.Update(activeSnap, 0.1f, now.AddSeconds(112.0 + (i * 0.1)));
       }
 
       Assert.Equal(originalSlot, parcel.ParcelIndex);

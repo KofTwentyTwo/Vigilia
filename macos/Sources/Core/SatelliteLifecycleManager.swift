@@ -107,10 +107,10 @@ public final class SatelliteLifecycleManager: @unchecked Sendable {
    public enum Constants {
       /// Total fixed satellite water parcels in the outer ring.
       public static let parcelCount = 7
-      /// Duration in seconds for ocean surge emergence.
-      public static let emergeDurationSeconds: Float = 5.0
-      /// Duration in seconds for accelerated eviction sink.
-      public static let evictSinkDurationSeconds: Float = 3.0
+      /// Duration in seconds for monumental ocean emergence.
+      public static let emergeDurationSeconds: Float = 16.0
+      /// Duration in seconds for smooth eviction sink.
+      public static let evictSinkDurationSeconds: Float = 12.0
       /// Live power-down duration (2 minutes).
       public static let livePowerDownSeconds: Float = 120.0
       /// Live weathering end mark (20 minutes).
@@ -119,22 +119,22 @@ public final class SatelliteLifecycleManager: @unchecked Sendable {
       public static let liveTotalDecaySeconds: Float = 1_800.0
       /// Live misty link evaporation window (15 seconds).
       public static let liveLinkFadeSeconds: Float = 15.0
-      /// Accelerated Demo Mode power-down duration.
-      public static let demoPowerDownSeconds: Float = 4.0
-      /// Accelerated Demo Mode weathering end mark.
-      public static let demoWeatherEndSeconds: Float = 30.0
-      /// Accelerated Demo Mode total decay duration.
-      public static let demoTotalDecaySeconds: Float = 45.0
-      /// Accelerated Demo Mode misty link evaporation window.
-      public static let demoLinkFadeSeconds: Float = 2.5
+      /// Demo Mode power-down duration (proportional slow cadence).
+      public static let demoPowerDownSeconds: Float = 12.0
+      /// Demo Mode weathering end mark.
+      public static let demoWeatherEndSeconds: Float = 75.0
+      /// Demo Mode total decay duration before full submersion.
+      public static let demoTotalDecaySeconds: Float = 120.0
+      /// Demo Mode misty link evaporation window.
+      public static let demoLinkFadeSeconds: Float = 6.0
 
       static let baseWorkloadHeight: Float = 24.0
       static let parcelHeightParityStep: Float = 2.5
       static let baseLlmHeight: Float = 26.0
       static let subagentScaleStep: Float = 0.14
       static let maxSubagentScaleCount = 4
-      static let heightScaleSmoothRate: Float = 2.4
-      static let reawakenSmoothRate: Float = 1.6
+      static let heightScaleSmoothRate: Float = 0.65
+      static let reawakenSmoothRate: Float = 0.45
       static let submergedMarginY: Float = 4.5
       static let minTiltRadians: Float = 0.028
       static let tiltSpanRadians: Float = 0.022
@@ -145,8 +145,8 @@ public final class SatelliteLifecycleManager: @unchecked Sendable {
       static let linkCondenseEndElevation: Float = 0.92
       static let calloutFadeStartElevation: Float = 0.72
       static let calloutFadeEndElevation: Float = 0.98
-      static let surgeWakeVelocityGain: Float = 4.2
-      static let surgeWakeDecayRate: Float = 2.0
+      static let surgeWakeVelocityGain: Float = 11.0
+      static let surgeWakeDecayRate: Float = 0.9
       static let activeLoadFactor: Float = 0.56
       static let llmLoadFactor: Float = 0.48
       static let workloadSpireDelta: Float = 7.0
@@ -387,13 +387,12 @@ public final class SatelliteLifecycleManager: @unchecked Sendable {
       }
    }
 
-   /// Steps a parcel through its ~5s ocean surge emergence ease-out curve.
+   /// Steps a parcel through its monumental 16s quintic ease-in-out ocean emergence curve.
    private func stepEmerging(at idx: Int, dt: Float) {
       parcels[idx].emergeElapsedSeconds += dt
       let t = min(1.0, max(0.0, parcels[idx].emergeElapsedSeconds / Constants.emergeDurationSeconds))
-      let inv = 1.0 - t
-      parcels[idx].elevation = 1.0 - inv * inv * inv
-      parcels[idx].powerLevel = smoothStep(0.10, 0.96, t)
+      parcels[idx].elevation = t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+      parcels[idx].powerLevel = smoothStep(0.14, 0.96, t)
       parcels[idx].decayFactor = 0.0
       parcels[idx].tiltX = 0.0
       parcels[idx].tiltZ = 0.0
@@ -487,16 +486,18 @@ public final class SatelliteLifecycleManager: @unchecked Sendable {
    private func updateDerivedKinematics(at idx: Int, prevElevation: Float, dt: Float) {
       let fullHeight = parcels[idx].baseHeight * parcels[idx].heightScale + Constants.submergedMarginY
       parcels[idx].sinkOffsetY = -(1.0 - parcels[idx].elevation) * fullHeight
+      let isMovingPhase = parcels[idx].phase == .emerging || parcels[idx].phase == .submerging || parcels[idx].phase == .evicting
+      let motionBoil: Float = isMovingPhase ? (0.28 + sin(parcels[idx].elevation * Float.pi) * 0.58) : 0.0
       if dt > 1e-4 {
          let velocity = abs(parcels[idx].elevation - prevElevation) / dt
-         let targetWake = min(1.0, max(0.0, velocity * Constants.surgeWakeVelocityGain))
+         let targetWake = min(1.0, max(0.0, max(velocity * Constants.surgeWakeVelocityGain, motionBoil)))
          if targetWake > parcels[idx].surgeWake {
             parcels[idx].surgeWake = targetWake
          } else {
-            parcels[idx].surgeWake = max(0.0, parcels[idx].surgeWake - dt * Constants.surgeWakeDecayRate)
+            parcels[idx].surgeWake = max(motionBoil, parcels[idx].surgeWake - dt * Constants.surgeWakeDecayRate)
          }
-      } else if parcels[idx].phase == .emerging || parcels[idx].phase == .submerging || parcels[idx].phase == .evicting {
-         parcels[idx].surgeWake = sin(parcels[idx].elevation * Float.pi) * 0.72
+      } else if isMovingPhase {
+         parcels[idx].surgeWake = motionBoil
       }
    }
 

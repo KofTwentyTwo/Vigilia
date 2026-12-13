@@ -4,6 +4,27 @@ All notable changes to **Vigilia** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-13
+
+### Added
+- **Cloud-Veiled Internet Moon & Skyward Optical Uplinks (Windows & macOS 1:1 Parity, Configurable in Settings):**
+  - Added a luminous cloud-veiled **Internet Moon** (`(-52, 212, -560)`) with subtle lunar maria, Mie silver-lined cloud forward scattering, mirrored ocean moonlight reflection path, and sweeping skyward gossamer optical wisps & bidirectional data packets curving from active fleet tower crowns up into the moon (including standalone 1-node hosts).
+  - Added an **Internet moon & uplinks** toggle (`ShowInternetMoon` / `showInternetMoon`, default `true`) in Windows 11 Fluent Settings (`SettingsForm`), macOS Options (`ConfigureSheetController`), interactive desktop monitor hotkey (`M`), and `--no-moon` capture CLI flag so users can enable or disable the moon and skyward wisps cleanly at any time.
+- **Weathered Granite/Concrete Marine Seawall Foundations (`PartType 10`):**
+  - Seated every fleet skyscraper, hardware annex, HDD rotunda, satellite pavilion, and offline steel lattice mast on two-tier battered weathered coastal granite / board-formed concrete marine foundations (`Y = -3.4..+6.2` for towers, `Y = -3.4..+5.2` for annexes and pavilions) so glass curtain walls never enter the ocean directly.
+- **100% Generic 16-Node Multi-Cluster Layout & Hardware-Driven Architectural Styles:**
+  - Expanded concentric harbor placement from 5/8 slots to **16 fleet tower slots** (`>= 46.9m` guaranteed spacing, zero overlaps), **16-slot GPU telemetry**, and **64-primitive ocean collision footprints**.
+  - Added 6 hardware-attribute-driven architectural silhouettes (**Flagship Citadel**, **Compute Monolith**, **Crystalline Spire**, **Gateway Fortress**, **Storage Bastion**, and **Setback Curtain Tower**) selected dynamically from each machine's RAM, CPU cores, GPU VRAM, and storage capacity with FNV-1a tie-breaking.
+  - Replaced hardcoded peer accent light and mist plume coordinates with dynamic per-frame spire/water accent lights (`AccentLightPrimary/Alert/Secondary`) and dynamic mist plumes anchored strictly to live fleet nodes (zero phantom lights on 1-node clusters), plus adaptive camera pullback framing (`1.0×..1.55×`) for large clusters.
+
+### Changed
+- **Photorealistic 3D Interior-Mapped Hardware Side Wings (Windows & macOS 1:1 Parity):**
+  - Upgraded Memory (`PartType 7`), SSD (`PartType 8`), and HDD (`PartType 9`) annexes from 2D facade shading to full **3D parallax raycasted interior rooms** (`EvaluateInteriorRoom` / `evalInteriorRoom`) with face-aligned unstretched mullions, glass oil-canning normal curvature, recessed ceilings, desks/server racks, and warm/cool interior depth matching the main skyscrapers seamlessly.
+- **Anchored Satellite Windows & Slow Cinematic Emergence/Decay:**
+  - Passed building-local `LocalY` from vertex to fragment shaders so rising and sinking satellite pavilion windows stay rigidly locked to their floors instead of scrolling through the glass during motion, and slowed emergence (~16s) and decay (~45 min live / ~90s demo) for serene cinematic pacing.
+- **Breaking Coastal Waves, Organic Spray & Seamless Infinite Ocean Horizon:**
+  - Raised dramatic trochoidal Gerstner swells, directional windward surf run-up, frothy Gaussian spray collars, and lush moonlit coastal mist, while expanding the concentric ocean grid (`FloorHalfExtent = 1150m`, `DefaultFarPlane = 1400m`) and exact sky-horizon fog matching (`FloorFogHorizonBoost = 1.38`) to eliminate distant ocean-quad seams from high altitudes.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

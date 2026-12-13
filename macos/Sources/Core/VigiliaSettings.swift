@@ -97,6 +97,8 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
    public var showBuildingCallouts: Bool
    /// Enables the per-display top-right live FPS and EDR/SDR counter.
    public var showFpsCounter: Bool
+   /// Enables the bright cloud-veiled Internet Moon and skyward optical uplink wisps.
+   public var showInternetMoon: Bool
    /// Enables Public/Redacted Mode (hides hostnames, project names, and code details).
    public var redactedMode: Bool
    /// Multi-monitor camera assignment policy.
@@ -118,6 +120,7 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
       hudDensity: HudDensityPreset = .missionControl,
       showBuildingCallouts: Bool = true,
       showFpsCounter: Bool = false,
+      showInternetMoon: Bool = true,
       redactedMode: Bool = false,
       multiMonitorMode: MultiMonitorMode = .roleAware,
       daemonUrl: String = VigiliaSettings.defaultDaemonURL,
@@ -130,6 +133,7 @@ public struct VigiliaSettings: Codable, Sendable, Equatable {
       self.hudDensity = hudDensity
       self.showBuildingCallouts = showBuildingCallouts
       self.showFpsCounter = showFpsCounter
+      self.showInternetMoon = showInternetMoon
       self.redactedMode = redactedMode
       self.multiMonitorMode = multiMonitorMode
       self.daemonUrl = Self.sanitizedDaemonURL(daemonUrl)
@@ -185,6 +189,7 @@ public struct VigiliaSettingsStore: Sendable {
       static let hudDensity = "vigilia.hudDensity"
       static let showBuildingCallouts = "vigilia.showBuildingCallouts"
       static let showFpsCounter = "vigilia.showFpsCounter"
+      static let showInternetMoon = "vigilia.showInternetMoon"
       static let redactedMode = "vigilia.redactedMode"
       static let multiMonitorMode = "vigilia.multiMonitorMode"
       static let daemonUrl = "vigilia.daemonUrl"
@@ -210,6 +215,7 @@ public struct VigiliaSettingsStore: Sendable {
       let hudDensity = HudDensityPreset(rawValue: densityRaw) ?? .missionControl
       let showCallouts = store.object(forKey: Keys.showBuildingCallouts) as? Bool ?? true
       let showFps = store.object(forKey: Keys.showFpsCounter) as? Bool ?? false
+      let showMoon = store.object(forKey: Keys.showInternetMoon) as? Bool ?? true
       let redacted = store.bool(forKey: Keys.redactedMode)
       let monitorRaw = store.string(forKey: Keys.multiMonitorMode) ?? MultiMonitorMode.roleAware.rawValue
       let monitorMode = MultiMonitorMode(rawValue: monitorRaw) ?? .roleAware
@@ -225,6 +231,7 @@ public struct VigiliaSettingsStore: Sendable {
          hudDensity: hudDensity,
          showBuildingCallouts: showCallouts,
          showFpsCounter: showFps,
+         showInternetMoon: showMoon,
          redactedMode: redacted,
          multiMonitorMode: monitorMode,
          daemonUrl: daemonUrl,
@@ -242,6 +249,7 @@ public struct VigiliaSettingsStore: Sendable {
       store.set(settings.hudDensity.rawValue, forKey: Keys.hudDensity)
       store.set(settings.showBuildingCallouts, forKey: Keys.showBuildingCallouts)
       store.set(settings.showFpsCounter, forKey: Keys.showFpsCounter)
+      store.set(settings.showInternetMoon, forKey: Keys.showInternetMoon)
       store.set(settings.redactedMode, forKey: Keys.redactedMode)
       store.set(settings.multiMonitorMode.rawValue, forKey: Keys.multiMonitorMode)
       store.set(VigiliaSettings.sanitizedDaemonURL(settings.daemonUrl), forKey: Keys.daemonUrl)

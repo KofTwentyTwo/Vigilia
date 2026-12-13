@@ -74,6 +74,6 @@ public sealed class SatelliteParcelState
    /// <summary>Gets or sets the source completion timestamp string when hydrated from <c>recentCompleted</c>.</summary>
    public string? CompletedAtStamp { get; set; }
 
-   /// <summary>Gets or sets a pending replacement entity queued while an evicted decayed tower completes its ~3s sink.</summary>
+   /// <summary>Gets or sets a pending replacement entity queued while an evicted decayed tower completes its ~12s sink.</summary>
    public SatelliteEntityRequest? PendingReplacement { get; set; }
 }

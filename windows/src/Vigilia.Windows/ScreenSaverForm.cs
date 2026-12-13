@@ -45,6 +45,7 @@ internal sealed class ScreenSaverForm : Form
    private HudDensityPreset _hudDensity;
    private bool _showBuildingCallouts;
    private bool _showFpsCounter;
+   private bool _showInternetMoon;
    private bool _redacted;
    private bool _forceBottleneckSpike;
    private bool _forceNightWatch;
@@ -77,7 +78,8 @@ internal sealed class ScreenSaverForm : Form
       HudDensityPreset initialHudDensity = HudDensityPreset.MissionControl,
       bool showBuildingCallouts = true,
       bool showFpsCounter = false,
-      float initialCameraSpeed = VigiliaSettings.DefaultCameraSpeed)
+      float initialCameraSpeed = VigiliaSettings.DefaultCameraSpeed,
+      bool showInternetMoon = true)
    {
       _telemetryClient = telemetryClient;
       _launchMode = launchMode;
@@ -90,6 +92,7 @@ internal sealed class ScreenSaverForm : Form
       _hudDensity = initialHudDensity;
       _showBuildingCallouts = showBuildingCallouts;
       _showFpsCounter = showFpsCounter;
+      _showInternetMoon = showInternetMoon;
       _redacted = redacted;
       _ecoPacing = targetFps <= EcoFpsThreshold;
       _fontFamilyName = fontFamilyName;
@@ -351,7 +354,8 @@ internal sealed class ScreenSaverForm : Form
             hudDensity: state.HudDensity,
             showBuildingCallouts: state.ShowBuildingCallouts,
             showFpsCounter: state.ShowFpsCounter,
-            cameraSpeed: state.CameraSpeed);
+            cameraSpeed: state.CameraSpeed,
+            showInternetMoon: state.ShowInternetMoon);
 
          if(_ecoPacing && !_stopRenderLoop)
          {
@@ -379,6 +383,7 @@ internal sealed class ScreenSaverForm : Form
             _hudDensity,
             _showBuildingCallouts,
             _showFpsCounter,
+            _showInternetMoon,
             _redacted,
             _forceBottleneckSpike,
             _forceNightWatch,
@@ -482,6 +487,9 @@ internal sealed class ScreenSaverForm : Form
             case Keys.R:
                _redacted = !_redacted;
                break;
+            case Keys.M:
+               _showInternetMoon = !_showInternetMoon;
+               break;
          }
       }
    }
@@ -508,6 +516,7 @@ internal sealed class ScreenSaverForm : Form
          _hudDensity = updated.ResolvedHudDensity;
          _showBuildingCallouts = updated.ShowBuildingCallouts;
          _showFpsCounter = updated.ShowFpsCounter;
+         _showInternetMoon = updated.ShowInternetMoon;
          _redacted = updated.RedactedMode;
       }
 
@@ -565,6 +574,7 @@ internal sealed class ScreenSaverForm : Form
       HudDensityPreset HudDensity,
       bool ShowBuildingCallouts,
       bool ShowFpsCounter,
+      bool ShowInternetMoon,
       bool Redacted,
       bool ForceBottleneckSpike,
       bool ForceNightWatch,

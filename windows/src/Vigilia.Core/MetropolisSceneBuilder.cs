@@ -30,6 +30,25 @@ public static class MetropolisSceneBuilder
    private const float PartTypeMemoryWing = 7f;
    private const float PartTypeSsdVault = 8f;
    private const float PartTypeHddSilo = 9f;
+   private const float PartTypeFoundation = 10f;
+
+   private const float FoundationBaseY = -3.4f;
+   private const float FoundationLedgeY = 4.15f;
+   private const float FoundationLedgeHeight = 0.48f;
+   private const float FoundationTopY = 6.2f;
+   private const float FoundationCopingHeight = 0.32f;
+   private const float FoundationBottomOutset = 2.75f;
+   private const float FoundationWaterlineOutset = 2.10f;
+   private const float FoundationLedgeOutset = 2.38f;
+   private const float FoundationTerraceOutset = 1.30f;
+   private const float FoundationCopingOutset = 1.50f;
+   private const float WingFoundationLedgeY = 3.80f;
+   private const float WingFoundationTopY = 5.2f;
+   private const float WingFoundationBottomOutset = 1.95f;
+   private const float WingFoundationWaterlineOutset = 1.45f;
+   private const float WingFoundationTerraceOutset = 0.90f;
+   private const float LatticeFoundationTopY = 4.8f;
+   private const float MinTierBodyHeight = 2.0f;
 
    private const float RoofTypeStructural = 1f;
    private const float RoofTypeSpireTip = 2f;
@@ -164,7 +183,6 @@ public static class MetropolisSceneBuilder
    private const float ComputeMonolithReferenceHeight = 68.0f;
    private const float CrystallineSpireReferenceHeight = 64.5f;
    private const float GatewayFortressReferenceHeight = 62.2f;
-   private const float OuterRimReferenceHeight = 64.0f;
    private const float LatticeReferenceHeight = 64.0f;
    private const float LatticeBaseFootprint = 12.0f;
    private const float LatticeBaseHeight = 2.5f;
@@ -300,7 +318,6 @@ public static class MetropolisSceneBuilder
    private const float SpireFootprintHalf = 7.25f;
    private const float GatewayFootprintHalfW = 8.20f;
    private const float GatewayFootprintHalfD = 6.10f;
-   private const float OuterRimFootprintHalf = 7.10f;
    private const float CircleFootprintSentinel = -1.0f;
 
    private const float MinNetArrayLinkGbps = 0.5f;
@@ -370,17 +387,56 @@ public static class MetropolisSceneBuilder
    private const float SmoothstepQuadraticCoeff = 2f;
    private const float MinEpsilon = 1e-5f;
 
+   /// <summary>
+   /// Maximum number of concurrent fleet host towers placed in the concentric harbor layout.
+   /// </summary>
+   public const int MaxFleetTowerSlots = 16;
+
+   /// <summary>
+   /// Maximum number of ocean collision footprint primitives packed per frame.
+   /// </summary>
+   public const int MaxOceanFootprints = 64;
+
+   /// <summary>
+   /// World-space celestial anchor of the bright cloud-veiled Internet Moon receiving skyward optical uplink wisps.
+   /// </summary>
+   public static readonly Vector3 InternetMoonWorldPos = new(-52f, 212f, -560f);
+
+   private const int MaxInternetUplinkTowers = 6;
+   private const float InternetUplinkStartHeightRatio = 0.92f;
+   private const float InternetUplinkPrimaryWidth = 4.20f;
+   private const float InternetUplinkPeerWidth = 3.40f;
+   private const float InternetUplinkSpreadX = 5.5f;
+   private const float InternetUplinkSpreadY = 4.0f;
+   private const float InternetUplinkInitialLift = 58.0f;
+   private const float InternetUplinkMidSway = 28.0f;
+
+   private const float StorageBastionFootprintHalfW = 8.40f;
+   private const float StorageBastionFootprintHalfD = 7.40f;
+   private const float SetbackTowerFootprintHalf = 7.40f;
+   private const float StorageBastionReferenceHeight = 64.0f;
+   private const float SetbackTowerReferenceHeight = 66.0f;
+   private const uint Fnv1aOffsetBasis = 2166136261u;
+   private const uint Fnv1aPrime = 16777619u;
+
    private static readonly MetropolisHeroSlot[] s_fleetSlots =
    [
-      new(SlotIndexWorkstation, RolePrimaryHost, new Vector3(0f, 0f, 0f), 82f, 98f, 11.5f, "accent", "NODE-ALPHA"),
-      new(SlotIndexComputeMonolith, RoleComputeHost, new Vector3(-66f, 0f, -18f), 68f, 84f, 11.0f, "crimson", "NODE-DELTA"),
-      new(SlotIndexCrystallineSpire, RoleSecondaryHost, new Vector3(64f, 0f, -16f), 64f, 80f, 9.0f, "secondary", "NODE-GAMMA"),
-      new(SlotIndexGatewayFortress, RoleGatewayHost, new Vector3(16f, 0f, -72f), 62f, 75f, 10.5f, "amber", "NODE-BETA"),
-      new(4, RoleStandbyHost, new Vector3(-48f, 0f, -68f), 58f, 70f, 8.5f, "offline", "NODE-OMEGA"),
-      new(5, RoleSecondaryHost, new Vector3(90f, 0f, -58f), 54f, 66f, 8.0f, "secondary", "NODE-EPSILON"),
-      new(6, RoleGatewayHost, new Vector3(-92f, 0f, -54f), 54f, 66f, 8.0f, "amber", "NODE-ZETA"),
-      new(7, RoleSecondaryHost, new Vector3(-16f, 0f, -104f), 52f, 64f, 8.0f, "accent", "NODE-ETA"),
-      new(8, RoleGatewayHost, new Vector3(54f, 0f, -96f), 52f, 64f, 8.0f, "secondary", "NODE-THETA"),
+      new(SlotIndexWorkstation, RolePrimaryHost, new Vector3(0f, 0f, 0f), 82f, 98f, 11.5f, "accent", "NODE-01"),
+      new(SlotIndexComputeMonolith, RoleComputeHost, new Vector3(-66f, 0f, -18f), 68f, 84f, 11.0f, "crimson", "NODE-02"),
+      new(SlotIndexCrystallineSpire, RoleSecondaryHost, new Vector3(64f, 0f, -16f), 64f, 80f, 9.0f, "secondary", "NODE-03"),
+      new(SlotIndexGatewayFortress, RoleGatewayHost, new Vector3(16f, 0f, -72f), 62f, 75f, 10.5f, "amber", "NODE-04"),
+      new(4, RoleStandbyHost, new Vector3(-48f, 0f, -68f), 58f, 70f, 8.5f, "secondary", "NODE-05"),
+      new(5, RoleSecondaryHost, new Vector3(96f, 0f, -58f), 56f, 68f, 8.5f, "secondary", "NODE-06"),
+      new(6, RoleGatewayHost, new Vector3(-96f, 0f, -54f), 56f, 68f, 8.5f, "amber", "NODE-07"),
+      new(7, RoleSecondaryHost, new Vector3(-16f, 0f, -108f), 54f, 66f, 8.5f, "accent", "NODE-08"),
+      new(8, RoleGatewayHost, new Vector3(56f, 0f, -100f), 54f, 66f, 8.5f, "secondary", "NODE-09"),
+      new(9, RoleSecondaryHost, new Vector3(-126f, 0f, -10f), 52f, 64f, 8.2f, "amber", "NODE-10"),
+      new(10, RoleGatewayHost, new Vector3(124f, 0f, -8f), 52f, 64f, 8.2f, "secondary", "NODE-11"),
+      new(11, RoleSecondaryHost, new Vector3(-86f, 0f, -110f), 52f, 64f, 8.2f, "accent", "NODE-12"),
+      new(12, RoleGatewayHost, new Vector3(114f, 0f, -106f), 52f, 64f, 8.2f, "amber", "NODE-13"),
+      new(13, RoleSecondaryHost, new Vector3(22f, 0f, -142f), 50f, 62f, 8.0f, "secondary", "NODE-14"),
+      new(14, RoleGatewayHost, new Vector3(-48f, 0f, -144f), 50f, 62f, 8.0f, "accent", "NODE-15"),
+      new(15, RoleSecondaryHost, new Vector3(-134f, 0f, -86f), 50f, 62f, 8.0f, "secondary", "NODE-16"),
    ];
 
    private static readonly Vector3[] s_satelliteAnchors =
@@ -400,20 +456,6 @@ public static class MetropolisSceneBuilder
       new(new Vector3(-2f, 10f, -24f), 18f, 165f, 0.04f, 0.56f),
       new(new Vector3(14f, 14f, -22f), 15f, 170f, 0.24f, 0.50f),
       new(new Vector3(26f, 12f, -30f), 13f, 180f, 0.46f, 0.58f),
-   ];
-
-   private static readonly MistPlumeSpec[] s_heroMistPlumes =
-   [
-      new(new Vector3(-66f, 8.2f, -18f), 68f, "crimson", 0.0f),
-      new(new Vector3(-58f, 6.2f, -4f), 62f, "fog", 2.15f),
-      new(new Vector3(0f, 7.6f, -2f), 66f, "bright", 4.11f),
-      new(new Vector3(4f, 6.4f, 14f), 60f, "fog", 6.28f),
-      new(new Vector3(64f, 8.0f, -16f), 66f, "secondary", 8.22f),
-      new(new Vector3(54f, 6.0f, -2f), 60f, "fog", 9.65f),
-      new(new Vector3(16f, 8.8f, -72f), 72f, "fog", 10.96f),
-      new(new Vector3(-34f, 6.6f, 10f), 64f, "fog", 13.47f),
-      new(new Vector3(34f, 6.8f, 12f), 64f, "fog", 16.83f),
-      new(new Vector3(-22f, 7.2f, -34f), 68f, "fog", 18.41f),
    ];
 
    private static readonly TowerSectionSpec[] s_workstationSections =
@@ -500,17 +542,47 @@ public static class MetropolisSceneBuilder
       new(1.7f, 0f, 0.18f, 9.0f),
    ];
 
-   private static readonly TowerSectionSpec[] s_outerRimSections =
+   private static readonly TowerSectionSpec[] s_storageBastionSections =
    [
-      new(0f, 0f, 14.4f, 14.4f, 11.4f, 11.4f, 26.0f, PartTypeGlassFacade, RoofTypeStructural),
-      new(0f, 26.0f, 11.8f, 11.8f, 11.8f, 11.8f, 0.7f, PartTypeStructuralTrim, RoofTypeStructural),
-      new(0f, 26.7f, 10.6f, 10.6f, 10.6f, 10.6f, 28.6f, PartTypeGlassFacade, RoofTypeStructural),
-      new(0f, 55.3f, 7.4f, 7.4f, 7.4f, 7.4f, 8.7f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 0f, 16.8f, 14.8f, 15.8f, 14.0f, 17.5f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 17.5f, 16.2f, 14.4f, 16.2f, 14.4f, 0.9f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(0f, 18.4f, 14.2f, 12.6f, 14.2f, 12.6f, 27.6f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 46.0f, 13.6f, 12.0f, 13.6f, 12.0f, 2.6f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(0f, 48.6f, 12.4f, 10.8f, 12.4f, 10.8f, 10.4f, PartTypeGlassFacade, RoofTypeStructural),
+      new(-2.8f, 59.0f, 5.2f, 8.0f, 5.2f, 8.0f, 5.0f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(2.8f, 59.0f, 5.2f, 8.0f, 5.2f, 8.0f, 3.6f, PartTypeMechanicalCore, RoofTypeStructural),
    ];
 
-   private static readonly SpireMastSpec[] s_outerRimSpires =
+   private static readonly PilasterTierSpec[] s_storageBastionPilasters =
    [
-      new(0f, 0f, 0.20f, 11.0f),
+      new(7.1f, 6.3f, 18.4f, 27.6f, 0.92f),
+   ];
+
+   private static readonly SpireMastSpec[] s_storageBastionSpires =
+   [
+      new(-2.8f, 0f, 0.22f, 11.8f),
+      new(2.8f, 0f, 0.18f, 8.4f),
+   ];
+
+   private static readonly TowerSectionSpec[] s_setbackCurtainSections =
+   [
+      new(0f, 0f, 14.8f, 14.8f, 13.4f, 13.4f, 21.0f, PartTypeGlassFacade, RoofTypeStructural),
+      new(0f, 21.0f, 13.8f, 13.8f, 13.8f, 13.8f, 0.8f, PartTypeStructuralTrim, RoofTypeStructural),
+      new(-1.4f, 21.8f, 10.8f, 11.6f, 10.8f, 11.6f, 26.2f, PartTypeGlassFacade, RoofTypeStructural),
+      new(2.6f, 21.8f, 6.2f, 9.6f, 6.2f, 9.6f, 18.4f, PartTypeGlassFacade, RoofTypeStructural),
+      new(-1.4f, 48.0f, 10.2f, 11.0f, 10.2f, 11.0f, 2.0f, PartTypeMechanicalCore, RoofTypeStructural),
+      new(-1.4f, 50.0f, 8.6f, 9.2f, 8.6f, 9.2f, 11.8f, PartTypeGlassFacade, RoofTypeStructural),
+      new(-1.4f, 61.8f, 6.2f, 6.6f, 6.2f, 6.6f, 4.2f, PartTypeStructuralTrim, RoofTypeStructural),
+   ];
+
+   private static readonly PilasterTierSpec[] s_setbackCurtainPilasters =
+   [
+      new(7.4f, 7.4f, 0f, 21.0f, 0.86f),
+   ];
+
+   private static readonly SpireMastSpec[] s_setbackCurtainSpires =
+   [
+      new(-1.4f, 0.4f, 0.20f, 12.2f),
    ];
 
    private static readonly (float BaseY, float Radius)[] s_latticeLevels =
@@ -646,7 +718,8 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Appends exact core and hardware-wing ocean footprint primitives for a single bound Metropolis entity.
+   /// Appends exact core and hardware-wing ocean footprint primitives for a single bound Metropolis entity,
+   /// matching the outer waterline dimensions of each structure's concrete/granite seawall foundation.
    /// </summary>
    private static void PackEntityFootprints(MetropolisHeroBinding b, Span<Vector4> destination, ref int cursor)
    {
@@ -660,31 +733,33 @@ public static class MetropolisSceneBuilder
 
          float emergeFrac = Math.Clamp(b.LifecycleElevation / 0.28f, 0f, 1f);
          float smoothEmerge = emergeFrac * emergeFrac * (3f - (2f * emergeFrac));
-         float extent = (SatelliteFootprintHalf * smoothEmerge) + (0.85f * b.SurgeWake);
+         float extent = ((SatelliteFootprintHalf + WingFoundationWaterlineOutset) * smoothEmerge) + (0.85f * b.SurgeWake);
          TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, extent, extent));
          return;
       }
 
       float ws = Math.Clamp(slot.Radius / ReferenceTowerRadius, MinWidthScale, MaxWidthScale);
-      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, b.IsOffline, ws);
-      TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, baseHalfW, baseHalfD));
+      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(b.Style, b.IsOffline, ws);
+      float wallOutset = FoundationWaterlineOutset * ws;
+      TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, slot.Position.Z, baseHalfW + wallOutset, baseHalfD + wallOutset));
 
       if(b.IsOffline || b.IsStandby || string.Equals(b.Tone, "standby", StringComparison.Ordinal))
       {
          return;
       }
 
+      float wingOutset = WingFoundationWaterlineOutset * ws;
       if(HasMemoryWing(b))
       {
          MemoryWingGeom mem = ComputeMemoryWingGeometry(slot, baseHalfW, b.RamTotalGb, ws);
-         TryWriteFootprint(destination, ref cursor, new Vector4(mem.CenterX, mem.CenterZ, mem.Width * HalfFactor, mem.Depth * HalfFactor));
+         TryWriteFootprint(destination, ref cursor, new Vector4(mem.CenterX, mem.CenterZ, (mem.Width * HalfFactor) + wingOutset, (mem.Depth * HalfFactor) + wingOutset));
       }
 
       if(b.SsdTotalGb > 0f)
       {
          SsdVaultGeom ssd = ComputeSsdVaultGeometry(slot, baseHalfW, b.SsdTotalGb, ws);
-         float spanHalfD = ssd.ZOffset + (ssd.PodDepth * HalfFactor);
-         TryWriteFootprint(destination, ref cursor, new Vector4(ssd.CenterX, slot.Position.Z, ssd.PodWidth * HalfFactor, spanHalfD));
+         float spanHalfD = ssd.ZOffset + (ssd.PodDepth * HalfFactor) + wingOutset;
+         TryWriteFootprint(destination, ref cursor, new Vector4(ssd.CenterX, slot.Position.Z, (ssd.PodWidth * HalfFactor) + wingOutset, spanHalfD));
       }
 
       if(b.HddTotalGb > 0f)
@@ -692,12 +767,12 @@ public static class MetropolisSceneBuilder
          HddSiloGeom hdd = ComputeHddSiloGeometry(slot, baseHalfD, b.HddTotalGb, ws);
          if(hdd.IsTwin)
          {
-            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X - hdd.TwinOffsetX, hdd.CenterZ, hdd.Radius, CircleFootprintSentinel));
-            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X + hdd.TwinOffsetX, hdd.CenterZ, hdd.Radius * HddSiloTwinSecondScale, CircleFootprintSentinel));
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X - hdd.TwinOffsetX, hdd.CenterZ, hdd.Radius + wingOutset, CircleFootprintSentinel));
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X + hdd.TwinOffsetX, hdd.CenterZ, (hdd.Radius * HddSiloTwinSecondScale) + wingOutset, CircleFootprintSentinel));
          }
          else
          {
-            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, hdd.CenterZ, hdd.Radius, CircleFootprintSentinel));
+            TryWriteFootprint(destination, ref cursor, new Vector4(slot.Position.X, hdd.CenterZ, hdd.Radius + wingOutset, CircleFootprintSentinel));
          }
       }
    }
@@ -714,23 +789,100 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Resolves the waterline horizontal half-extents for a fleet citadel slot scaled by <paramref name="widthScale"/>.
+   /// Resolves the waterline horizontal half-extents for a fleet citadel style scaled by <paramref name="widthScale"/>.
    /// </summary>
-   private static (float HalfWidth, float HalfDepth) ResolveTowerFootprintHalfExtents(int slotIndex, bool isOffline, float widthScale)
+   private static (float HalfWidth, float HalfDepth) ResolveTowerFootprintHalfExtents(BuildingStyle style, bool isOffline, float widthScale)
    {
       if(isOffline)
       {
          return (LatticeFootprintHalf * widthScale, LatticeFootprintHalf * widthScale);
       }
 
-      return slotIndex switch
+      return style switch
       {
-         SlotIndexWorkstation => (WorkstationFootprintHalf * widthScale, WorkstationFootprintHalf * widthScale),
-         SlotIndexComputeMonolith => (MonolithFootprintHalf * widthScale, MonolithFootprintHalf * widthScale),
-         SlotIndexCrystallineSpire => (SpireFootprintHalf * widthScale, SpireFootprintHalf * widthScale),
-         SlotIndexGatewayFortress => (GatewayFootprintHalfW * widthScale, GatewayFootprintHalfD * widthScale),
-         _ => (OuterRimFootprintHalf * widthScale, OuterRimFootprintHalf * widthScale),
+         BuildingStyle.FlagshipCitadel => (WorkstationFootprintHalf * widthScale, WorkstationFootprintHalf * widthScale),
+         BuildingStyle.ComputeMonolith => (MonolithFootprintHalf * widthScale, MonolithFootprintHalf * widthScale),
+         BuildingStyle.CrystallineSpire => (SpireFootprintHalf * widthScale, SpireFootprintHalf * widthScale),
+         BuildingStyle.GatewayFortress => (GatewayFootprintHalfW * widthScale, GatewayFootprintHalfD * widthScale),
+         BuildingStyle.StorageBastion => (StorageBastionFootprintHalfW * widthScale, StorageBastionFootprintHalfD * widthScale),
+         _ => (SetbackTowerFootprintHalf * widthScale, SetbackTowerFootprintHalf * widthScale),
       };
+   }
+
+   /// <summary>
+   /// Deterministically assigns a distinct architectural silhouette from real host hardware capabilities
+   /// (GPU VRAM, storage arrays, network link, CPU cores, OS, and stable node ID hash) rather than slot position.
+   /// </summary>
+   /// <param name="node">Host telemetry record, or <see langword="null"/> when in standby.</param>
+   /// <param name="isLocal">Whether this node is the local primary host.</param>
+   /// <returns>The resolved <see cref="BuildingStyle"/>.</returns>
+   public static BuildingStyle ResolveBuildingStyle(NodeTelemetry? node, bool isLocal)
+   {
+      if(isLocal)
+      {
+         return BuildingStyle.FlagshipCitadel;
+      }
+
+      if(node is null)
+      {
+         return BuildingStyle.SetbackCurtainTower;
+      }
+
+      string idKey = !string.IsNullOrWhiteSpace(node.Id) ? node.Id : node.Label;
+      uint hash = ComputeFnv1aHash(idKey);
+      float totalStorageGb = MathF.Max(0f, node.HddTotalGb ?? 0f) + MathF.Max(0f, node.SsdTotalGb ?? 0f);
+      float gpuVram = node.GpuVramGb ?? 0f;
+      int cpuCores = node.CpuCores ?? 0;
+      float netGbps = node.NetLinkGbps ?? 0f;
+      bool isMac = string.Equals(node.Os, "macos", StringComparison.OrdinalIgnoreCase);
+
+      if(gpuVram >= 24f && !isMac)
+      {
+         return BuildingStyle.ComputeMonolith;
+      }
+
+      if(totalStorageGb >= HddSiloTwinThresholdGb && (node.HddTotalGb ?? 0f) >= HddSiloMinGb)
+      {
+         return BuildingStyle.StorageBastion;
+      }
+
+      if(isMac && (gpuVram >= 16f || node.RamTotalGb >= 48f))
+      {
+         return BuildingStyle.CrystallineSpire;
+      }
+
+      if(netGbps >= 5f || (cpuCores >= 12 && gpuVram < 24f && (node.SsdTotalGb ?? 0f) >= 1024f))
+      {
+         return BuildingStyle.GatewayFortress;
+      }
+
+      if(gpuVram >= 8f || node.GpuPercent.HasValue)
+      {
+         return (hash & 1u) == 0u ? BuildingStyle.ComputeMonolith : BuildingStyle.CrystallineSpire;
+      }
+
+      return (BuildingStyle)(1 + (int)(hash % 5u));
+   }
+
+   /// <summary>
+   /// Computes a deterministic 32-bit FNV-1a hash of <paramref name="value"/> (case-insensitive) for stable architectural tie-breaking.
+   /// </summary>
+   private static uint ComputeFnv1aHash(string? value)
+   {
+      uint hash = Fnv1aOffsetBasis;
+      if(string.IsNullOrEmpty(value))
+      {
+         return hash;
+      }
+
+      for(int i = 0; i < value.Length; i++)
+      {
+         char c = char.ToLowerInvariant(value[i]);
+         hash ^= (byte)(c & 0xFF);
+         hash *= Fnv1aPrime;
+      }
+
+      return hash;
    }
 
    /// <summary>
@@ -850,6 +1002,8 @@ public static class MetropolisSceneBuilder
             .Append(hddSilos)
             .Append(':')
             .Append((int)MathF.Round(b.HddTotalGb / SpecQuantizeStorageStepGb))
+            .Append(':')
+            .Append((int)b.Style)
             .Append(';');
       }
 
@@ -933,12 +1087,13 @@ public static class MetropolisSceneBuilder
    /// Builds all dynamic world geometry, optical connection ribbons, and telemetry packet seeds for the current topology.
    /// </summary>
    /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <param name="showInternetMoon">Whether skyward optical uplink wisps toward the Internet Moon should be emitted.</param>
    /// <returns>A complete <see cref="MetropolisDynamicWorld"/> bundle.</returns>
-   public static MetropolisDynamicWorld BuildDynamicWorld(IReadOnlyList<MetropolisHeroBinding> bindings)
+   public static MetropolisDynamicWorld BuildDynamicWorld(IReadOnlyList<MetropolisHeroBinding> bindings, bool showInternetMoon = true)
    {
       string key = ComputeTopologyKey(bindings);
       MetropolisMeshData buildingsMesh = BuildHeroTowersMesh(bindings);
-      IReadOnlyList<MetropolisRoute> routes = BuildRealConnectionRoutes(bindings);
+      IReadOnlyList<MetropolisRoute> routes = BuildRealConnectionRoutes(bindings, showInternetMoon);
       HighwayMeshData connectionsMesh = BuildTransparentConnectionMeshes(routes);
       IReadOnlyList<PacketSeed> packets = BuildPacketFleet(routes);
       return new MetropolisDynamicWorld(key, buildingsMesh, connectionsMesh, routes, packets);
@@ -1085,9 +1240,10 @@ public static class MetropolisSceneBuilder
    private static MetropolisHeroBinding BindLocalSlot(MetropolisHeroSlot baseSlot, NodeTelemetry? node, bool redacted)
    {
       MetropolisHeroSlot slot = ScaleSlotForHardware(baseSlot, node);
+      BuildingStyle style = ResolveBuildingStyle(node, isLocal: true);
       if(node is null)
       {
-         return new MetropolisHeroBinding(slot, redacted ? slot.RedactedName : "LOCAL HOST", "STANDBY", "standby", 0f, false, false, 0, "local", IsStandby: true);
+         return new MetropolisHeroBinding(slot, redacted ? slot.RedactedName : "LOCAL HOST", "STANDBY", "standby", 0f, false, false, 0, "local", IsStandby: true, Style: style);
       }
 
       string rawName = string.IsNullOrWhiteSpace(node.Label) ? slot.RedactedName : node.Label.ToUpperInvariant();
@@ -1098,7 +1254,7 @@ public static class MetropolisSceneBuilder
       float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
-      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "local");
+      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "local", style);
    }
 
    /// <summary>
@@ -1116,17 +1272,18 @@ public static class MetropolisSceneBuilder
       bool forceBottleneck)
    {
       MetropolisHeroSlot slot = ScaleSlotForHardware(baseSlot, node);
+      BuildingStyle style = ResolveBuildingStyle(node, isLocal: false);
       string rawName = string.IsNullOrWhiteSpace(node.Label) ? slot.RedactedName : node.Label.ToUpperInvariant();
       string displayName = redacted ? slot.RedactedName : rawName;
 
       if(string.Equals(node.Status, "offline", StringComparison.OrdinalIgnoreCase))
       {
-         return new MetropolisHeroBinding(slot, displayName, "OFFLINE", "offline", 0f, false, true, 0, "peer");
+         return new MetropolisHeroBinding(slot, displayName, "OFFLINE", "offline", 0f, false, true, 0, "peer", Style: style);
       }
 
       if(string.Equals(node.Status, "t3_linked_no_telemetry", StringComparison.OrdinalIgnoreCase))
       {
-         return new MetropolisHeroBinding(slot, displayName, "NO TELEMETRY", "standby", 0f, false, false, 0, "peer", IsStandby: true);
+         return new MetropolisHeroBinding(slot, displayName, "NO TELEMETRY", "standby", 0f, false, false, 0, "peer", IsStandby: true, Style: style);
       }
 
       float cpu = Math.Clamp(node.CpuPercent, 0f, MaxPercent);
@@ -1141,7 +1298,7 @@ public static class MetropolisSceneBuilder
       float loadFactor = MathF.Max(cpu, gpu ?? cpu) / MaxPercent;
       string metricsLine = FormatNodeMetrics(cpu, gpu, node.ActiveAgents, isBottlenecked);
       string tone = isBottlenecked ? "crimson" : slot.DefaultTone;
-      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "peer");
+      return CreateOnlineNodeBinding(slot, displayName, metricsLine, tone, loadFactor, isBottlenecked, node, cpu, gpu, entityKind: "peer", style);
    }
 
    /// <summary>
@@ -1157,7 +1314,8 @@ public static class MetropolisSceneBuilder
       NodeTelemetry node,
       float cpu,
       float? gpu,
-      string entityKind)
+      string entityKind,
+      BuildingStyle style)
    {
       float cpuLoad = Math.Clamp(cpu / MaxPercent, 0f, 1f);
       bool hasGpu = gpu.HasValue;
@@ -1202,7 +1360,8 @@ public static class MetropolisSceneBuilder
          ramActivity,
          netRxActivity,
          netTxActivity,
-         IsStandby: false);
+         IsStandby: false,
+         Style: style);
    }
 
    /// <summary>
@@ -1317,7 +1476,7 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Selects and builds the distinct architectural citadel silhouette and hardware subsystem wings assigned to an online fleet slot.
+   /// Selects and builds the attribute-driven architectural citadel silhouette and hardware subsystem wings for an online fleet host.
    /// </summary>
    /// <param name="mb">Target mesh accumulator.</param>
    /// <param name="binding">Bound host telemetry and hardware specifications.</param>
@@ -1331,25 +1490,26 @@ public static class MetropolisSceneBuilder
       float role = slot.RoleId;
       float h0 = slot.Height;
 
-      if(slot.SlotIndex == SlotIndexWorkstation)
+      switch(binding.Style)
       {
-         AddWorkstationCitadel(mb, id, role, cx, cz, h0, ws);
-      }
-      else if(slot.SlotIndex == SlotIndexComputeMonolith)
-      {
-         AddComputeMonolith(mb, id, role, cx, cz, h0, ws);
-      }
-      else if(slot.SlotIndex == SlotIndexCrystallineSpire)
-      {
-         AddCrystallineSpire(mb, id, role, cx, cz, h0, ws);
-      }
-      else if(slot.SlotIndex == SlotIndexGatewayFortress)
-      {
-         AddGatewayFortress(mb, id, role, cx, cz, h0, ws);
-      }
-      else
-      {
-         AddOuterRimTower(mb, id, role, cx, cz, h0, ws);
+         case BuildingStyle.FlagshipCitadel:
+            AddWorkstationCitadel(mb, id, role, cx, cz, h0, ws);
+            break;
+         case BuildingStyle.ComputeMonolith:
+            AddComputeMonolith(mb, id, role, cx, cz, h0, ws);
+            break;
+         case BuildingStyle.CrystallineSpire:
+            AddCrystallineSpire(mb, id, role, cx, cz, h0, ws);
+            break;
+         case BuildingStyle.GatewayFortress:
+            AddGatewayFortress(mb, id, role, cx, cz, h0, ws);
+            break;
+         case BuildingStyle.StorageBastion:
+            AddStorageBastion(mb, id, role, cx, cz, h0, ws);
+            break;
+         default:
+            AddSetbackCurtainTower(mb, id, role, cx, cz, h0, ws);
+            break;
       }
 
       if(!binding.IsStandby && !string.Equals(binding.Tone, "standby", StringComparison.Ordinal))
@@ -1435,7 +1595,7 @@ public static class MetropolisSceneBuilder
    private static void AddHardwareSubsystemWings(MeshAccumulator mb, MetropolisHeroBinding binding, float id, float role, float ws)
    {
       MetropolisHeroSlot slot = binding.Slot;
-      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(slot.SlotIndex, isOffline: false, ws);
+      (float baseHalfW, float baseHalfD) = ResolveTowerFootprintHalfExtents(binding.Style, isOffline: false, ws);
       if(HasNetworkArray(binding))
       {
          AddNetworkCommsArray(mb, slot, binding.NetLinkGbps, id, role, ws);
@@ -1510,16 +1670,111 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Builds the +X side stepped architectural Memory Bank Annex with smoked-glass curtain walls,
-   /// mid-height mechanical floor, vertical brise-soleil piers, and rooftop mechanical penthouse.
+   /// Emits a monumental two-tier battered concrete/granite seawall foundation extending well below wave troughs
+   /// up to a dry plinth terrace so glass curtain walls never enter the ocean directly.
+   /// </summary>
+   private static void AddSeawallFoundationPlinth(
+      MeshAccumulator mb,
+      float cx,
+      float cz,
+      float bodyWidth,
+      float bodyDepth,
+      float topY,
+      float ledgeY,
+      float bottomOutset,
+      float waterlineOutset,
+      float terraceOutset,
+      float id,
+      float role,
+      float towerH)
+   {
+      float lowerH = ledgeY - FoundationBaseY;
+      mb.AddTaperedBox(
+         cx,
+         FoundationBaseY,
+         cz,
+         bodyWidth + (bottomOutset * 2f),
+         bodyDepth + (bottomOutset * 2f),
+         bodyWidth + (waterlineOutset * 2f),
+         bodyDepth + (waterlineOutset * 2f),
+         lowerH,
+         id,
+         role,
+         towerH,
+         PartTypeFoundation,
+         PartTypeFoundation);
+
+      float ledgeOutset = waterlineOutset + (FoundationLedgeOutset - FoundationWaterlineOutset);
+      mb.AddBox(
+         cx,
+         ledgeY,
+         cz,
+         bodyWidth + (ledgeOutset * 2f),
+         FoundationLedgeHeight,
+         bodyDepth + (ledgeOutset * 2f),
+         id,
+         role,
+         towerH,
+         PartTypeFoundation,
+         PartTypeFoundation);
+
+      float upperBaseY = ledgeY + FoundationLedgeHeight;
+      float upperH = MathF.Max(0.45f, topY - upperBaseY);
+      mb.AddBox(
+         cx,
+         upperBaseY,
+         cz,
+         bodyWidth + (terraceOutset * 2f),
+         upperH,
+         bodyDepth + (terraceOutset * 2f),
+         id,
+         role,
+         towerH,
+         PartTypeFoundation,
+         PartTypeFoundation);
+
+      float copingOutset = terraceOutset + (FoundationCopingOutset - FoundationTerraceOutset);
+      mb.AddBox(
+         cx,
+         topY - FoundationCopingHeight,
+         cz,
+         bodyWidth + (copingOutset * 2f),
+         FoundationCopingHeight,
+         bodyDepth + (copingOutset * 2f),
+         id,
+         role,
+         towerH,
+         PartTypeFoundation,
+         PartTypeFoundation);
+   }
+
+   /// <summary>
+   /// Builds the +X side stepped architectural Memory Bank Annex resting on a battered concrete seawall plinth,
+   /// with smoked-glass curtain walls, mid-height mechanical floor, vertical piers, and rooftop chiller penthouse.
    /// </summary>
    private static void AddMemoryBankWing(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ramTotalGb, float id, float role, float ws)
    {
       MemoryWingGeom geom = ComputeMemoryWingGeometry(slot, baseHalfW, ramTotalGb, ws);
-      float mechY = geom.Height * 0.54f;
-      float mechH = MathF.Min(1.45f, geom.Height * 0.08f);
+      AddSeawallFoundationPlinth(
+         mb,
+         geom.CenterX,
+         geom.CenterZ,
+         geom.Width,
+         geom.Depth,
+         WingFoundationTopY,
+         WingFoundationLedgeY,
+         WingFoundationBottomOutset * ws,
+         WingFoundationWaterlineOutset * ws,
+         WingFoundationTerraceOutset * ws,
+         id,
+         role,
+         slot.Height);
 
-      mb.AddNormalizedBox(geom.CenterX, 0f, geom.CenterZ, geom.Width, geom.Height, geom.Depth, id, role, slot.Height, PartTypeMemoryWing, RoofTypeStructural, 0f, 1f);
+      float bodyH = MathF.Max(MinTierBodyHeight, geom.Height - WingFoundationTopY);
+      float mechY = WingFoundationTopY + (bodyH * 0.54f);
+      float mechH = MathF.Min(1.45f, bodyH * 0.08f);
+
+      mb.AddNormalizedBox(geom.CenterX, WingFoundationTopY, geom.CenterZ, geom.Width, bodyH, geom.Depth, id, role, slot.Height, PartTypeMemoryWing, RoofTypeStructural, 0f, 1f);
       mb.AddBox(geom.CenterX, mechY, geom.CenterZ, geom.Width + (0.14f * ws), mechH, geom.Depth + (0.14f * ws), id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
 
       // Architectural parapet rim and recessed rooftop chiller penthouse
@@ -1533,13 +1788,13 @@ public static class MetropolisSceneBuilder
       {
          float t = geom.BladeCount > 1 ? ((float)b / (geom.BladeCount - 1)) - HalfFactor : 0f;
          float bz = geom.CenterZ + (t * (geom.Depth - bladeW));
-         mb.AddBox(bladeX, 0f, bz, (MemoryWingBladeOutset * 0.85f) + bladeW, geom.Height, bladeW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
+         mb.AddBox(bladeX, WingFoundationTopY, bz, (MemoryWingBladeOutset * 0.85f) + bladeW, bodyH, bladeW, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
       }
    }
 
    /// <summary>
-   /// Builds the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes with smoked-glass facades,
-   /// structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
+   /// Builds the -X side twin staggered architectural SSD/NVMe Data-Vault Annexes on granite seawall plinths,
+   /// with smoked-glass facades, structural corner pilasters, mid-level mechanical floors, and rooftop chiller penthouses.
    /// </summary>
    private static void AddSsdVaultPods(MeshAccumulator mb, MetropolisHeroSlot slot, float baseHalfW, float ssdTotalGb, float id, float role, float ws)
    {
@@ -1547,21 +1802,40 @@ public static class MetropolisSceneBuilder
       float primaryZ = slot.Position.Z + geom.ZOffset;
       float secondaryZ = slot.Position.Z - geom.ZOffset;
       float secW = geom.PodWidth * 0.92f;
+      float spanD = (geom.ZOffset * 2f) + geom.PodDepth;
 
-      mb.AddNormalizedBox(geom.CenterX, 0f, primaryZ, geom.PodWidth, geom.PrimaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
-      mb.AddNormalizedBox(geom.CenterX, 0f, secondaryZ, secW, geom.SecondaryHeight, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+      AddSeawallFoundationPlinth(
+         mb,
+         geom.CenterX,
+         slot.Position.Z,
+         geom.PodWidth,
+         spanD,
+         WingFoundationTopY,
+         WingFoundationLedgeY,
+         WingFoundationBottomOutset * ws,
+         WingFoundationWaterlineOutset * ws,
+         WingFoundationTerraceOutset * ws,
+         id,
+         role,
+         slot.Height);
+
+      float primaryBodyH = MathF.Max(MinTierBodyHeight, geom.PrimaryHeight - WingFoundationTopY);
+      float secondaryBodyH = MathF.Max(MinTierBodyHeight, geom.SecondaryHeight - WingFoundationTopY);
+
+      mb.AddNormalizedBox(geom.CenterX, WingFoundationTopY, primaryZ, geom.PodWidth, primaryBodyH, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
+      mb.AddNormalizedBox(geom.CenterX, WingFoundationTopY, secondaryZ, secW, secondaryBodyH, geom.PodDepth, id, role, slot.Height, PartTypeSsdVault, RoofTypeStructural, 0f, 1f);
 
       float collarW = geom.PodWidth + (SsdVaultCollarOutset * ws);
       float collarD = geom.PodDepth + (SsdVaultCollarOutset * ws);
-      mb.AddBox(geom.CenterX, geom.PrimaryHeight * SsdVaultCollarMidRatio, primaryZ, collarW, SsdVaultCollarHeight * 1.45f, collarD, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(geom.CenterX, WingFoundationTopY + (primaryBodyH * SsdVaultCollarMidRatio), primaryZ, collarW, SsdVaultCollarHeight * 1.45f, collarD, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
       mb.AddBox(geom.CenterX, geom.PrimaryHeight, primaryZ, collarW, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
       mb.AddBox(geom.CenterX, geom.PrimaryHeight + SsdVaultCollarHeight, primaryZ, geom.PodWidth * 0.68f, 1.35f, geom.PodDepth * 0.68f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
 
       mb.AddBox(geom.CenterX, geom.SecondaryHeight, secondaryZ, collarW * 0.92f, SsdVaultCollarHeight, collarD, id, role, slot.Height, PartTypeStructuralTrim, RoofTypeStructural);
       mb.AddBox(geom.CenterX, geom.SecondaryHeight + SsdVaultCollarHeight, secondaryZ, secW * 0.66f, 1.10f, geom.PodDepth * 0.66f, id, role, slot.Height, PartTypeMechanicalCore, RoofTypeStructural);
 
-      AddProudCornerPilasters(mb, geom.CenterX, primaryZ, geom.PodWidth * HalfFactor, geom.PodDepth * HalfFactor, 0f, geom.PrimaryHeight, 0.34f * ws, id, role, slot.Height);
-      AddProudCornerPilasters(mb, geom.CenterX, secondaryZ, secW * HalfFactor, geom.PodDepth * HalfFactor, 0f, geom.SecondaryHeight, 0.30f * ws, id, role, slot.Height);
+      AddProudCornerPilasters(mb, geom.CenterX, primaryZ, geom.PodWidth * HalfFactor, geom.PodDepth * HalfFactor, WingFoundationTopY, primaryBodyH, 0.34f * ws, id, role, slot.Height);
+      AddProudCornerPilasters(mb, geom.CenterX, secondaryZ, secW * HalfFactor, geom.PodDepth * HalfFactor, WingFoundationTopY, secondaryBodyH, 0.30f * ws, id, role, slot.Height);
    }
 
    /// <summary>
@@ -1572,25 +1846,31 @@ public static class MetropolisSceneBuilder
       HddSiloGeom geom = ComputeHddSiloGeometry(slot, baseHalfD, hddTotalGb, ws);
       if(geom.IsTwin)
       {
-         AddSingleHddSilo(mb, slot.Position.X - geom.TwinOffsetX, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height);
-         AddSingleHddSilo(mb, slot.Position.X + geom.TwinOffsetX, geom.CenterZ, geom.Radius * HddSiloTwinSecondScale, geom.Height * HddSiloTwinSecondScale, id, role, slot.Height);
+         AddSingleHddSilo(mb, slot.Position.X - geom.TwinOffsetX, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height, ws);
+         AddSingleHddSilo(mb, slot.Position.X + geom.TwinOffsetX, geom.CenterZ, geom.Radius * HddSiloTwinSecondScale, geom.Height * HddSiloTwinSecondScale, id, role, slot.Height, ws);
       }
       else
       {
-         AddSingleHddSilo(mb, slot.Position.X, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height);
+         AddSingleHddSilo(mb, slot.Position.X, geom.CenterZ, geom.Radius, geom.Height, id, role, slot.Height, ws);
       }
    }
 
    /// <summary>
-   /// Emits a single octagonal architectural HDD Archive Rotunda with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
+   /// Emits a single octagonal architectural HDD Archive Rotunda seated on a stepped granite sea caisson
+   /// with non-coplanar floor-slab rings and recessed rooftop mechanical crown.
    /// </summary>
-   private static void AddSingleHddSilo(MeshAccumulator mb, float cx, float cz, float radius, float height, float id, float role, float towerH)
+   private static void AddSingleHddSilo(MeshAccumulator mb, float cx, float cz, float radius, float height, float id, float role, float towerH, float ws)
    {
-      mb.AddOctagonalSilo(cx, 0f, cz, radius, height, HddSiloSides, id, role, towerH, PartTypeHddSilo, RoofTypeStructural);
+      float caissonLowerH = WingFoundationLedgeY - FoundationBaseY;
+      mb.AddOctagonalSilo(cx, FoundationBaseY, cz, radius + (WingFoundationWaterlineOutset * ws), caissonLowerH, HddSiloSides, id, role, towerH, PartTypeFoundation, PartTypeFoundation);
+      mb.AddOctagonalSilo(cx, WingFoundationLedgeY, cz, radius + (WingFoundationTerraceOutset * ws), WingFoundationTopY - WingFoundationLedgeY, HddSiloSides, id, role, towerH, PartTypeFoundation, PartTypeFoundation);
+
+      float bodyH = MathF.Max(MinTierBodyHeight, height - WingFoundationTopY);
+      mb.AddOctagonalSilo(cx, WingFoundationTopY, cz, radius, bodyH, HddSiloSides, id, role, towerH, PartTypeHddSilo, RoofTypeStructural);
       for(int b = 0; b < s_hddSiloBandFractions.Length; b++)
       {
          float by = MathF.Min(height - HddSiloBandHeight - 0.12f, height * s_hddSiloBandFractions[b]);
-         if(by > 0f)
+         if(by > WingFoundationTopY + 0.35f)
          {
             mb.AddOctagonalSilo(cx, by, cz, radius + HddSiloBandOutset, HddSiloBandHeight, HddSiloSides, id, role, towerH, PartTypeStructuralTrim, RoofTypeStructural);
          }
@@ -1601,7 +1881,7 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Appends a two-tier smoked-glass pavilion with rooftop antennas scaled by active subagent count.
+   /// Appends a two-tier smoked-glass pavilion mounted on a battered concrete sea caisson with rooftop antennas scaled by active subagent count.
    /// </summary>
    /// <param name="mb">Target mesh accumulator.</param>
    /// <param name="slot">Satellite slot bounds and world placement.</param>
@@ -1609,18 +1889,34 @@ public static class MetropolisSceneBuilder
    /// <param name="bldId">Unique shader building identifier.</param>
    private static void AddWorkloadPavilion(MeshAccumulator mb, MetropolisHeroSlot slot, int subagents, int bldId)
    {
-      // Sleek architectural smoked-glass compute pavilion representing a real active T3 thread or connected service
+      // Sleek architectural smoked-glass compute pavilion mounted on a concrete/granite marine foundation
       float cx = slot.Position.X;
       float cz = slot.Position.Z;
       float h = slot.Height;
-      float lowerH = h * WorkloadLowerHeightRatio;
-      float upperY = lowerH + WorkloadMechBandHeight;
+      AddSeawallFoundationPlinth(
+         mb,
+         cx,
+         cz,
+         WorkloadLowerFootprint,
+         WorkloadLowerFootprint,
+         WingFoundationTopY,
+         WingFoundationLedgeY,
+         WingFoundationBottomOutset,
+         WingFoundationWaterlineOutset,
+         WingFoundationTerraceOutset,
+         bldId,
+         RoleSatellite,
+         h);
+
+      float lowerTopY = MathF.Max(WingFoundationTopY + MinTierBodyHeight, h * WorkloadLowerHeightRatio);
+      float lowerGlassH = lowerTopY - WingFoundationTopY;
+      float upperY = lowerTopY + WorkloadMechBandHeight;
       float upperH = MathF.Max(WorkloadMinUpperHeight, h - upperY);
 
-      mb.AddBox(cx, 0f, cz, WorkloadLowerFootprint, lowerH, WorkloadLowerFootprint, bldId, RoleSatellite, h, PartTypeGlassFacade, RoofTypeStructural);
-      mb.AddBox(cx, lowerH, cz, WorkloadMechFootprint, WorkloadMechBandHeight, WorkloadMechFootprint, bldId, RoleSatellite, h, PartTypeMechanicalCore, RoofTypeStructural);
+      mb.AddBox(cx, WingFoundationTopY, cz, WorkloadLowerFootprint, lowerGlassH, WorkloadLowerFootprint, bldId, RoleSatellite, h, PartTypeGlassFacade, RoofTypeStructural);
+      mb.AddBox(cx, lowerTopY, cz, WorkloadMechFootprint, WorkloadMechBandHeight, WorkloadMechFootprint, bldId, RoleSatellite, h, PartTypeMechanicalCore, RoofTypeStructural);
       mb.AddBox(cx, upperY, cz, WorkloadUpperFootprint, upperH, WorkloadUpperFootprint, bldId, RoleSatellite, h, PartTypeGlassFacade, RoofTypeStructural);
-      AddProudCornerPilasters(mb, cx, cz, WorkloadLowerPilasterHalf, WorkloadLowerPilasterHalf, 0f, lowerH, WorkloadLowerPilasterSize, bldId, RoleSatellite, h);
+      AddProudCornerPilasters(mb, cx, cz, WorkloadLowerPilasterHalf, WorkloadLowerPilasterHalf, WingFoundationTopY, lowerGlassH, WorkloadLowerPilasterSize, bldId, RoleSatellite, h);
       AddProudCornerPilasters(mb, cx, cz, WorkloadUpperPilasterHalf, WorkloadUpperPilasterHalf, upperY, upperH, WorkloadUpperPilasterSize, bldId, RoleSatellite, h);
 
       // Rooftop mechanical core + spire scaled by real active subagents
@@ -1719,17 +2015,30 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Builds the tapered outer-rim fleet tower silhouette for slots 4 and above.
+   /// Builds the stepped industrial storage bastion silhouette with twin crown penthouses and dual spires.
    /// </summary>
-   private static void AddOuterRimTower(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
+   private static void AddStorageBastion(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
-      float hs = h0 / OuterRimReferenceHeight;
-      AddTowerSections(mb, s_outerRimSections, id, role, cx, cz, h0, hs, ws);
-      AddTowerSpires(mb, s_outerRimSpires, id, role, cx, cz, h0, hs, ws);
+      float hs = h0 / StorageBastionReferenceHeight;
+      AddTowerSections(mb, s_storageBastionSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerPilasters(mb, s_storageBastionPilasters, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_storageBastionSpires, id, role, cx, cz, h0, hs, ws);
    }
 
    /// <summary>
-   /// Emits all scaled tapered or rectangular body tiers defined in a tower blueprint table.
+   /// Builds the asymmetric twin-setback modernist curtain-wall tower silhouette with offset mast.
+   /// </summary>
+   private static void AddSetbackCurtainTower(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
+   {
+      float hs = h0 / SetbackTowerReferenceHeight;
+      AddTowerSections(mb, s_setbackCurtainSections, id, role, cx, cz, h0, hs, ws);
+      AddTowerPilasters(mb, s_setbackCurtainPilasters, id, role, cx, cz, h0, hs, ws);
+      AddTowerSpires(mb, s_setbackCurtainSpires, id, role, cx, cz, h0, hs, ws);
+   }
+
+   /// <summary>
+   /// Emits all scaled tapered or rectangular body tiers defined in a tower blueprint table,
+   /// automatically seating base tiers onto a battered concrete/granite seawall foundation plinth.
    /// </summary>
    private static void AddTowerSections(
       MeshAccumulator mb,
@@ -1744,15 +2053,42 @@ public static class MetropolisSceneBuilder
    {
       foreach(TowerSectionSpec section in sections)
       {
+         float baseY = section.BaseY * hs;
+         float sectionH = section.Height * hs;
+         float bottomW = section.BottomWidth * ws;
+         float bottomD = section.BottomDepth * ws;
+
+         if(section.BaseY <= MinEpsilon && section.PartType == PartTypeGlassFacade)
+         {
+            AddSeawallFoundationPlinth(
+               mb,
+               cx + (section.OffsetX * ws),
+               cz,
+               bottomW,
+               bottomD,
+               FoundationTopY,
+               FoundationLedgeY,
+               FoundationBottomOutset * ws,
+               FoundationWaterlineOutset * ws,
+               FoundationTerraceOutset * ws,
+               id,
+               role,
+               h0);
+
+            float topY = baseY + sectionH;
+            baseY = FoundationTopY;
+            sectionH = MathF.Max(MinTierBodyHeight, topY - FoundationTopY);
+         }
+
          mb.AddTaperedBox(
             cx + (section.OffsetX * ws),
-            section.BaseY * hs,
+            baseY,
             cz,
-            section.BottomWidth * ws,
-            section.BottomDepth * ws,
+            bottomW,
+            bottomD,
             section.TopWidth * ws,
             section.TopDepth * ws,
-            section.Height * hs,
+            sectionH,
             id,
             role,
             h0,
@@ -1762,7 +2098,7 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Emits scaled proud corner pilaster tiers defined in a tower blueprint table.
+   /// Emits scaled proud corner pilaster tiers defined in a tower blueprint table, starting above the foundation deck.
    /// </summary>
    private static void AddTowerPilasters(
       MeshAccumulator mb,
@@ -1777,14 +2113,23 @@ public static class MetropolisSceneBuilder
    {
       foreach(PilasterTierSpec tier in tiers)
       {
+         float baseY = tier.BaseY * hs;
+         float height = tier.Height * hs;
+         if(tier.BaseY <= MinEpsilon)
+         {
+            float topY = baseY + height;
+            baseY = FoundationTopY;
+            height = MathF.Max(PilasterMinHeight, topY - FoundationTopY);
+         }
+
          AddProudCornerPilasters(
             mb,
             cx,
             cz,
             tier.WallHalfWidth * ws,
             tier.WallHalfDepth * ws,
-            tier.BaseY * hs,
-            tier.Height * hs,
+            baseY,
+            height,
             tier.Size * ws,
             id,
             role,
@@ -1824,17 +2169,33 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Builds an open steel-lattice radio tower silhouette representing an offline peer node.
+   /// Builds an open steel-lattice radio tower silhouette mounted on a battered concrete marine pier representing an offline peer node.
    /// </summary>
    private static void AddSteelLatticeTower(MeshAccumulator mb, float id, float role, float cx, float cz, float h0, float ws)
    {
       float hs = h0 / LatticeReferenceHeight;
-      mb.AddBox(cx, 0f, cz, LatticeBaseFootprint * ws, LatticeBaseHeight * hs, LatticeBaseFootprint * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
+      AddSeawallFoundationPlinth(
+         mb,
+         cx,
+         cz,
+         LatticeBaseFootprint * ws,
+         LatticeBaseFootprint * ws,
+         LatticeFoundationTopY,
+         FoundationLedgeY,
+         FoundationBottomOutset * ws,
+         FoundationWaterlineOutset * ws,
+         FoundationTerraceOutset * ws,
+         id,
+         role,
+         h0);
+      mb.AddBox(cx, LatticeFoundationTopY, cz, LatticeBaseFootprint * ws, LatticeBaseHeight * 0.55f, LatticeBaseFootprint * ws, id, role, h0, PartTypeSteelLattice, RoofTypeSteelLattice);
 
       for(int i = 0; i < s_latticeLevels.Length - 1; i++)
       {
-         Vector3[] a = GetLatticeCorners(cx, cz, s_latticeLevels[i].BaseY * hs, s_latticeLevels[i].Radius * ws);
-         Vector3[] b = GetLatticeCorners(cx, cz, s_latticeLevels[i + 1].BaseY * hs, s_latticeLevels[i + 1].Radius * ws);
+         float yA = i == 0 ? LatticeFoundationTopY + (LatticeBaseHeight * 0.55f) : s_latticeLevels[i].BaseY * hs;
+         float yB = s_latticeLevels[i + 1].BaseY * hs;
+         Vector3[] a = GetLatticeCorners(cx, cz, yA, s_latticeLevels[i].Radius * ws);
+         Vector3[] b = GetLatticeCorners(cx, cz, yB, s_latticeLevels[i + 1].Radius * ws);
          float legR = MathF.Max(LatticeMinLegRadius, (LatticeBaseLegRadius - (i * LatticeLegRadiusTaper)) * ws);
          float braceR = MathF.Max(LatticeMinBraceRadius, (LatticeBaseBraceRadius - (i * LatticeBraceRadiusTaper)) * ws);
 
@@ -1900,60 +2261,184 @@ public static class MetropolisSceneBuilder
    }
 
    /// <summary>
-   /// Builds arched optical conduit routes linking the local host to online peers, satellites, and peer mesh neighbors.
+   /// Builds arched optical conduit routes linking the local host to online peers, satellites, peer mesh neighbors, and optional Internet Moon uplinks.
    /// </summary>
    /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <param name="showInternetMoon">Whether skyward optical uplink wisps toward the Internet Moon should be emitted.</param>
    /// <returns>The list of sampled 3D <see cref="MetropolisRoute"/> arcs.</returns>
-   private static List<MetropolisRoute> BuildRealConnectionRoutes(IReadOnlyList<MetropolisHeroBinding> bindings)
+   private static List<MetropolisRoute> BuildRealConnectionRoutes(IReadOnlyList<MetropolisHeroBinding> bindings, bool showInternetMoon)
    {
-      var routes = new List<MetropolisRoute>(bindings.Count * RouteListCapacityMultiplier);
-      if(bindings.Count <= 1)
+      var routes = new List<MetropolisRoute>((bindings.Count * RouteListCapacityMultiplier) + MaxInternetUplinkTowers);
+      if(bindings.Count == 0)
       {
          return routes;
       }
 
-      MetropolisHeroBinding local = bindings[SlotIndexWorkstation];
-      var activePeers = new List<(int Index, MetropolisHeroBinding Binding)>();
-
-      for(int i = 1; i < bindings.Count; i++)
+      if(bindings.Count > 1)
       {
-         MetropolisHeroBinding target = bindings[i];
-         if(target.IsOffline)
+         MetropolisHeroBinding local = bindings[SlotIndexWorkstation];
+         var activePeers = new List<(int Index, MetropolisHeroBinding Binding)>();
+         for(int i = 1; i < bindings.Count; i++)
+         {
+            MetropolisHeroBinding target = bindings[i];
+            if(target.IsOffline)
+            {
+               continue;
+            }
+
+            if(target.IsSatellite)
+            {
+               AppendSatelliteConnectionRoute(routes, local, target, i);
+            }
+            else
+            {
+               activePeers.Add((i, target));
+               AppendPeerConnectionRoutes(routes, local, target, i);
+            }
+         }
+
+         AppendPeerMeshRoutes(routes, activePeers);
+      }
+
+      if(showInternetMoon)
+      {
+         AppendInternetUplinkRoutes(routes, bindings);
+      }
+
+      return routes;
+   }
+
+   /// <summary>
+   /// Appends an arched gossamer optical conduit from the local host to an active satellite workload or service pavilion.
+   /// </summary>
+   private static void AppendSatelliteConnectionRoute(
+      List<MetropolisRoute> routes,
+      MetropolisHeroBinding local,
+      MetropolisHeroBinding target,
+      int bindingIndex)
+   {
+      float startY = MathF.Min(
+         local.Slot.Height * SatelliteRouteMaxStartHeightRatio,
+         SatelliteRouteBaseStartY + ((bindingIndex % SatelliteRouteAltitudeTiers) * SatelliteRouteAltitudeStepY));
+      int parcelIdx = target.SatelliteParcelIndex >= 0
+         ? target.SatelliteParcelIndex
+         : Math.Clamp(target.Slot.SlotIndex - WorkloadSlotIdBase, 0, SatelliteLifecycleManager.ParcelCount - 1);
+      int encodedLaneType = ResolveConnectionLaneType(target) + (SatelliteRouteLaneStride * (parcelIdx + 1));
+      routes.Add(SampleConnectionArc(
+         string.Format(CultureInfo.InvariantCulture, "link-sat-{0}", target.Slot.SlotIndex),
+         local.Slot,
+         target.Slot,
+         startY: startY,
+         endY: target.Slot.Height * SatelliteRouteEndHeightRatio,
+         archHeight: SatelliteRouteArchHeight,
+         width: SatelliteRouteWidth,
+         laneType: encodedLaneType,
+         targetSlotIndex: bindingIndex,
+         defaultCongested: false,
+         isConduit: false));
+   }
+
+   /// <summary>
+   /// Appends graceful skyward gossamer optical wisps arcing from active online fleet towers up through the clouds into the Internet Moon.
+   /// </summary>
+   private static void AppendInternetUplinkRoutes(
+      List<MetropolisRoute> routes,
+      IReadOnlyList<MetropolisHeroBinding> bindings)
+   {
+      int uplinkCount = 0;
+      for(int i = 0; i < bindings.Count && uplinkCount < MaxInternetUplinkTowers; i++)
+      {
+         MetropolisHeroBinding b = bindings[i];
+         bool isLocalStandby = b.Slot.SlotIndex == SlotIndexWorkstation;
+         if(b.IsSatellite || b.IsOffline || (!isLocalStandby && (b.IsStandby || string.Equals(b.Tone, "standby", StringComparison.Ordinal))))
          {
             continue;
          }
 
-         if(target.IsSatellite)
+         int laneType = b.Slot.SlotIndex == SlotIndexWorkstation
+            ? LaneTypePrimary
+            : ResolveConnectionLaneType(b);
+         float width = b.Slot.SlotIndex == SlotIndexWorkstation
+            ? InternetUplinkPrimaryWidth
+            : InternetUplinkPeerWidth;
+         float spreadIdx = uplinkCount - ((MaxInternetUplinkTowers - 1) * HalfFactor);
+         routes.Add(SampleInternetUplinkArc(
+            string.Format(CultureInfo.InvariantCulture, "link-internet-{0}-a", b.Slot.SlotIndex),
+            b.Slot,
+            spreadIdx,
+            swaySign: (uplinkCount % 2 == 0) ? -1.0f : 1.0f,
+            width: width,
+            laneType: laneType));
+
+         if(b.Slot.SlotIndex == SlotIndexWorkstation)
          {
-            float startY = MathF.Min(
-               local.Slot.Height * SatelliteRouteMaxStartHeightRatio,
-               SatelliteRouteBaseStartY + ((i % SatelliteRouteAltitudeTiers) * SatelliteRouteAltitudeStepY));
-            int parcelIdx = target.SatelliteParcelIndex >= 0
-               ? target.SatelliteParcelIndex
-               : Math.Clamp(target.Slot.SlotIndex - WorkloadSlotIdBase, 0, SatelliteLifecycleManager.ParcelCount - 1);
-            int encodedLaneType = ResolveConnectionLaneType(target) + (SatelliteRouteLaneStride * (parcelIdx + 1));
-            routes.Add(SampleConnectionArc(
-               string.Format(CultureInfo.InvariantCulture, "link-sat-{0}", target.Slot.SlotIndex),
-               local.Slot,
-               target.Slot,
-               startY: startY,
-               endY: target.Slot.Height * SatelliteRouteEndHeightRatio,
-               archHeight: SatelliteRouteArchHeight,
-               width: SatelliteRouteWidth,
-               laneType: encodedLaneType,
-               targetSlotIndex: i,
-               defaultCongested: false,
-               isConduit: false));
+            routes.Add(SampleInternetUplinkArc(
+               "link-internet-0-b",
+               b.Slot,
+               spreadIdx + 0.65f,
+               swaySign: 1.0f,
+               width: InternetUplinkPeerWidth,
+               laneType: LaneTypeSecondary));
          }
-         else
+
+         uplinkCount++;
+      }
+   }
+
+   /// <summary>
+   /// Samples a sweeping skyward cubic Bezier wisp climbing from a tower's rooftop telecom crown into the Internet Moon's backlit cloud halo.
+   /// </summary>
+   private static MetropolisRoute SampleInternetUplinkArc(
+      string name,
+      MetropolisHeroSlot fromSlot,
+      float spreadIndex,
+      float swaySign,
+      float width,
+      int laneType)
+   {
+      Vector3 p0 = new(
+         fromSlot.Position.X,
+         fromSlot.Height * InternetUplinkStartHeightRatio,
+         fromSlot.Position.Z);
+      Vector3 p3 = new(
+         InternetMoonWorldPos.X + (spreadIndex * InternetUplinkSpreadX),
+         InternetMoonWorldPos.Y + (MathF.Abs(spreadIndex) * InternetUplinkSpreadY * 0.4f),
+         InternetMoonWorldPos.Z);
+      Vector3 chord = p3 - p0;
+      Vector3 dir = NormalizeSafe(chord, -Vector3.UnitZ);
+      Vector3 side = NormalizeSafe(Vector3.Cross(dir, Vector3.UnitY), Vector3.UnitX);
+
+      Vector3 p1 = p0
+         + (chord * 0.24f)
+         + new Vector3(0f, InternetUplinkInitialLift + (MathF.Abs(spreadIndex) * 5.0f), 0f)
+         + (side * (swaySign * InternetUplinkMidSway));
+      Vector3 p2 = p0
+         + (chord * 0.68f)
+         + new Vector3(0f, InternetUplinkInitialLift * 0.55f, 0f)
+         + (side * (swaySign * InternetUplinkMidSway * 0.45f));
+
+      var positions = new Vector3[RouteSampleSegments + 1];
+      var tangents = new Vector3[RouteSampleSegments + 1];
+      var rights = new Vector3[RouteSampleSegments + 1];
+      float totalLen = 0f;
+
+      for(int i = 0; i <= RouteSampleSegments; i++)
+      {
+         float u = (float)i / RouteSampleSegments;
+         Vector3 p = EvaluateCubicBezier(p0, p1, p2, p3, u);
+         Vector3 t = NormalizeSafe(EvaluateCubicBezierTangent(p0, p1, p2, p3, u), dir);
+         Vector3 r = NormalizeSafe(Vector3.Cross(t, Vector3.UnitY), Vector3.UnitX);
+
+         positions[i] = p;
+         tangents[i] = t;
+         rights[i] = r;
+         if(i > 0)
          {
-            activePeers.Add((i, target));
-            AppendPeerConnectionRoutes(routes, local, target, i);
+            totalLen += Vector3.Distance(p, positions[i - 1]);
          }
       }
 
-      AppendPeerMeshRoutes(routes, activePeers);
-      return routes;
+      return new MetropolisRoute(name, true, width, laneType, -1, false, positions, tangents, rights, totalLen);
    }
 
    /// <summary>
@@ -2311,15 +2796,63 @@ public static class MetropolisSceneBuilder
    };
 
    /// <summary>
-   /// Generates deterministic hero-base and perimeter atmospheric mist plume billboards.
+   /// Generates billowing low-altitude foundation mist plumes anchored dynamically around every placed fleet tower
+   /// plus perimeter ocean fog banks scaled to the active cluster footprint (zero hardcoded peer coordinates).
+   /// </summary>
+   /// <param name="bindings">Current bound Metropolis entities.</param>
+   /// <returns>The list of dynamically positioned <see cref="MistPlumeSpec"/> billboards.</returns>
+   public static IReadOnlyList<MistPlumeSpec> BuildMistPlumes(IReadOnlyList<MetropolisHeroBinding> bindings)
+   {
+      var rand = new Mulberry32(MistPlumeSeed);
+      var list = new List<MistPlumeSpec>(TotalMistPlumeCount + bindings.Count);
+      float clusterRadius = 86f;
+      float seedCursor = 0f;
+
+      for(int i = 0; i < bindings.Count; i++)
+      {
+         MetropolisHeroBinding b = bindings[i];
+         if(b.IsSatellite)
+         {
+            continue;
+         }
+
+         Vector3 pos = b.Slot.Position;
+         clusterRadius = MathF.Max(clusterRadius, MathF.Sqrt((pos.X * pos.X) + (pos.Z * pos.Z)) + 24f);
+         string tint = b.IsOffline || b.IsStandby
+            ? "fog"
+            : (b.IsBottlenecked ? "crimson" : (b.Slot.SlotIndex == SlotIndexWorkstation ? "bright" : (string.Equals(b.Tone, "secondary", StringComparison.Ordinal) ? "secondary" : "fog")));
+         list.Add(new MistPlumeSpec(new Vector3(pos.X, 7.8f + ((i % 3) * 0.7f), pos.Z), 68f, tint, seedCursor));
+         seedCursor += 2.15f;
+         list.Add(new MistPlumeSpec(new Vector3(pos.X + ((i % 2 == 0) ? 10f : -10f), 6.2f, pos.Z + 12f), 60f, "fog", seedCursor));
+         seedCursor += 1.97f;
+      }
+
+      float radialScale = Math.Clamp(clusterRadius / 100f, 1.0f, 1.65f);
+      for(int i = 0; i < PerimeterMistPlumeCount; i++)
+      {
+         float angle = rand.NextFloat() * FullCircleRadians;
+         float dist = (MistPlumeMinRadius + (rand.NextFloat() * MistPlumeRadiusSpan)) * radialScale;
+         list.Add(new MistPlumeSpec(
+            new Vector3(
+               MathF.Cos(angle) * dist,
+               MistPlumeMinHeight + (rand.NextFloat() * MistPlumeHeightSpan),
+               (MathF.Sin(angle) * dist) - MistPlumeCenterOffsetZ),
+            MistPlumeMinScale + (rand.NextFloat() * MistPlumeScaleSpan),
+            "fog",
+            MistPlumeSeedBase + (i * MistPlumeSeedStep)));
+      }
+
+      return list;
+   }
+
+   /// <summary>
+   /// Generates baseline deterministic ocean mist plumes when no live bindings are available yet.
    /// </summary>
    /// <returns>The list of <see cref="MistPlumeSpec"/> billboards.</returns>
    private static List<MistPlumeSpec> BuildMistPlumes()
    {
       var rand = new Mulberry32(MistPlumeSeed);
       var list = new List<MistPlumeSpec>(TotalMistPlumeCount);
-      list.AddRange(s_heroMistPlumes);
-
       for(int i = 0; i < PerimeterMistPlumeCount; i++)
       {
          float angle = rand.NextFloat() * FullCircleRadians;

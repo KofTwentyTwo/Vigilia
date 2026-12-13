@@ -81,9 +81,20 @@ constant float kPartNetworkMin = 5.5f;
 constant float kPartMemoryMin = 6.5f;
 constant float kPartSsdMin = 7.5f;
 constant float kPartHddMin = 8.5f;
+constant float kPartFoundationMin = 9.5f;
+constant float3 kFoundationStoneDark = float3(0.068f, 0.075f, 0.086f);
+constant float3 kFoundationStoneLight = float3(0.115f, 0.124f, 0.138f);
+constant float3 kFoundationDeckAlbedo = float3(0.056f, 0.063f, 0.074f);
+constant float3 kFoundationTidalTint = float3(0.026f, 0.036f, 0.035f);
+constant float kFoundationCourseHeight = 1.05f;
+constant float kFoundationBlockWidth = 2.50f;
+constant float kFoundationDeckGrid = 2.40f;
+constant float kFoundationMetallic = 0.05f;
+constant float kFoundationRoughMin = 0.68f;
+constant float kFoundationRoughMax = 0.86f;
 
 // Live CPU/GPU window load and hardware subsystem wing constants
-constant uint kMaxHeroTelemetrySlotsU = 8u;
+constant uint kMaxHeroTelemetrySlotsU = 16u;
 constant float kSatelliteIdMin = 49.5f;
 constant float kSatelliteIdMax = 56.5f;
 constant float kGpuZoneSplitNorm = 0.60f;
@@ -262,7 +273,7 @@ constant uint kSaltRoomBrightness = 7u;
 constant uint kSaltArchetype = 11u;
 constant uint kSaltBayWidth = 13u;
 constant int kSuiteCellStride = 3;
-constant float kLobbyMaxHeight = 3.8f;
+constant float kLobbyMaxHeight = 9.8f;
 constant float kOccDefault = 0.64f;
 constant float kOccLobby = 0.22f;
 constant float kOccStandbyHero = 2.0f;
@@ -605,156 +616,6 @@ inline float computeOccupancyThreshold(
    float floorActive = step(kOccBgFloorActiveThresh, floorSeed);
    float suiteCluster = step(kOccBgSuiteClusterThresh, suiteSeed);
    return (floorActive * suiteCluster > kHalfScale) ? kOccBgActive : kOccBgQuiet;
-}
-
-/**
- * Evaluates photorealistic architectural PBR glass, concrete, steel, and telecom radome materials for hardware annexes.
- * Standby / no-telemetry machines remain completely dark with zero interior or indicator lights.
- */
-inline void shadeHardwareWing(
-   float partType,
-   float2 uv,
-   float3 wp,
-   float wy,
-   uint bldIdU,
-   float4 telA,
-   float4 telB,
-   float4 telC,
-   bool isStandbyHero,
-   float time,
-   constant MetropolisFrameUniforms &u,
-   thread float3 &albedo,
-   thread float &metallic,
-   thread float &roughness,
-   thread float &surfaceAO,
-   thread float3 &emissive,
-   thread float &glassMask,
-   thread float3 &glassInterior
-) {
-   float v = clamp(uv.y, 0.0f, 1.0f);
-   surfaceAO = 1.0f;
-   emissive = float3(0.0f);
-   glassMask = 0.0f;
-   glassInterior = float3(0.0f);
-
-   if (partType < kPartMemoryMin) {
-      // Rooftop Telecom Radomes & Cellular Panels: weathered matte composite housings + authentic pinpoint aviation & link micro-LEDs
-      float netRx = clamp(telB.x, 0.0f, 1.0f);
-      float netTx = clamp(telB.y, 0.0f, 1.0f);
-      float netPeak = max(netRx, netTx);
-      float panelSeam = smoothstep(0.06f, 0.14f, abs(fract(uv.x * 2.0f) - 0.5f))
-         * smoothstep(0.06f, 0.14f, abs(fract(v * 3.0f) - 0.5f));
-      albedo = float3(0.088f, 0.098f, 0.112f) * (0.90f + 0.10f * panelSeam);
-      metallic = 0.10f;
-      roughness = 0.58f;
-      surfaceAO = 0.78f + 0.22f * panelSeam;
-
-      if (isStandbyHero) {
-         return;
-      }
-
-      float topTip = smoothstep(0.90f, 0.99f, v);
-      float avPulse = 0.35f + 0.65f * pow(0.5f + 0.5f * sin(time * 2.1f + float(bldIdU) * 1.4f), 2.0f);
-      emissive += float3(1.0f, 0.14f, 0.06f) * topTip * avPulse * 1.25f;
-
-      float2 ledPos = float2(0.84f, 0.50f);
-      float2 dLed = float2((fract(uv.x) - ledPos.x) * 3.5f, (fract(v * 4.0f) - ledPos.y) * 3.5f);
-      float ledDot = exp(-dot(dLed, dLed) * 28.0f) * (1.0f - topTip);
-      float txBlink = pow(0.5f + 0.5f * sin(time * 4.6f + v * 12.0f), 4.0f) * netTx;
-      float rxBlink = pow(0.5f + 0.5f * sin(time * 3.7f - v * 12.0f + 1.9f), 4.0f) * netRx;
-      emissive += (float3(0.76f, 0.88f, 0.98f) * (0.04f + txBlink * 0.45f) + float3(0.95f, 0.97f, 1.0f) * (rxBlink * 0.38f))
-         * ledDot * (0.30f + 0.70f * netPeak);
-      return;
-   }
-
-   // Shared world-space architectural curtain-wall glazing for Memory (+X), SSD (-X), and HDD (-Z) annexes
-   bool isHdd = partType > kPartHddMin;
-   bool isSsd = !isHdd && (partType > kPartSsdMin);
-
-   float horizCoord = wp.x + wp.z;
-   float floorH = isHdd ? 1.85f : 1.65f;
-   float bayW = isHdd ? 1.55f : 1.25f;
-   float2 grid = float2(horizCoord / bayW, wy / floorH);
-   float2 cell = floor(grid);
-   float2 f = fract(grid);
-   float2 fw = max(fwidth(grid), float2(0.002f, 0.002f));
-   float maxFw = max(fw.x, fw.y);
-   float mullionVis = 1.0f - smoothstep(0.28f, 0.72f, maxFw);
-
-   float mullionW = isHdd ? 0.065f : 0.105f;
-   float spandrelBot = isHdd ? 0.30f : 0.26f;
-   float spandrelTop = isHdd ? 0.86f : 0.88f;
-   float aaX = max(fw.x * 1.35f, 0.018f);
-   float aaY = max(fw.y * 1.35f, 0.018f);
-   float gx = smoothstep(mullionW - aaX, mullionW + aaX, f.x)
-      * smoothstep(1.0f - mullionW + aaX, 1.0f - mullionW - aaX, f.x);
-   float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
-      * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
-   float avgGlass = (1.0f - 2.0f * mullionW) * (spandrelTop - spandrelBot);
-   float roofBandFade = smoothstep(0.995f, 0.96f, v) * smoothstep(0.005f, 0.025f, v);
-   glassMask = mix(avgGlass, gx * gy, mullionVis) * roofBandFade;
-
-   float3 frameAlbedo = isHdd
-      ? float3(0.048f, 0.046f, 0.044f)
-      : (isSsd ? float3(0.026f, 0.032f, 0.040f) : (u.metalBaseAndPadding.xyz * 1.30f + float3(0.018f, 0.023f, 0.032f)));
-   float frameMetallic = isHdd ? 0.16f : 0.78f;
-   float frameRoughness = isHdd ? 0.68f : 0.34f;
-
-   albedo = mix(frameAlbedo, float3(0.008f, 0.013f, 0.020f), glassMask);
-   metallic = mix(frameMetallic, 0.04f, glassMask);
-   roughness = clamp(mix(frameRoughness, 0.085f, glassMask) + (1.0f - mullionVis) * 0.18f, 0.085f, 0.85f);
-   surfaceAO = mix(0.86f, 1.0f, glassMask);
-
-   if (glassMask <= 0.01f) {
-      return;
-   }
-
-   if (isStandbyHero) {
-      glassInterior = kDarkInteriorBase;
-      return;
-   }
-
-   int2 roomCell = int2(int(floor(cell.x * 0.5f)), int(cell.y));
-   uint wingSalt = uint(rint(partType));
-   float roomSeed = hashInt(roomCell.x, roomCell.y, bldIdU + wingSalt * 17u, kSaltRoomSeed);
-   float brightSeed = hashInt(roomCell.x, roomCell.y, bldIdU + wingSalt * 23u, kSaltRoomBrightness);
-   float2 uvPane = clamp(
-      float2((f.x - mullionW) / max(1.0f - 2.0f * mullionW, 0.1f), (f.y - spandrelBot) / max(spandrelTop - spandrelBot, 0.1f)),
-      0.0f,
-      1.0f
-   );
-   float interiorDepth = mix(0.55f, 1.0f, smoothstep(0.0f, 0.85f, uvPane.y)) * (0.82f + 0.18f * (1.0f - abs(uvPane.x - 0.5f) * 1.4f));
-
-   if (isHdd) {
-      float hddUsed = clamp(telC.z, 0.0f, 1.0f);
-      float hddAct = clamp(telC.w, 0.0f, 1.0f);
-      float occupied = smoothstep(hddUsed + 0.06f, hddUsed - 0.04f, v);
-      float litRoom = smoothstep(0.38f, 0.48f, roomSeed) * occupied;
-      float sweep = 0.86f + 0.14f * hddAct * pow(0.5f + 0.5f * sin((uv.x * kTwoPi) - time * 1.8f + cell.y * 0.9f), 2.5f);
-      float3 warmInterior = mix(kRoomWarmAlabaster, kRoomWarmTungsten, 0.60f) * (0.28f + 0.26f * brightSeed) * interiorDepth * sweep;
-      glassInterior = mix(kDarkInteriorBase, warmInterior, litRoom);
-   } else if (isSsd) {
-      float ssdUsed = clamp(telC.x, 0.0f, 1.0f);
-      float ssdAct = clamp(telC.y, 0.0f, 1.0f);
-      float occupied = smoothstep(ssdUsed + 0.06f, ssdUsed - 0.04f, v);
-      float litRoom = smoothstep(0.38f, 0.48f, roomSeed) * occupied;
-      float rackActivity = 0.88f + 0.12f * ssdAct * pow(0.5f + 0.5f * sin(time * 5.2f + roomSeed * kTwoPi + cell.y * 1.7f), 3.0f);
-      float3 vaultCol = mix(kRoomCoolSlateBlue, kRoomWarmAlabaster, 0.35f);
-      vaultCol = mix(vaultCol, kRoomWarmTungsten, smoothstep(0.82f, 0.96f, ssdUsed) * 0.55f);
-      float3 vaultInterior = vaultCol * (0.28f + 0.26f * brightSeed) * interiorDepth * rackActivity;
-      glassInterior = mix(kDarkInteriorBase, vaultInterior, litRoom);
-   } else {
-      float ramLoad = clamp(telA.z, 0.0f, 1.0f);
-      float ramAct = clamp(telA.w, 0.0f, 1.0f);
-      float occupied = smoothstep(ramLoad + 0.06f, ramLoad - 0.04f, v);
-      float litRoom = smoothstep(0.38f, 0.48f, roomSeed) * occupied;
-      float churn = 0.90f + 0.10f * ramAct * (0.5f + 0.5f * sin(time * 3.1f + roomSeed * kTwoPi + cell.y * 1.3f));
-      float3 memTint = mix(kRoomCoolSlateBlue, kRoomWarmAlabaster, 0.42f);
-      memTint = mix(memTint, kRoomWarmTungsten, smoothstep(0.70f, 0.88f, ramLoad) * 0.60f);
-      memTint = mix(memTint, kRoomBottleneckOrange, smoothstep(0.88f, 0.98f, ramLoad) * 0.45f);
-      float3 memInterior = memTint * (0.28f + 0.26f * brightSeed) * interiorDepth * churn;
-      glassInterior = mix(kDarkInteriorBase, memInterior, litRoom);
-   }
 }
 
 /**
@@ -1189,6 +1050,169 @@ inline float3 evalInteriorRoom(
 }
 
 /**
+ * Evaluates photorealistic 3D interior-mapped architectural glass, concrete, steel, and telecom radome materials for hardware annexes.
+ * Memory (+X), SSD (-X), and HDD (-Z) wings share the exact same 3D parallax room raycaster, oil-canning glass curvature, and mullions as main towers.
+ */
+inline void shadeHardwareWing(
+   float partType,
+   float2 uv,
+   float3 wp,
+   float wy,
+   uint bldIdU,
+   float role,
+   float towerH,
+   float heroLoad,
+   float heroHot,
+   float4 telA,
+   float4 telB,
+   float4 telC,
+   bool isStandbyHero,
+   bool isMirrorPass,
+   float3 I,
+   float3 T,
+   float3 B,
+   float3 Ngeo,
+   float time,
+   float spike,
+   constant MetropolisFrameUniforms &u,
+   thread float3 &N,
+   thread float3 &albedo,
+   thread float &metallic,
+   thread float &roughness,
+   thread float &surfaceAO,
+   thread float3 &emissive,
+   thread float &glassMask,
+   thread float3 &glassInterior
+) {
+   float v = clamp(uv.y, 0.0f, 1.0f);
+   surfaceAO = 1.0f;
+   emissive = float3(0.0f);
+   glassMask = 0.0f;
+   glassInterior = float3(0.0f);
+
+   if (partType < kPartMemoryMin) {
+      float netRx = clamp(telB.x, 0.0f, 1.0f);
+      float netTx = clamp(telB.y, 0.0f, 1.0f);
+      float netPeak = max(netRx, netTx);
+      float panelSeam = smoothstep(0.06f, 0.14f, abs(fract(uv.x * 2.0f) - 0.5f))
+         * smoothstep(0.06f, 0.14f, abs(fract(v * 3.0f) - 0.5f));
+      albedo = float3(0.088f, 0.098f, 0.112f) * (0.90f + 0.10f * panelSeam);
+      metallic = 0.10f;
+      roughness = 0.58f;
+      surfaceAO = 0.78f + 0.22f * panelSeam;
+
+      if (isStandbyHero) {
+         return;
+      }
+
+      float topTip = smoothstep(0.90f, 0.99f, v);
+      float avPulse = 0.35f + 0.65f * pow(0.5f + 0.5f * sin(time * 2.1f + float(bldIdU) * 1.4f), 2.0f);
+      emissive += float3(1.0f, 0.14f, 0.06f) * topTip * avPulse * 1.25f;
+
+      float2 ledPos = float2(0.84f, 0.50f);
+      float2 dLed = float2((fract(uv.x) - ledPos.x) * 3.5f, (fract(v * 4.0f) - ledPos.y) * 3.5f);
+      float ledDot = exp(-dot(dLed, dLed) * 28.0f) * (1.0f - topTip);
+      float txBlink = pow(0.5f + 0.5f * sin(time * 4.6f + v * 12.0f), 4.0f) * netTx;
+      float rxBlink = pow(0.5f + 0.5f * sin(time * 3.7f - v * 12.0f + 1.9f), 4.0f) * netRx;
+      emissive += (float3(0.76f, 0.88f, 0.98f) * (0.04f + txBlink * 0.45f) + float3(0.95f, 0.97f, 1.0f) * (rxBlink * 0.38f))
+         * ledDot * (0.30f + 0.70f * netPeak);
+      return;
+   }
+
+   bool isHdd = partType > kPartHddMin;
+   bool isSsd = !isHdd && (partType > kPartSsdMin);
+   float horizCoord = isHdd ? (uv.x * 16.0f) : (abs(Ngeo.x) > kHalfScale ? wp.z : wp.x);
+   float floorH = isHdd ? 1.75f : 1.65f;
+   float bayW = isHdd ? 1.40f : 1.25f;
+   float2 grid = float2(horizCoord / bayW, wy / floorH);
+   float2 cell = floor(grid);
+   float2 f = fract(grid);
+   float2 fw = max(fwidth(grid), float2(0.002f, 0.002f));
+   float maxFw = max(fw.x, fw.y);
+   float mullionVis = 1.0f - smoothstep(0.28f, 0.72f, maxFw);
+   float detailFade = 1.0f - smoothstep(0.14f, 0.58f, maxFw);
+
+   float mullionW = isHdd ? 0.085f : 0.095f;
+   float spandrelBot = isHdd ? 0.28f : 0.28f;
+   float spandrelTop = isHdd ? 0.86f : 0.88f;
+   float aaX = max(fw.x * 1.35f, 0.018f);
+   float aaY = max(fw.y * 1.35f, 0.018f);
+   float gx = smoothstep(mullionW - aaX, mullionW + aaX, f.x)
+      * smoothstep(1.0f - mullionW + aaX, 1.0f - mullionW - aaX, f.x);
+   float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
+      * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
+   float avgGlass = (1.0f - 2.0f * mullionW) * (spandrelTop - spandrelBot);
+   float roofBandFade = smoothstep(0.992f, 0.955f, v) * smoothstep(0.008f, 0.032f, v);
+   glassMask = mix(avgGlass, gx * gy, mullionVis) * roofBandFade;
+
+   float2 uvPane = clamp(
+      float2((f.x - mullionW) / max(1.0f - 2.0f * mullionW, 0.1f), (f.y - spandrelBot) / max(spandrelTop - spandrelBot, 0.1f)),
+      0.0f,
+      1.0f
+   );
+
+   uint wingBldId = bldIdU + uint(rint(partType)) * 19u;
+   if (!isMirrorPass) {
+      float paneTiltX = (hashInt(int(cell.x), int(cell.y), wingBldId, kSaltPaneTiltX) - kHalfScale) * kPaneOilCanAmpX;
+      float paneTiltY = (hashInt(int(cell.x), int(cell.y), wingBldId, kSaltPaneTiltY) - kHalfScale) * kPaneOilCanAmpY;
+      float pillowX = ((uvPane.x - kHalfScale) * 0.014f + paneTiltX) * detailFade;
+      float pillowY = ((uvPane.y - kHalfScale) * 0.012f + paneTiltY) * detailFade;
+      N = safeNormalize(Ngeo + T * (pillowX * glassMask) + B * (pillowY * glassMask), Ngeo);
+   }
+
+   float3 frameAlbedo = isHdd
+      ? float3(0.048f, 0.052f, 0.060f)
+      : (isSsd ? (u.metalBaseAndPadding.xyz * 1.18f + float3(0.015f, 0.020f, 0.028f)) : (u.metalBaseAndPadding.xyz * 1.30f + float3(0.018f, 0.023f, 0.032f)));
+   float frameMetallic = isHdd ? 0.10f : 0.78f;
+   float frameRoughness = isHdd ? 0.72f : 0.34f;
+
+   albedo = mix(frameAlbedo, float3(0.005f, 0.009f, 0.015f), glassMask);
+   metallic = mix(frameMetallic, 0.04f, glassMask);
+   roughness = clamp(mix(frameRoughness, 0.068f, glassMask) + (1.0f - mullionVis) * 0.18f, 0.068f, 0.85f);
+   surfaceAO = mix(0.88f, 1.0f, glassMask);
+
+   if (glassMask <= 0.01f) {
+      return;
+   }
+
+   if (isStandbyHero) {
+      glassInterior = kDarkInteriorBase;
+      return;
+   }
+
+   float fillLevel = isHdd ? clamp(telC.z, 0.0f, 1.0f) : (isSsd ? clamp(telC.x, 0.0f, 1.0f) : clamp(telA.z, 0.0f, 1.0f));
+   float wingAct = isHdd ? clamp(telC.w, 0.0f, 1.0f) : (isSsd ? clamp(telC.y, 0.0f, 1.0f) : clamp(telA.w, 0.0f, 1.0f));
+   float fillMask = smoothstep(fillLevel + 0.10f, fillLevel - 0.08f, v);
+   if (fillMask <= 0.02f) {
+      glassInterior = kDarkInteriorBase;
+      return;
+   }
+
+   int2 roomCell = int2(int(floor(cell.x * kHalfScale)), int(cell.y));
+   float4 wingTelA = float4(clamp(0.22f + fillLevel * 0.65f, 0.18f, 0.92f), -1.0f, telA.z, wingAct);
+   if (isMirrorPass) {
+      float roomSeed = hashInt(roomCell.x, roomCell.y, wingBldId, kSaltRoomSeed);
+      bool isLobby = wy < kLobbyMaxHeight;
+      float occThresh = computeOccupancyThreshold(role, wy, towerH, heroHot, wingTelA, isLobby, false, 0.5f, 0.5f);
+      if (roomSeed >= occThresh) {
+         float3 lightCol = resolveRoomLightColor(roomCell, wingBldId, role, wy, towerH, heroHot, isLobby, false, u);
+         glassInterior = lightCol * kAvgLitLuminanceScale * fillMask;
+      } else {
+         glassInterior = kDarkInteriorBase;
+      }
+      return;
+   }
+
+   float2 uvRoom = float2(fract(grid.x * kHalfScale), uvPane.y);
+   float3 room3d = evalInteriorRoom(
+      uvRoom, uvPane, roomCell, wingBldId, role, wy, towerH, max(heroLoad, fillLevel), heroHot, wingTelA, false, false, 1.0f, 0.0f,
+      I, T, B, Ngeo, detailFade, time, spike, u
+   );
+   float activityPulse = 0.94f + 0.12f * wingAct * (kHalfScale + kHalfScale * sin(time * 2.6f + float(roomCell.y) * 1.1f + float(roomCell.x) * 0.7f));
+   glassInterior = mix(kDarkInteriorBase, room3d * activityPulse, fillMask);
+}
+
+/**
  * Applies the fitted ACES Filmic tone-mapping curve mapping linear HDR radiance into [0, 1].
  * - x: input linear HDR RGB radiance.
  * - Returns: tonemapped display-referred linear RGB in [0, 1].
@@ -1232,6 +1256,11 @@ constant float kSkyMistHorizGain = 0.38f;
 constant float kSkyMistPrimaryGain = 0.020f;
 constant float kSkyMistCrimsonGain = 0.026f;
 constant float kSkyNightDimFactor = 0.28f;
+constant float3 kInternetMoonWorldPos = float3(-52.0f, 212.0f, -560.0f);
+constant float kMoonDiscRadius = 0.028f;
+constant float3 kMoonCoreColor = float3(1.18f, 1.28f, 1.44f);
+constant float3 kMoonCoronaColor = float3(0.42f, 0.62f, 0.88f);
+constant float3 kMoonCloudSilverTint = float3(0.68f, 0.84f, 1.04f);
 
 /**
  * Rasterizer output shared by fullscreen triangle passes (sky dome, HDR bloom, composite, HUD overlay).
@@ -1288,9 +1317,19 @@ fragment half4 skyFragment(
    float horiz = pow(max(1.0f - elev, kEpsilon), kSkyHorizonPower);
    half3 col = mix(half3(u.skyZenithAndPadding.xyz), half3(u.skyHorizonAndPadding.xyz), half(horiz));
 
+   float3 moonDir = safeNormalize(kInternetMoonWorldPos - u.cameraPosAndTime.xyz, float3(-0.17f, 0.16f, -0.97f));
+   float moonCos = clamp(dot(rd, moonDir), -1.0f, 1.0f);
+   float moonAng = acos(moonCos);
+
    if (isMirrorPass) {
       half mirrorMist = half(exp(-elev * kSkyMistElevDecay));
       col += half3(u.skyHorizonAndPadding.xyz) * half(kSkyMistHorizGain) * mirrorMist;
+      if (u.fogColorAndPadding.w > 0.5f) {
+         float mirrorMoonCore = exp(-pow(moonAng / (kMoonDiscRadius * 1.18f), 2.3f)) * 0.72f;
+         float mirrorMoonCorona = exp(-moonAng * 9.5f) * 0.26f;
+         float mirrorMoonMask = smoothstep(-0.02f, 0.05f, elev);
+         col += half3((kMoonCoreColor * mirrorMoonCore + kMoonCoronaColor * mirrorMoonCorona) * mirrorMoonMask);
+      }
       col *= half(1.0f - night * kSkyNightDimFactor);
       return half4(col, half(1.0f));
    }
@@ -1298,8 +1337,10 @@ fragment half4 skyFragment(
    float2 cloudUv = rd.xz / (rd.y + kSkyCloudProjBias) * kSkyCloudUvScale + time * kSkyCloudDriftRate;
    float c1 = noiseTex.sample(wrapSamp, cloudUv * kSkyCloudLayer1TexScale).r;
    float c2 = noiseTex.sample(wrapSamp, cloudUv * kSkyCloudLayer2TexScale - time * kSkyCloudLayer2Drift).g;
+   float cloudRaw = c1 * kSkyCloudWeight1 + c2 * kSkyCloudWeight2;
+   float cloudDensity = smoothstep(0.28f, 0.84f, cloudRaw);
    half cloudMask = half(
-      smoothstep(kSkyCloudMaskLo, kSkyCloudMaskHi, c1 * kSkyCloudWeight1 + c2 * kSkyCloudWeight2)
+      smoothstep(kSkyCloudMaskLo, kSkyCloudMaskHi, cloudRaw)
       * smoothstep(0.0f, kSkyCloudElevHi, elev)
       * (1.0f - elev * kSkyCloudElevFade)
    );
@@ -1315,6 +1356,27 @@ fragment half4 skyFragment(
       + half3(u.secondaryAndPadding.xyz) * (half(kSkyCloudSecondaryGain) * eastGlow);
 
    col += cloudTint * cloudMask * half(kSkyCloudCompositeGain);
+
+   // Luminous Internet Moon peeking behind the drifting cloud layer with subtle lunar maria and silver-lined Mie forward scatter
+   if (u.fogColorAndPadding.w > 0.5f) {
+      float moonHorizonMask = smoothstep(-0.02f, 0.04f, elev);
+      float moonDisc = smoothstep(kMoonDiscRadius * 1.12f, kMoonDiscRadius * 0.70f, moonAng);
+      float moonLimb = 0.74f + 0.26f * sqrt(max(1.0f - pow(clamp(moonAng / kMoonDiscRadius, 0.0f, 1.0f), 2.0f), 0.0f));
+      float3 moonRight = safeNormalize(cross(float3(0.0f, 1.0f, 0.0f), moonDir), float3(1.0f, 0.0f, 0.0f));
+      float3 moonUp = cross(moonDir, moonRight);
+      float2 moonLocalUv = float2(dot(rd, moonRight), dot(rd, moonUp)) / max(kMoonDiscRadius, 0.001f) * 0.34f + float2(0.52f, 0.48f);
+      float mareTex = noiseTex.sample(wrapSamp, moonLocalUv).r;
+      float mareShade = 0.80f + 0.24f * smoothstep(0.28f, 0.78f, mareTex);
+      float cloudTrans = pow(clamp(1.0f - cloudDensity * 0.88f, 0.0f, 1.0f), 1.65f);
+      float innerCorona = exp(-moonAng * 14.5f) * (0.42f + 0.36f * cloudTrans);
+      float outerHalo = exp(-moonAng * 3.6f) * 0.20f;
+      float silverLining = smoothstep(0.18f, 0.64f, cloudDensity) * (1.0f - smoothstep(0.68f, 0.95f, cloudDensity) * 0.38f) * exp(-moonAng * 5.2f);
+      float3 moonAuraTint = mix(kMoonCoronaColor, u.primaryAndPadding.xyz * 0.55f + float3(0.45f, 0.55f, 0.68f), 0.25f);
+      col += half3((kMoonCoreColor * moonDisc * moonLimb * mareShade * cloudTrans
+         + moonAuraTint * (innerCorona + outerHalo)
+         + kMoonCloudSilverTint * silverLining * 0.76f) * moonHorizonMask);
+   }
+
    half mistBand = half(exp(-elev * kSkyMistElevDecay));
    col += (half3(u.skyHorizonAndPadding.xyz) * half(kSkyMistHorizGain)
       + half3(u.primaryAndPadding.xyz) * half(kSkyMistPrimaryGain) * centerGlow
@@ -1410,8 +1472,8 @@ constant float kSpandrelTopSleek = 0.90f;
 constant float kSpandrelTopStandard = 0.88f;
 constant float kMullionAaScale = 1.35f;
 constant float kMullionAaMin = 0.018f;
-constant float kFacadeBaseFadeLow = 0.35f;
-constant float kFacadeBaseFadeHigh = 0.55f;
+constant float kFacadeBaseFadeLow = 5.35f;
+constant float kFacadeBaseFadeHigh = 5.65f;
 constant float kFacadeTopFadeOuter = 0.55f;
 constant float kFacadeTopFadeInner = 0.85f;
 constant float kPaneDivisorFloor = 0.1f;
@@ -1478,22 +1540,14 @@ constant float3 kBounceLightColor = float3(0.16f, 0.15f, 0.18f);
 
 constant float kViaductSpillScale = 0.20f;
 constant float kBuildingSpillScale = 0.32f;
-constant float3 kPrimaryHostLightPos = float3(0.0f, 32.0f, 0.0f);
 constant float kPrimaryHostLightFalloff = 0.00120f;
 constant float kPrimaryHostLightGain = 0.16f;
-constant float3 kBottleneckPeerLightPos = float3(-66.0f, 34.0f, -18.0f);
 constant float kBottleneckPeerLightFalloff = 0.00125f;
-constant float kBottleneckPeerMinIntensity = 0.04f;
-constant float kBottleneckPeerLoadWeight = 0.50f;
-constant float kBottleneckPeerHotWeight = 0.45f;
 constant float kBottleneckPeerLightPulseAmp = 0.05f;
 constant float kBottleneckPeerLightPulseSpeed = 2.8f;
 constant float kBottleneckPeerLightSpikeBoost = 0.14f;
 constant float kBottleneckPeerLightGain = 0.14f;
-constant float3 kSecondaryPeerLightPos = float3(64.0f, 28.0f, -16.0f);
 constant float kSecondaryPeerLightFalloff = 0.00125f;
-constant float kSecondaryPeerMinIntensity = 0.04f;
-constant float kSecondaryPeerLoadWeight = 0.55f;
 constant float kSecondaryPeerLightGain = 0.14f;
 
 constant float3 kGlassInteriorTint = float3(0.84f, 0.86f, 0.90f);
@@ -1502,43 +1556,43 @@ constant float kNightEmissiveDim = 0.15f;
 constant float kWaterLevelY = 2.2f;
 constant float kDoubleWaterLevelY = 4.4f;
 constant float kSplashBaseRise = 0.45f;
-constant float kSplashLoadRise = 3.45f;
-constant float kSplashWetMargin = 3.20f;
+constant float kSplashLoadRise = 1.65f;
+constant float kSplashWetMargin = 3.10f;
 constant float2 kSplashWave0Dir = float2(0.80f, -0.60f);
 constant float2 kSplashWave1Dir = float2(0.52f, -0.85f);
 constant float kSplashWave0K = 0.1013417f;
 constant float kSplashWave1K = 0.1653470f;
 constant float kSplashWave0PhaseSpeed = 9.8390f;
 constant float kSplashWave1PhaseSpeed = 7.7026f;
-constant float kSplashWindwardBase = 0.25f;
-constant float kSplashWindwardGain = 0.75f;
-constant float kSplashNoiseUvScale = 0.145f;
-constant float kSplashNoiseRiseSpeed = 0.34f;
-constant float kSplashWetAlbedoScale = 0.54f;
-constant float kSplashWetRoughness = 0.045f;
-constant float3 kSplashFoamColor = float3(0.36f, 0.42f, 0.49f);
-constant float kSplashFoamGain = 0.44f;
-constant float kSplashFoamFogPunch = 0.36f;
-constant float kDistFogDensity = 0.0028f;
-constant float kDistFogExp = 1.65f;
-constant float kGroundFogCeilingMin = 9.5f;
-constant float kGroundFogCeilingMax = 20.5f;
-constant float kGroundFogScaleDivisor = 0.46f;
-constant float kGroundFogWindCarrier = 0.0080f;
-constant float kGroundFogNoiseScaleA = 0.0076f;
-constant float kGroundFogNoiseScaleB = 0.0165f;
+constant float kSplashWindwardBase = 0.34f;
+constant float kSplashWindwardGain = 0.66f;
+constant float kSplashNoiseUvScale = 0.34f;
+constant float kSplashNoiseRiseSpeed = 0.28f;
+constant float kSplashWetAlbedoScale = 0.48f;
+constant float kSplashWetRoughness = 0.09f;
+constant float3 kSplashFoamColor = float3(0.56f, 0.64f, 0.72f);
+constant float kSplashFoamGain = 0.64f;
+constant float kSplashFoamFogPunch = 0.40f;
+constant float kDistFogDensity = 0.0024f;
+constant float kDistFogExp = 1.68f;
+constant float kGroundFogCeilingMin = 12.0f;
+constant float kGroundFogCeilingMax = 26.0f;
+constant float kGroundFogScaleDivisor = 0.52f;
+constant float kGroundFogWindCarrier = 0.0086f;
+constant float kGroundFogNoiseScaleA = 0.0072f;
+constant float kGroundFogNoiseScaleB = 0.0155f;
 constant float kGroundFogNoiseWeightA = 0.64f;
 constant float kGroundFogNoiseWeightB = 0.36f;
-constant float kGroundFogBaseOpacity = 0.48f;
-constant float kGroundFogTurbOpacity = 0.24f;
-constant float kGroundFogDistBase = 0.16f;
-constant float kGroundFogDistGain = 0.84f;
-constant float kGroundFogDistDensity = 0.0088f;
-constant float kFogMaxAmt = 0.94f;
-constant float kFogBaseBoost = 1.04f;
-constant float kFogHorizonLiftMix = 0.26f;
-constant float3 kGroundMistScatterTint = float3(0.028f, 0.040f, 0.058f);
-constant float kGroundMistScatterMix = 0.48f;
+constant float kGroundFogBaseOpacity = 0.46f;
+constant float kGroundFogTurbOpacity = 0.34f;
+constant float kGroundFogDistBase = 0.20f;
+constant float kGroundFogDistGain = 0.80f;
+constant float kGroundFogDistDensity = 0.0082f;
+constant float kFogMaxAmt = 0.95f;
+constant float kFogBaseBoost = 1.08f;
+constant float kFogHorizonLiftMix = 0.30f;
+constant float3 kGroundMistScatterTint = float3(0.068f, 0.092f, 0.125f);
+constant float kGroundMistScatterMix = 0.56f;
 constant float kFogBottleneckGain = 0.010f;
 constant float kFogBottleneckDecay = 0.032f;
 constant float kFogBottleneckSpikeBoost = 0.20f;
@@ -1561,11 +1615,13 @@ struct BuildingOut {
    float3 worldPos;
    float3 normal;
    float2 uv;
+   float localY;
    float4 meta [[flat]];
 };
 
 /**
  * Transforms architectural city mesh vertices into clip space, mirroring vertically for planar reflection passes.
+ * Preserves building-local height (`localY`) anchored to moving structures so curtain-wall floors and windows travel 1:1 with rising/sinking satellites.
  * - vertices: device buffer of packed CityVertexData attributes.
  * - u:        per-frame world uniforms containing viewProjection and reflection sign flag.
  * - vid:      vertex index.
@@ -1580,12 +1636,16 @@ vertex BuildingOut buildingVertex(
    CityVertexData v = vertices[vid];
    float3 p = v.positionAndBldId.xyz;
    float3 n = v.normalAndRole.xyz;
+   float localY = p.y;
+   float4 meta = float4(v.positionAndBldId.w, v.normalAndRole.w, v.uvAndTowerMeta.z, v.uvAndTowerMeta.w);
    float bldId = v.positionAndBldId.w;
    if (bldId >= kSatelliteIdMin && bldId <= kSatelliteIdMax) {
       int satIdx = min(max(int(bldId - kSatelliteIdMin), 0), 7);
       float4 satA = sat.lifecycleA[satIdx];
       float2 anchor = sat.anchorAndLink[satIdx].xy;
-      float3 rel = float3(p.x - anchor.x, p.y * satA.y, p.z - anchor.y);
+      localY = p.y * satA.y;
+      meta.z = v.uvAndTowerMeta.z * satA.y;
+      float3 rel = float3(p.x - anchor.x, localY, p.z - anchor.y);
 
       float sx = sin(satA.z);
       float cx = cos(satA.z);
@@ -1609,7 +1669,8 @@ vertex BuildingOut buildingVertex(
    out.worldPos = p;
    out.normal = safeNormalize(n, float3(0.0f, 1.0f, 0.0f));
    out.uv = v.uvAndTowerMeta.xy;
-   out.meta = float4(v.positionAndBldId.w, v.normalAndRole.w, v.uvAndTowerMeta.z, v.uvAndTowerMeta.w);
+   out.localY = localY;
+   out.meta = meta;
    out.position = u.viewProjection * float4(p, 1.0f);
    return out;
 }
@@ -1649,6 +1710,7 @@ fragment float4 buildingFragment(
    }
 
    float wy = mirrorY < 0.0f ? max(0.0f, kDoubleWaterLevelY - wp.y) : max(0.0f, wp.y);
+   float localY = max(0.0f, in.localY);
    float3 pEval = float3(wp.x, wy, wp.z);
    float3 camEval = mirrorY < 0.0f ? float3(camPos.x, kDoubleWaterLevelY - camPos.y, camPos.z) : camPos;
    float3 V = safeNormalize(camEval - pEval, float3(0.0f, 0.0f, 1.0f));
@@ -1670,12 +1732,12 @@ fragment float4 buildingFragment(
       T = -T;
    }
 
-   float heroLoad = role > kRoleBackgroundThreshold ? getHeroLoad(role, u) : 0.0f;
-   float heroHot = role > kRoleBackgroundThreshold ? getHeroBottleneck(role, u) : 0.0f;
    int slotIdx = getHeroSlotIndex(bldIdU);
-   float4 telA = slotIdx >= 0 ? heroTelemetryA[slotIdx] : float4(heroLoad, -1.0f, 0.0f, 0.0f);
+   float4 telA = slotIdx >= 0 ? heroTelemetryA[slotIdx] : float4(0.0f, -1.0f, 0.0f, 0.0f);
    float4 telB = slotIdx >= 0 ? heroTelemetryB[slotIdx] : float4(0.0f);
    float4 telC = slotIdx >= 0 ? heroTelemetryC[slotIdx] : float4(0.0f);
+   float heroLoad = slotIdx >= 0 ? max(clamp(telA.x, 0.0f, 1.0f), max(telA.y, 0.0f)) : (role > kRoleBackgroundThreshold ? getHeroLoad(role, u) : 0.0f);
+   float heroHot = slotIdx >= 0 ? clamp(telB.w, 0.0f, 1.0f) : (role > kRoleBackgroundThreshold ? getHeroBottleneck(role, u) : 0.0f);
    bool isStandbyHero = slotIdx >= 0
       ? (telB.z > kHalfScale)
       : ((role > kRoleBackgroundThreshold) && (heroLoad <= kStandbyLoadThreshold) && (heroHot < kHotActiveThreshold));
@@ -1685,10 +1747,13 @@ fragment float4 buildingFragment(
    float satDecay = satIdx >= 0 ? clamp(sat.lifecycleB[satIdx].y, 0.0f, 1.0f) : 0.0f;
    float satSurge = satIdx >= 0 ? clamp(sat.lifecycleB[satIdx].z, 0.0f, 1.0f) : 0.0f;
 
-   // Fast reflection-pass shading: skips 3D parallax raycasting and full GGX PBR for 1/4-res blurred ocean reflections
+   // Fast reflection-pass shading: skips 3D parallax raycasting and full GGX PBR for half-res blurred ocean reflections
    if (mirrorY < 0.0f) {
       float3 mirrorCol = sampleNightEnvDiffuse(Ngeo, u) * kDefaultAlbedoDark * kMirrorAmbientScale;
-      if (!isViaduct && partType > kPartNetworkMin) {
+      if (!isViaduct && partType > kPartFoundationMin) {
+         mirrorCol = sampleNightEnvDiffuse(Ngeo, u) * kFoundationStoneDark * kMirrorAmbientScale;
+      } else if (!isViaduct && partType > kPartNetworkMin) {
+         float3 wingN = Ngeo;
          float3 wingAlb;
          float wingMet;
          float wingRough;
@@ -1696,16 +1761,16 @@ fragment float4 buildingFragment(
          float3 wingEmissive;
          float wingGlassMask;
          float3 wingInterior;
-         shadeHardwareWing(partType, in.uv, pEval, wy, bldIdU, telA, telB, telC, isStandbyHero, time, u, wingAlb, wingMet, wingRough, wingAo, wingEmissive, wingGlassMask, wingInterior);
+         shadeHardwareWing(partType, in.uv, pEval, localY, bldIdU, role, towerH, heroLoad, heroHot, telA, telB, telC, isStandbyHero, true, I, T, B, Ngeo, time, spike, u, wingN, wingAlb, wingMet, wingRough, wingAo, wingEmissive, wingGlassMask, wingInterior);
          mirrorCol += (wingEmissive + wingInterior * wingGlassMask * kMirrorInteriorScale) * (1.0f - night * kNightEmissiveDim);
       } else if (!isViaduct && partType <= kPartPilasterMin && isWall > kHalfScale && !isStandbyHero) {
-         int2 mirrorCell = int2(int(floor(in.uv.x / kMirrorRoomGridX)), int(floor(wy / kMirrorRoomGridY)));
+         int2 mirrorCell = int2(int(floor(in.uv.x / kMirrorRoomGridX)), int(floor(localY / kMirrorRoomGridY)));
          float roomSeed = hashInt(mirrorCell.x, mirrorCell.y, bldIdU, kSaltRoomSeed);
-         bool isLobby = wy < kLobbyMaxHeight;
-         float occThresh = computeOccupancyThreshold(role, wy, towerH, heroHot, telA, isLobby, isStandbyHero, 0.5f, 0.5f);
+         bool isLobby = localY < kLobbyMaxHeight;
+         float occThresh = computeOccupancyThreshold(role, localY, towerH, heroHot, telA, isLobby, isStandbyHero, 0.5f, 0.5f);
          float satMult = satIdx >= 0 ? satPower : 1.0f;
          if (roomSeed >= occThresh && satMult > 0.05f) {
-            float3 lightCol = resolveRoomLightColor(mirrorCell, bldIdU, role, wy, towerH, heroHot, isLobby, isStandbyHero, u);
+            float3 lightCol = resolveRoomLightColor(mirrorCell, bldIdU, role, localY, towerH, heroHot, isLobby, isStandbyHero, u);
             mirrorCol += lightCol * kAvgLitLuminanceScale * kMirrorInteriorScale * satMult * (1.0f - night * kNightInteriorDim);
          }
       } else if (partType > kPartCoveMin && partType < kPartCoveMax && !isStandbyHero) {
@@ -1716,7 +1781,7 @@ fragment float4 buildingFragment(
                : (role < kRoleSecondaryPeer ? u.secondaryAndPadding.xyz : u.amberAndPadding.xyz));
          mirrorCol += coveCol * kCovePrimaryGain * satPower * (1.0f - night * kNightEmissiveDim);
       } else if (partType > kPartMastMin && partType < kPartMastMax && !isStandbyHero) {
-         float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(wy / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
+         float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(localY / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
          mirrorCol += kMastBeaconColor * topTip * kMastBeaconGain * satPower;
       }
 
@@ -1757,12 +1822,50 @@ fragment float4 buildingFragment(
          roughness = kViaductSpineRoughness;
          surfaceAO *= (Ngeo.y < kViaductUndersideNormalY) ? kViaductUndersideAo : kViaductTopAo;
       }
+   } else if (partType > kPartFoundationMin) {
+      // Battered weathered coastal granite / board-formed concrete marine seawall foundation & dry plinth terrace (zero glass windows)
+      float2 stoneNoiseUv = (isWall > kHalfScale ? float2(in.uv.x, localY) : wp.xz) * 0.14f + bldId * 0.07f;
+      float stoneGrainA = noiseTex.sample(wrapSamp, stoneNoiseUv).r;
+      float stoneGrainB = noiseTex.sample(wrapSamp, stoneNoiseUv * 2.85f + float2(0.37f, 0.61f)).g;
+      float stoneVar = stoneGrainA * 0.65f + stoneGrainB * 0.35f;
+
+      if (isWall > kHalfScale) {
+         float rowIdx = floor(localY / kFoundationCourseHeight);
+         float2 ashlarGrid = float2((in.uv.x + rowIdx * (kFoundationBlockWidth * 0.5f)) / kFoundationBlockWidth, localY / kFoundationCourseHeight);
+         float2 ashlarF = fract(ashlarGrid);
+         float2 ashlarFw = max(fwidth(ashlarGrid), kGridMinFwidth);
+         float jointFade = 1.0f - smoothstep(0.24f, 0.62f, max(ashlarFw.x, ashlarFw.y));
+         float jx = smoothstep(0.018f, 0.042f + ashlarFw.x, min(ashlarF.x, 1.0f - ashlarF.x));
+         float jy = smoothstep(0.024f, 0.056f + ashlarFw.y, min(ashlarF.y, 1.0f - ashlarF.y));
+         float blockMask = mix(1.0f, jx * jy, jointFade);
+         float blockTone = 0.86f + 0.28f * hash12(floor(ashlarGrid) + float2(bldId, 3.1f));
+
+         float3 graniteCol = mix(kFoundationStoneDark, kFoundationStoneLight, stoneVar) * blockTone;
+         float tidalBelt = smoothstep(kWaterLevelY + 2.8f, kWaterLevelY + 0.2f, wy) * smoothstep(0.28f, 0.78f, stoneGrainA);
+         graniteCol = mix(graniteCol, kFoundationTidalTint, tidalBelt * 0.52f);
+         albedo = graniteCol * mix(0.58f, 1.0f, blockMask);
+         metallic = kFoundationMetallic;
+         roughness = mix(kFoundationRoughMin, kFoundationRoughMax, stoneVar);
+         surfaceAO *= mix(0.68f, 1.0f, blockMask);
+         N = safeNormalize(Ngeo + B * ((jy - 0.5f) * 0.05f * jointFade) + T * ((stoneGrainB - 0.5f) * 0.04f), Ngeo);
+      } else {
+         float2 deckGrid = wp.xz / kFoundationDeckGrid;
+         float2 deckF = fract(deckGrid);
+         float2 deckFw = max(fwidth(deckGrid), kGridMinFwidth);
+         float deckFade = 1.0f - smoothstep(0.22f, 0.58f, max(deckFw.x, deckFw.y));
+         float seam = smoothstep(0.015f, 0.038f + deckFw.x, min(deckF.x, 1.0f - deckF.x))
+            * smoothstep(0.015f, 0.038f + deckFw.y, min(deckF.y, 1.0f - deckF.y));
+         albedo = kFoundationDeckAlbedo * (0.88f + 0.24f * stoneVar) * mix(0.70f, 1.0f, mix(1.0f, seam, deckFade));
+         metallic = kFoundationMetallic;
+         roughness = mix(0.56f, 0.76f, stoneVar);
+         surfaceAO *= mix(0.80f, 1.0f, mix(1.0f, seam, deckFade));
+      }
    } else if (partType > kPartNetworkMin) {
-      // Photorealistic architectural annexes: Telecom Radomes (6), Memory Glass Annex (7), SSD Vault Annex (8), HDD Rotunda (9)
-      shadeHardwareWing(partType, in.uv, pEval, wy, bldIdU, telA, telB, telC, isStandbyHero, time, u, albedo, metallic, roughness, surfaceAO, emissive, glassMask, glassInterior);
+      // Photorealistic 3D interior-mapped architectural annexes: Telecom Radomes (6), Memory Glass Annex (7), SSD Vault Annex (8), HDD Rotunda (9)
+      shadeHardwareWing(partType, in.uv, pEval, localY, bldIdU, role, towerH, heroLoad, heroHot, telA, telB, telC, isStandbyHero, false, I, T, B, Ngeo, time, spike, u, N, albedo, metallic, roughness, surfaceAO, emissive, glassMask, glassInterior);
    } else if (partType > kPartLouverMin) {
       // Dark matte anodized steel architectural mechanical louvers & chiller penthouses
-      float louverFreq = wy * kLouverHeightFreq;
+      float louverFreq = localY * kLouverHeightFreq;
       float louverFw = fwidth(louverFreq);
       float louverFade = 1.0f - smoothstep(kLouverFadeStart, kLouverFadeEnd, louverFw);
       float louverWave = sin(louverFreq * kTwoPi) * louverFade;
@@ -1779,7 +1882,7 @@ fragment float4 buildingFragment(
       roughness = kOfflineLatticeRoughness;
    } else if (partType > kPartPilasterMin || isWall < kHalfScale) {
       // Architectural corner pilasters, setback ledges, rooftop concrete & mechanical trim
-      float2 toneUv = (isWall > kHalfScale ? float2(in.uv.x, wy) : wp.xz) * kStructuralNoiseTexScale + bldId * kStructuralNoiseTexScale;
+      float2 toneUv = (isWall > kHalfScale ? float2(in.uv.x, localY) : wp.xz) * kStructuralNoiseTexScale + bldId * kStructuralNoiseTexScale;
       float lowTone = kStructuralToneBase + kStructuralToneAmp * noiseTex.sample(wrapSamp, toneUv).b;
       if (isWall < kHalfScale) {
          albedo = kRoofConcreteAlbedo * lowTone;
@@ -1794,10 +1897,10 @@ fragment float4 buildingFragment(
          roughness = isStoneFrame ? kStoneRoughness : kMetalFrameRoughness;
       }
    } else {
-      // Curtain-wall facade with fwidth-antialiased mullions, per-pane oil-canning normals, mechanical floors, smoked glass, and 3D interior mapping
+      // Curtain-wall facade anchored to building-local height (localY) so windows move 1:1 with rising/sinking structures
       float floorH = (role > kRoleBackgroundThreshold) ? kHeroFloorHeight : mix(kBgFloorHeightMin, kBgFloorHeightMax, archetype);
       float bayW = (role > kRoleBackgroundThreshold) ? kHeroBayWidth : mix(kBgBayWidthMin, kBgBayWidthMax, hashInt(2, 0, bldIdU, kSaltBayWidth));
-      float2 grid = float2(in.uv.x / bayW, wy / floorH);
+      float2 grid = float2(in.uv.x / bayW, localY / floorH);
       float2 cell = floor(grid);
       float2 f = fract(grid);
 
@@ -1806,14 +1909,14 @@ fragment float4 buildingFragment(
       float mullionVis = 1.0f - smoothstep(kMullionFadeStart, kMullionFadeEnd, maxFw);
       float detailFade = 1.0f - smoothstep(kDetailFadeStart, kDetailFadeEnd, maxFw);
 
-      bool isMechFloor = (wy >= kLobbyMaxHeight)
+      bool isMechFloor = (localY >= kLobbyMaxHeight)
          && (towerH > kMechFloorMinTowerH)
          && (((int(cell.y) + int(bldIdU % 5u)) % kMechFloorPeriod) == kMechFloorOffset);
 
       float mullionW = (archetype < kArchetypeSleekMax)
          ? kMullionWidthSleek
          : ((archetype < kArchetypeClassicMax) ? kMullionWidthClassic : kMullionWidthModern);
-      float spandrelBot = (wy < kLobbyMaxHeight)
+      float spandrelBot = (localY < kLobbyMaxHeight)
          ? kSpandrelBotLobby
          : ((archetype < kArchetypeSleekMax) ? kSpandrelBotSleek : kSpandrelBotStandard);
       float spandrelTop = (archetype < kArchetypeSleekMax) ? kSpandrelTopSleek : kSpandrelTopStandard;
@@ -1824,8 +1927,8 @@ fragment float4 buildingFragment(
          * smoothstep(1.0f - mullionW + aaX, 1.0f - mullionW - aaX, f.x);
       float gy = smoothstep(spandrelBot - aaY, spandrelBot + aaY, f.y)
          * smoothstep(spandrelTop + aaY, spandrelTop - aaY, f.y);
-      float heightBounds = smoothstep(kFacadeBaseFadeLow, kFacadeBaseFadeHigh, wy)
-         * smoothstep(towerH - kFacadeTopFadeOuter, towerH - kFacadeTopFadeInner, wy);
+      float heightBounds = smoothstep(kFacadeBaseFadeLow, kFacadeBaseFadeHigh, localY)
+         * smoothstep(towerH - kFacadeTopFadeOuter, towerH - kFacadeTopFadeInner, localY);
 
       float avgGlassFrac = (1.0f - kDoubleScale * mullionW) * (spandrelTop - spandrelBot);
       glassMask = isMechFloor ? 0.0f : (mix(avgGlassFrac, gx * gy, mullionVis) * heightBounds);
@@ -1858,7 +1961,7 @@ fragment float4 buildingFragment(
          kFacadeRoughMax
       );
       if (isMechFloor) {
-         float louverWave = sin(wy * kLouverHeightFreq * kTwoPi) * mullionVis;
+         float louverWave = sin(localY * kLouverHeightFreq * kTwoPi) * mullionVis;
          surfaceAO *= (kLouverAoBase + kLouverAoSpan * clamp(louverWave * kHalfScale + kHalfScale, 0.0f, 1.0f));
          N = safeNormalize(Ngeo + B * (louverWave * kLouverNormalPerturb), Ngeo);
       }
@@ -1867,7 +1970,7 @@ fragment float4 buildingFragment(
          int2 roomCell = int2(int(floor(cell.x * kHalfScale)), int(cell.y));
          float2 uvRoom = float2(fract(grid.x * kHalfScale), uvPane.y);
          glassInterior = evalInteriorRoom(
-            uvRoom, uvPane, roomCell, bldIdU, role, wy, towerH, heroLoad, heroHot, telA, isStandbyHero, isMechFloor, satPower, satDecay,
+            uvRoom, uvPane, roomCell, bldIdU, role, localY, towerH, heroLoad, heroHot, telA, isStandbyHero, isMechFloor, satPower, satDecay,
             I, T, B, Ngeo, detailFade, time, spike, u
          );
       }
@@ -1875,7 +1978,7 @@ fragment float4 buildingFragment(
 
    // Stage 2/3 organic weathering, salt-frosted matte glass, bronze-rust oxidation, and upper-bay erosion on decaying satellite pavilions
    if (satIdx >= 0 && satDecay > 0.005f) {
-      float weatherPatch = noiseTex.sample(wrapSamp, float2((wp.x + wp.z) * 0.09f, wy * 0.09f + bldId * 0.17f)).r;
+      float weatherPatch = noiseTex.sample(wrapSamp, float2(in.uv.x * 0.09f, localY * 0.09f + bldId * 0.17f)).r;
       float rustMask = satDecay * smoothstep(0.24f, 0.78f, weatherPatch) * (1.0f - glassMask * 0.72f);
       albedo = mix(albedo, kSatOxideRustColor, rustMask * 0.85f);
       albedo = mix(albedo, kSatWeatheredGlassAlbedo, satDecay * glassMask * 0.60f);
@@ -1883,7 +1986,7 @@ fragment float4 buildingFragment(
       roughness = mix(roughness, kSatWeatheredRoughness, satDecay * (0.62f + 0.32f * glassMask));
       surfaceAO *= (1.0f - satDecay * 0.24f * weatherPatch);
 
-      float hNormSat = clamp(wy / max(towerH, 1.0f), 0.0f, 1.0f);
+      float hNormSat = clamp(localY / max(towerH, 1.0f), 0.0f, 1.0f);
       if (satDecay > kSatErodeDecayStart && hNormSat > kSatErodeHeightMin && glassMask > kGlassMaskEpsilon) {
          float erodeMask = smoothstep(kSatErodeDecayStart, 0.92f, satDecay) * smoothstep(kSatErodeHeightMin, 0.94f, hNormSat) * smoothstep(0.42f, 0.76f, weatherPatch);
          glassInterior *= (1.0f - erodeMask * 0.85f);
@@ -1902,10 +2005,10 @@ fragment float4 buildingFragment(
          float coveSoft = kCoveSoftBase + kCoveSoftSpan * pow(max(dot(Ngeo, V), kEpsilon), kCoveSoftExp);
          float coveScale = satIdx >= 0 ? satPower : 1.0f;
          if (role < kRolePrimaryHost && heroHot < kHotActiveThreshold) {
-            float pulse = kCovePrimaryPulseBase + kCovePrimaryPulseAmp * sin(time * kCovePrimaryPulseSpeed - wy * kCovePrimaryPulseYFreq);
+            float pulse = kCovePrimaryPulseBase + kCovePrimaryPulseAmp * sin(time * kCovePrimaryPulseSpeed - localY * kCovePrimaryPulseYFreq);
             emissive += mix(u.primaryAndPadding.xyz, kCovePrimaryHighlight, kCovePrimaryMix) * kCovePrimaryGain * pulse * coveSoft * coveScale;
          } else if (role < kRoleBottleneckPeer || heroHot > kHotActiveThreshold) {
-            float pulse = kCoveBottleneckPulseBase + kCoveBottleneckPulseAmp * sin(time * kCoveBottleneckPulseSpeed - wy * kCoveBottleneckPulseYFreq) + spike * kCoveBottleneckSpikeBoost;
+            float pulse = kCoveBottleneckPulseBase + kCoveBottleneckPulseAmp * sin(time * kCoveBottleneckPulseSpeed - localY * kCoveBottleneckPulseYFreq) + spike * kCoveBottleneckSpikeBoost;
             emissive += mix(u.crimsonAndPadding.xyz, kCoveBottleneckAccent, kCoveBottleneckMix) * kCoveBottleneckGain * pulse * coveSoft * coveScale;
          } else if (role < kRoleSecondaryPeer) {
             emissive += u.secondaryAndPadding.xyz * kCoveSecondaryGain * coveSoft * coveScale;
@@ -1919,7 +2022,7 @@ fragment float4 buildingFragment(
       metallic = kMastMetallic;
       roughness = kMastRoughness;
       if (!isStandbyHero) {
-         float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(wy / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
+         float topTip = smoothstep(kMastTipSmoothStart, 1.0f, clamp(localY / (towerH + kMastTipExtraHeight), 0.0f, 1.0f));
          float beaconPulse = kHalfScale + kHalfScale * sin(time * kMastBeaconPulseSpeed + bldId * kMastBeaconPhaseMul);
          emissive += kMastBeaconColor * topTip * kMastBeaconGain * beaconPulse * (satIdx >= 0 ? satPower : 1.0f);
       }
@@ -1927,20 +2030,22 @@ fragment float4 buildingFragment(
 
    // Subtle architectural crown parapet grazing up-light on active fleet citadels
    if (!isViaduct && !isStandbyHero && satIdx < 0 && role > kRoleBackgroundThreshold && isWall > kHalfScale && partType <= kPartPilasterMin) {
-      float crownBand = smoothstep(towerH - 2.4f, towerH - 0.35f, wy) * smoothstep(towerH + 0.2f, towerH - 0.15f, wy);
+      float crownBand = smoothstep(towerH - 2.4f, towerH - 0.35f, localY) * smoothstep(towerH + 0.2f, towerH - 0.15f, localY);
       emissive += float3(0.45f, 0.54f, 0.66f) * crownBand * 0.08f * (0.45f + 0.55f * heroLoad);
    }
 
    float canyonAO = mix(kCanyonAoMin, 1.0f, smoothstep(0.0f, kCanyonAoHeight, wy));
    float totalAO = surfaceAO * canyonAO;
 
-   // Ocean directional wave-impact splash zone using monotonic wave/surf clocks (boosted by satellite emergence surge wake)
+   // Dramatic breaking-wave run-up, dark wet granite sheen, localized frothy waterline collar, and wispy sea-spray mist (zero solid white blocks or spikes)
    float waveClock = u.oceanClocks.x;
    float surfClock = u.oceanClocks.y;
    float fogClock = u.oceanClocks.z;
    float splashFoam = 0.0f;
-   float surgeExtra = satSurge * kSatSurgeSplashExtra;
-   if (!isViaduct && wy < kWaterLevelY + kSplashBaseRise + kSplashLoadRise + kSplashWetMargin + surgeExtra) {
+   float surgeExtra = satSurge * (kSatSurgeSplashExtra * 0.45f);
+   bool canSplash = !isViaduct && !(partType > kPartMastMin && partType < kPartMastMax);
+   float maxSplashHeight = kWaterLevelY + kSplashBaseRise + kSplashLoadRise + kSplashWetMargin + surgeExtra + 2.2f;
+   if (canSplash && wy < maxSplashHeight) {
       float2 wallNormXZ = normalize(Ngeo.xz + float2(kEpsilon, 0.0f));
       float2 swellDir0 = normalize(kSplashWave0Dir);
       float2 swellDir1 = normalize(kSplashWave1Dir);
@@ -1948,17 +2053,39 @@ fragment float4 buildingFragment(
       float swellPhase0 = kHalfScale + kHalfScale * sin(dot(swellDir0, wp.xz) * kSplashWave0K - kSplashWave0PhaseSpeed * waveClock);
       float swellPhase1 = kHalfScale + kHalfScale * sin(dot(swellDir1, wp.xz) * kSplashWave1K - kSplashWave1PhaseSpeed * waveClock);
       float waveMod = swellPhase0 * 0.62f + swellPhase1 * 0.38f;
-      float splashNoise = noiseTex.sample(
+
+      float sprayBillowA = noiseTex.sample(
          wrapSamp,
-         float2((wp.x + wp.z) * kSplashNoiseUvScale, wy * kSplashNoiseUvScale - surfClock * kSplashNoiseRiseSpeed)
+         float2((wp.x + wp.z) * 0.14f + surfClock * 0.06f, wy * 0.22f - surfClock * kSplashNoiseRiseSpeed)
+      ).r;
+      float sprayBillowB = noiseTex.sample(
+         wrapSamp,
+         float2((wp.x - wp.z) * kSplashNoiseUvScale - surfClock * 0.09f, wy * 0.48f - surfClock * 0.34f)
+      ).g;
+      float fineDroplet = noiseTex.sample(
+         wrapSamp,
+         float2((wp.x + wp.z) * 0.72f + surfClock * 0.11f, wy * 0.88f - surfClock * 0.40f)
       ).a;
-      float surgeCrest = kWaterLevelY + (kSplashBaseRise + fleetLoad * kSplashLoadRise) * windward * (0.30f + 0.70f * waveMod) * (0.65f + 0.55f * splashNoise) + surgeExtra * (0.55f + 0.45f * splashNoise);
-      float wetZone = smoothstep(surgeCrest + kSplashWetMargin, surgeCrest - 0.35f, wy);
+      float organicSpray = sprayBillowA * 0.50f + sprayBillowB * 0.34f + fineDroplet * 0.16f;
+
+      float waveLine = kWaterLevelY + (kSplashBaseRise + fleetLoad * kSplashLoadRise) * windward * (0.28f + 0.72f * waveMod) + surgeExtra * 0.65f;
+      float wetZone = smoothstep(waveLine + kSplashWetMargin, waveLine - 0.10f, wy);
       albedo *= mix(1.0f, kSplashWetAlbedoScale, wetZone);
-      roughness = mix(roughness, kSplashWetRoughness, wetZone);
-      float foamMask = smoothstep(surgeCrest + 0.55f, surgeCrest - 0.75f, wy)
-         * smoothstep(0.38f, 0.80f, splashNoise + (kWaterLevelY + 0.75f - wy) * 0.24f);
-      splashFoam = clamp(foamMask * (windward * (0.32f + 0.68f * fleetLoad) + satSurge * 0.85f), 0.0f, 1.0f);
+      roughness = mix(roughness, kSplashWetRoughness, wetZone * (partType > kPartFoundationMin ? 0.88f : 0.72f));
+
+      float distFromCrest = wy - waveLine;
+      float crestBelt = exp(-pow(distFromCrest / (0.48f + 0.38f * fleetLoad + 0.35f * satSurge), 2.0f));
+      float foamLace = smoothstep(0.38f, 0.82f, organicSpray);
+      float lipFoam = crestBelt * foamLace * (0.42f + 0.46f * windward * (0.35f + 0.65f * fleetLoad) + satSurge * 0.55f);
+
+      float aboveCrest = max(distFromCrest, 0.0f);
+      float sprayReach = 1.35f + fleetLoad * 2.25f * windward + surgeExtra * 0.95f;
+      float plumeProfile = smoothstep(-0.25f, 0.20f, distFromCrest) * exp(-aboveCrest / max(sprayReach * 0.55f, 0.45f));
+      float billowMask = smoothstep(0.46f, 0.84f, sprayBillowA * 0.62f + sprayBillowB * 0.38f) * (0.50f + 0.50f * fineDroplet);
+      float sprayMist = plumeProfile * billowMask * (0.22f + 0.36f * windward * (0.30f + 0.70f * fleetLoad) + satSurge * 0.40f);
+
+      float wallMask = 0.28f + 0.72f * isWall;
+      splashFoam = clamp((lipFoam + sprayMist) * wallMask * 0.82f, 0.0f, 1.0f);
    }
 
    float3 dielectricF0 = mix(kDielectricF0, kGlassDielectricF0, glassMask);
@@ -1984,23 +2111,24 @@ fragment float4 buildingFragment(
       col += evalPbrDirect(N, V, float3(0.0f, -1.0f, 0.0f), kBounceLightColor * bounceAtten, albedo, metallic, roughness, F0);
    }
 
-   // Physically restrained hero spire point-light spill (suppressed to zero on pitch-black no-telemetry standby towers)
+   // Dynamic fleet spire point-light spill anchored to actual placed towers (zero phantom lights on 1-node clusters)
    float heroSpillMask = isStandbyHero ? 0.0f : 1.0f;
    float spillScale = (isViaduct ? kViaductSpillScale : kBuildingSpillScale) * heroSpillMask;
 
-   float3 dPrimaryHost = kPrimaryHostLightPos - pEval;
-   float attPrimaryHost = 1.0f / (1.0f + dot(dPrimaryHost, dPrimaryHost) * kPrimaryHostLightFalloff);
+   float primaryIntensity = clamp(u.accentLightPrimary.w, 0.0f, 1.0f);
+   float3 dPrimaryHost = u.accentLightPrimary.xyz - pEval;
+   float attPrimaryHost = primaryIntensity > 0.005f ? (1.0f / (1.0f + dot(dPrimaryHost, dPrimaryHost) * kPrimaryHostLightFalloff)) : 0.0f;
    if (attPrimaryHost > kDirectLightMinAtten && heroSpillMask > kHalfScale) {
       col += evalPbrDirect(
          N, V, safeNormalize(dPrimaryHost, float3(0.0f, 1.0f, 0.0f)),
-         u.primaryAndPadding.xyz * (kPrimaryHostLightGain * attPrimaryHost * spillScale),
+         u.primaryAndPadding.xyz * (kPrimaryHostLightGain * attPrimaryHost * primaryIntensity * spillScale),
          albedo, metallic, roughness, F0
       );
    }
 
-   float3 dBottleneckPeer = kBottleneckPeerLightPos - pEval;
-   float attBottleneckPeer = 1.0f / (1.0f + dot(dBottleneckPeer, dBottleneckPeer) * kBottleneckPeerLightFalloff);
-   float bottleneckIntensity = max(kBottleneckPeerMinIntensity, u.heroLoads0.y * kBottleneckPeerLoadWeight + u.heroLoads1.z * kBottleneckPeerHotWeight);
+   float bottleneckIntensity = clamp(u.accentLightAlert.w, 0.0f, 1.0f);
+   float3 dBottleneckPeer = u.accentLightAlert.xyz - pEval;
+   float attBottleneckPeer = bottleneckIntensity > 0.005f ? (1.0f / (1.0f + dot(dBottleneckPeer, dBottleneckPeer) * kBottleneckPeerLightFalloff)) : 0.0f;
    if (attBottleneckPeer > kDirectLightMinAtten && heroSpillMask > kHalfScale) {
       float bottleneckPulse = (1.0f + kBottleneckPeerLightPulseAmp * sin(time * kBottleneckPeerLightPulseSpeed) + spike * kBottleneckPeerLightSpikeBoost) * bottleneckIntensity;
       col += evalPbrDirect(
@@ -2010,9 +2138,9 @@ fragment float4 buildingFragment(
       );
    }
 
-   float3 dSecondaryPeer = kSecondaryPeerLightPos - pEval;
-   float attSecondaryPeer = 1.0f / (1.0f + dot(dSecondaryPeer, dSecondaryPeer) * kSecondaryPeerLightFalloff);
-   float secondaryIntensity = max(kSecondaryPeerMinIntensity, u.heroLoads0.z * kSecondaryPeerLoadWeight);
+   float secondaryIntensity = clamp(u.accentLightSecondary.w, 0.0f, 1.0f);
+   float3 dSecondaryPeer = u.accentLightSecondary.xyz - pEval;
+   float attSecondaryPeer = secondaryIntensity > 0.005f ? (1.0f / (1.0f + dot(dSecondaryPeer, dSecondaryPeer) * kSecondaryPeerLightFalloff)) : 0.0f;
    if (attSecondaryPeer > kDirectLightMinAtten && heroSpillMask > kHalfScale) {
       col += evalPbrDirect(
          N, V, safeNormalize(dSecondaryPeer, float3(0.0f, 1.0f, 0.0f)),
@@ -2032,7 +2160,7 @@ fragment float4 buildingFragment(
    // Add luminous whitewater surf spray splashing up the submerged building base
    if (splashFoam > 0.005f) {
       float3 localSplashLight = kSplashFoamColor * (0.45f + 0.40f * fleetLoad)
-         + u.primaryAndPadding.xyz * (0.28f * attPrimaryHost)
+         + u.primaryAndPadding.xyz * (0.28f * attPrimaryHost * primaryIntensity)
          + u.crimsonAndPadding.xyz * (0.38f * attBottleneckPeer * bottleneckIntensity)
          + u.secondaryAndPadding.xyz * (0.26f * attSecondaryPeer * secondaryIntensity);
       col = mix(col, localSplashLight * kSplashFoamGain, splashFoam * (1.0f - night * kNightInteriorDim));
@@ -2058,9 +2186,15 @@ fragment float4 buildingFragment(
 
    float3 fogCol = mix(u.fogColorAndPadding.xyz * kFogBaseBoost, u.skyHorizonAndPadding.xyz * kFogBaseBoost, kFogHorizonLiftMix);
    fogCol = mix(fogCol, kGroundMistScatterTint, groundFog * kGroundMistScatterMix);
-   fogCol += u.crimsonAndPadding.xyz * kFogBottleneckGain * exp(-length(wp.xz - kBottleneckPeerLightPos.xz) * kFogBottleneckDecay) * bottleneckIntensity * (1.0f + spike * kFogBottleneckSpikeBoost);
-   fogCol += u.primaryAndPadding.xyz * kFogPrimaryGain * exp(-length(wp.xz) * kFogPrimaryDecay);
-   fogCol += u.secondaryAndPadding.xyz * kFogSecondaryGain * exp(-length(wp.xz - kSecondaryPeerLightPos.xz) * kFogSecondaryDecay) * secondaryIntensity;
+   if (bottleneckIntensity > 0.005f) {
+      fogCol += u.crimsonAndPadding.xyz * kFogBottleneckGain * exp(-length(wp.xz - u.accentLightAlert.xz) * kFogBottleneckDecay) * bottleneckIntensity * (1.0f + spike * kFogBottleneckSpikeBoost);
+   }
+   if (primaryIntensity > 0.005f) {
+      fogCol += u.primaryAndPadding.xyz * kFogPrimaryGain * exp(-length(wp.xz - u.accentLightPrimary.xz) * kFogPrimaryDecay) * primaryIntensity;
+   }
+   if (secondaryIntensity > 0.005f) {
+      fogCol += u.secondaryAndPadding.xyz * kFogSecondaryGain * exp(-length(wp.xz - u.accentLightSecondary.xz) * kFogSecondaryDecay) * secondaryIntensity;
+   }
    fogCol *= (1.0f - night * kNightFogDim);
 
    col = mix(col, fogCol, fogAmt);
@@ -2070,28 +2204,28 @@ fragment float4 buildingFragment(
 // ---------------------------------------------------------------------------
 // 3. LOAD-REACTIVE 6-WAVE GERSTNER OCEAN, CRASHING BUILDING SURF & GROUND FOG
 // ---------------------------------------------------------------------------
-constant int kMaxBuildingFootprints = 32;
+constant int kMaxBuildingFootprints = 64;
 constant float kOceanGravity = 9.81f;
 constant float kOceanMinLoadPow = 0.001f;
 constant float kOceanLoadAmpExp = 1.50f;
-constant float kOceanAmpScaleCalm = 0.12f;
-constant float kOceanAmpScaleStorm = 1.75f;
-constant float kOceanSteepScaleCalm = 0.14f;
-constant float kOceanSteepScaleStorm = 0.80f;
+constant float kOceanAmpScaleCalm = 0.52f;
+constant float kOceanAmpScaleStorm = 2.05f;
+constant float kOceanSteepScaleCalm = 0.48f;
+constant float kOceanSteepScaleStorm = 0.94f;
 constant float kOceanHorizonFadeStart = 300.0f;
 constant float kOceanHorizonFadeEnd = 560.0f;
 constant float kFootprintMinExtent = 0.25f;
 constant float kLargeSdfDistance = 999.0f;
-constant float kWallSurgeDecay = 0.36f;
-constant float kWallSurgeAmpCalm = 0.28f;
-constant float kWallSurgeAmpStorm = 2.35f;
-constant float kWallSurgeBaseFactor = 0.24f;
+constant float kWallSurgeDecay = 0.34f;
+constant float kWallSurgeAmpCalm = 0.78f;
+constant float kWallSurgeAmpStorm = 2.95f;
+constant float kWallSurgeBaseFactor = 0.28f;
 constant float kWallSurgeImpactGain = 0.96f;
 constant float kReflectRingFreq = 1.75f;
 constant float kReflectRingCarrierSpeed = 3.10f;
-constant float kReflectRingDecay = 0.14f;
-constant float kReflectRingAmpCalm = 0.08f;
-constant float kReflectRingAmpStorm = 0.48f;
+constant float kReflectRingDecay = 0.13f;
+constant float kReflectRingAmpCalm = 0.18f;
+constant float kReflectRingAmpStorm = 0.62f;
 
 constant float4 kWave0 = float4( 0.80f, -0.60f, 62.0f, 0.72f);
 constant float4 kWave1 = float4( 0.52f, -0.85f, 38.0f, 0.48f);
@@ -2106,111 +2240,90 @@ constant float kWave3Steep = 0.18f;
 constant float kWave4Steep = 0.15f;
 constant float kWave5Steep = 0.12f;
 
-constant float kCapUvScale1 = 0.038f;
-constant float kCapUvScale2 = 0.086f;
-constant float kCapUvScale3 = 0.190f;
-constant float kCapUvScale4 = 0.375f;
-constant float2 kCapWind1 = float2( 0.022f, -0.015f);
-constant float2 kCapWind2 = float2(-0.017f, -0.026f);
-constant float2 kCapWind3 = float2( 0.030f,  0.019f);
-constant float2 kCapWind4 = float2(-0.024f,  0.034f);
-constant float kCapSampleEps = 0.009f;
-constant float kCapStrengthCalm = 0.24f;
-constant float kCapStrengthStorm = 0.68f;
-constant float kCapDistDecay = 0.0056f;
-constant float kCapOctave1Weight = 0.44f;
-constant float kCapOctave2Weight = 0.28f;
-constant float kCapOctave3Weight = 0.18f;
-constant float kCapOctave4Weight = 0.10f;
+constant float kCapStrengthCalm = 0.46f;
+constant float kCapStrengthStorm = 0.88f;
+constant float kCapDistDecay = 0.0024f;
 
-constant float kReflDistortCalm = 0.024f;
-constant float kReflDistortStorm = 0.072f;
-constant float kReflDistortDistDecay = 0.0036f;
-constant float kReflBlurCalm = 0.0028f;
-constant float kReflBlurStorm = 0.0082f;
-constant float kReflVertStretch = 2.35f;
-constant float kReflWeightCenter = 0.32f;
-constant float kReflWeightTap = 0.17f;
-constant float kReflMaxClamp = 1.75f;
-constant float kWaterF0 = 0.022f;
+constant float kReflDistortCalm = 0.032f;
+constant float kReflDistortStorm = 0.082f;
+constant float kReflDistortDistDecay = 0.0028f;
+constant float kReflBlurCalm = 0.0044f;
+constant float kReflBlurStorm = 0.0105f;
+constant float kReflVertStretch = 2.75f;
+constant float kReflMaxClamp = 1.65f;
+constant float kWaterF0 = 0.024f;
 constant float kWaterFresnelExp = 5.0f;
-constant float kReflGainCalm = 1.15f;
-constant float kReflGainStorm = 0.94f;
-constant float kReflDistDecay = 0.0018f;
-constant float3 kDeepWaterTint = float3(0.004f, 0.009f, 0.017f);
-constant float3 kSssCrestTint = float3(0.010f, 0.038f, 0.052f);
-constant float kSssHeightBias = 0.20f;
-constant float kSssHeightScale = 0.42f;
-constant float kSssHeightExp = 1.85f;
-constant float kSssBaseGain = 0.06f;
-constant float kSssLoadGain = 0.28f;
-constant float kWaterGgxRoughCalm = 0.044f;
-constant float kWaterGgxRoughStorm = 0.128f;
-constant float kWaterGgxDistRoughGain = 0.11f;
-constant float kWaterGgxDistRoughDecay = 0.0045f;
-constant float kWaterGgxMoonGain = 0.34f;
-constant float3 kMoonSpecColor = float3(0.62f, 0.74f, 0.90f);
-constant float3 kSkyReflZenithTint = float3(0.008f, 0.014f, 0.025f);
-constant float kSkyReflHorizonBoost = 0.92f;
+constant float kReflGainCalm = 1.05f;
+constant float kReflGainStorm = 0.88f;
+constant float kReflDistDecay = 0.0016f;
+constant float3 kDeepWaterTint = float3(0.002f, 0.006f, 0.014f);
+constant float3 kSssCrestTint = float3(0.012f, 0.044f, 0.062f);
+constant float kSssHeightBias = 0.22f;
+constant float kSssHeightScale = 0.46f;
+constant float kSssHeightExp = 1.75f;
+constant float kSssBaseGain = 0.08f;
+constant float kSssLoadGain = 0.30f;
+constant float kWaterGgxRoughCalm = 0.040f;
+constant float kWaterGgxRoughStorm = 0.115f;
+constant float kWaterGgxDistRoughGain = 0.095f;
+constant float kWaterGgxDistRoughDecay = 0.0040f;
+constant float kWaterGgxMoonGain = 0.54f;
+constant float3 kMoonSpecColor = float3(0.68f, 0.79f, 0.94f);
+constant float3 kSkyReflZenithTint = float3(0.006f, 0.012f, 0.022f);
+constant float kSkyReflHorizonBoost = 0.95f;
 
-constant float kSurfFoamScale1 = 0.095f;
-constant float kSurfFoamScale2 = 0.235f;
-constant float kSurfFoamScale3 = 0.510f;
-constant float2 kSurfFoamDrift1 = float2( 0.034f, -0.024f);
-constant float2 kSurfFoamDrift2 = float2(-0.022f,  0.030f);
-constant float2 kSurfFoamDrift3 = float2( 0.046f,  0.016f);
-constant float kSurfInnerWidthCalm = 0.55f;
-constant float kSurfInnerWidthStorm = 1.65f;
-constant float kSurfApronWidthCalm = 2.00f;
-constant float kSurfApronWidthStorm = 6.80f;
-constant float kSurfRingFreq = 1.75f;
-constant float kSurfRingCarrierSpeed = 3.05f;
-constant float kSurfLacyMin = 0.48f;
-constant float kSurfLacyMax = 0.88f;
-constant float kSurfTightBoost = 0.38f;
-constant float kSurfApronGainCalm = 0.12f;
-constant float kSurfApronGainStorm = 0.50f;
-constant float kWhitecapLoadStart = 0.42f;
-constant float kWhitecapLoadFull = 0.98f;
-constant float kWhitecapCrestMin = 0.50f;
-constant float kWhitecapCrestMax = 0.88f;
+constant float kSurfFoamScale1 = 0.135f;
+constant float kSurfFoamScale2 = 0.340f;
+constant float kSurfFoamScale3 = 0.780f;
+constant float2 kSurfFoamDrift1 = float2( 0.036f, -0.026f);
+constant float2 kSurfFoamDrift2 = float2(-0.028f,  0.034f);
+constant float2 kSurfFoamDrift3 = float2( 0.052f,  0.020f);
+constant float kSurfApronWidthCalm = 4.20f;
+constant float kSurfApronWidthStorm = 9.80f;
+constant float kSurfRingFreq = 1.65f;
+constant float kSurfRingCarrierSpeed = 2.85f;
+constant float kSurfLacyMin = 0.38f;
+constant float kSurfLacyMax = 0.82f;
+constant float kSurfTightBoost = 0.74f;
+constant float kSurfApronGainCalm = 0.40f;
+constant float kSurfApronGainStorm = 0.76f;
+constant float kWhitecapLoadStart = 0.30f;
+constant float kWhitecapLoadFull = 0.96f;
+constant float kWhitecapCrestMin = 0.54f;
+constant float kWhitecapCrestMax = 0.90f;
 constant float kWhitecapHeightScale = 0.24f;
-constant float kWhitecapMaxGain = 0.34f;
-constant float3 kFoamBaseColor = float3(0.32f, 0.37f, 0.44f);
-constant float kFoamAmbientLit = 0.30f;
-constant float kFoamLoadLit = 0.22f;
+constant float kWhitecapMaxGain = 0.28f;
+constant float3 kFoamBaseColor = float3(0.54f, 0.62f, 0.70f);
+constant float kFoamAmbientLit = 0.38f;
+constant float kFoamLoadLit = 0.24f;
 constant float kFoamNightDim = 0.24f;
 
-constant float2 kFloorBottleneckXZ = float2(-66.0f, -18.0f);
-constant float2 kFloorSecondaryXZ = float2(64.0f, -16.0f);
-constant float kBottleneckPoolDecay = 0.042f;
-constant float kBottleneckPoolBase = 0.012f;
-constant float kBottleneckPoolSpike = 0.014f;
-constant float kPrimaryPoolDecay = 0.046f;
-constant float kPrimaryPoolGain = 0.014f;
-constant float kSecondaryPoolDecay = 0.048f;
-constant float kSecondaryPoolGain = 0.012f;
+constant float kBottleneckPoolDecay = 0.044f;
+constant float kBottleneckPoolBase = 0.010f;
+constant float kBottleneckPoolSpike = 0.012f;
+constant float kPrimaryPoolDecay = 0.048f;
+constant float kPrimaryPoolGain = 0.012f;
+constant float kSecondaryPoolDecay = 0.050f;
+constant float kSecondaryPoolGain = 0.010f;
 
 constant float kSeaFogNoiseScaleA = 0.0072f;
 constant float kSeaFogNoiseScaleB = 0.0155f;
 constant float kSeaFogWindCarrier = 0.0082f;
 constant float kSeaFogWeightA = 0.62f;
 constant float kSeaFogWeightB = 0.38f;
-constant float kSeaFogBaseVeil = 0.03f;
-constant float kSeaFogPatchAmp = 0.20f;
-constant float kSeaFogNearWallBoost = 0.18f;
-constant float kSeaFogNearWallRange = 18.0f;
-constant float kSeaFogDistFadeRate = 0.012f;
-constant float kSeaFogFoamPunch = 0.45f;
-constant float kSeaFogCrestPunch = 0.35f;
-constant float3 kSeaMistTint = float3(0.024f, 0.034f, 0.050f);
-constant float kSeaMistTintMix = 0.50f;
-constant float kFloorFogDensity = 0.0038f;
-constant float kFloorFogExp = 1.48f;
-constant float kFloorFogRadiusStart = 140.0f;
-constant float kFloorFogRadiusEnd = 420.0f;
+constant float kSeaFogBaseVeil = 0.06f;
+constant float kSeaFogPatchAmp = 0.26f;
+constant float kSeaFogNearWallBoost = 0.38f;
+constant float kSeaFogNearWallRange = 24.0f;
+constant float kSeaFogFoamPunch = 0.55f;
+constant float kSeaFogCrestPunch = 0.36f;
+constant float3 kSeaMistTint = float3(0.058f, 0.080f, 0.112f);
+constant float kSeaMistTintMix = 0.56f;
+constant float kFloorFogDensity = 0.0036f;
+constant float kFloorFogExp = 1.54f;
+constant float kFloorFogRadiusStart = 240.0f;
+constant float kFloorFogRadiusEnd = 780.0f;
 constant float kFloorFogHorizonBoost = 1.38f;
-constant float kFloorFogBaseMix = 0.36f;
 constant float kFloorNightFogDim = 0.28f;
 constant float kFloorHdrMaxClamp = 1.85f;
 
@@ -2305,19 +2418,62 @@ inline void accumulateGerstnerWave(
 }
 
 /**
- * Samples one animated capillary ripple layer from the pre-baked noise texture and returns finite-difference XZ slope.
- * - noiseTex: pre-baked tileable RGBA8 noise texture.
- * - wrapSamp: bilinear repeat sampler.
- * - uv:       base scaled world XZ UV.
- * - offset:   time-scrolled wind offset.
- * - Returns:  2D capillary surface slope.
+ * Evaluates exact analytical 8-wave ocean chop & capillary ripple XZ slope with distance anti-aliasing (zero 8-bit quantization).
+ * - xz:        world XZ coordinate.
+ * - surfClock: monotonic ocean surf phase.
+ * - dist:      distance from camera to ocean fragment.
+ * - Returns:   crisp analytical 2D water normal perturbation slope.
  */
-inline float2 sampleCapillarySlope(texture2d<float> noiseTex, sampler wrapSamp, float2 uv, float2 offset) {
-   float2 p = uv + offset;
-   float hC = noiseTex.sample(wrapSamp, p).a;
-   float hR = noiseTex.sample(wrapSamp, p + float2(kCapSampleEps, 0.0f)).a;
-   float hU = noiseTex.sample(wrapSamp, p + float2(0.0f, kCapSampleEps)).a;
-   return float2(hC - hR, hC - hU);
+inline float2 evalAnalyticalOceanSlope(float2 xz, float surfClock, float dist) {
+   float2 slope = float2(0.0f);
+   const float2 dirs[8] = {
+      float2( 0.84f, -0.54f),
+      float2( 0.52f, -0.85f),
+      float2( 0.96f,  0.28f),
+      float2(-0.34f, -0.94f),
+      float2( 0.72f,  0.69f),
+      float2(-0.82f, -0.57f),
+      float2( 0.21f, -0.98f),
+      float2(-0.62f,  0.78f)
+   };
+   const float freqs[8]  = { 0.78f, 1.24f, 1.92f, 2.85f, 4.15f, 5.90f, 8.40f, 11.80f };
+   const float speeds[8] = { 1.45f, 1.88f, 2.35f, 2.90f, 3.55f, 4.25f, 5.10f, 6.05f };
+   const float amps[8]   = { 0.175f, 0.140f, 0.110f, 0.084f, 0.062f, 0.044f, 0.030f, 0.020f };
+
+   for (int i = 0; i < 8; i++) {
+      float k = freqs[i];
+      float nyquistAtten = exp(-dist * k * 0.0022f);
+      float phase = dot(dirs[i], xz) * k - speeds[i] * surfClock + float(i) * 1.37f;
+      float s = sin(phase);
+      float c = cos(phase);
+      float dWave = c * (1.0f + 0.26f * s);
+      slope += dirs[i] * (dWave * amps[i] * nyquistAtten);
+   }
+   return slope;
+}
+
+/**
+ * Samples the half-resolution planar skyscraper reflection with an anisotropic 9-tap liquid-ripple Gaussian kernel.
+ */
+inline float3 sampleWaterReflection(
+   texture2d<float> reflTex,
+   sampler linearSampler,
+   float2 screenUv,
+   float2 distort,
+   float blurH,
+   float blurV
+) {
+   float2 uv0 = screenUv + distort;
+   float3 sum = reflTex.sample(linearSampler, clamp(uv0, kUvClampMin, kUvClampMax)).rgb * 0.22f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( 0.0f,  blurV * 0.65f), kUvClampMin, kUvClampMax)).rgb * 0.14f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( 0.0f, -blurV * 0.65f), kUvClampMin, kUvClampMax)).rgb * 0.14f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( blurH,  blurV * 0.45f), kUvClampMin, kUvClampMax)).rgb * 0.09f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2(-blurH,  blurV * 0.45f), kUvClampMin, kUvClampMax)).rgb * 0.09f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( blurH, -blurV * 0.45f), kUvClampMin, kUvClampMax)).rgb * 0.09f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2(-blurH, -blurV * 0.45f), kUvClampMin, kUvClampMax)).rgb * 0.09f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( 0.0f,  blurV * 1.45f), kUvClampMin, kUvClampMax)).rgb * 0.07f;
+   sum += reflTex.sample(linearSampler, clamp(uv0 + float2( 0.0f, -blurV * 1.45f), kUvClampMin, kUvClampMax)).rgb * 0.07f;
+   return sum;
 }
 
 /**
@@ -2458,26 +2614,18 @@ fragment float4 floorFragment(
       }
    }
 
-   float2 s1 = sampleCapillarySlope(noiseTex, wrapSampler, xz * kCapUvScale1, surfClock * kCapWind1);
-   float2 s2 = sampleCapillarySlope(noiseTex, wrapSampler, xz * kCapUvScale2, surfClock * kCapWind2);
-   float2 s3 = sampleCapillarySlope(noiseTex, wrapSampler, xz * kCapUvScale3, surfClock * kCapWind3);
-   float2 s4 = sampleCapillarySlope(noiseTex, wrapSampler, xz * kCapUvScale4, surfClock * kCapWind4);
-   float2 capSlope = s1 * kCapOctave1Weight + s2 * kCapOctave2Weight + s3 * kCapOctave3Weight + s4 * kCapOctave4Weight;
+   float2 capSlope = evalAnalyticalOceanSlope(xz, surfClock, dist);
    float capAmp = mix(kCapStrengthCalm, kCapStrengthStorm, load) * exp(-dist * kCapDistDecay);
    float3 floorN = safeNormalize(in.waveNorm + float3(capSlope.x * capAmp, 0.0f, capSlope.y * capAmp), float3(0.0f, 1.0f, 0.0f));
    float NdotV = max(dot(floorN, V), kMinNdotV);
 
    float2 ndc = in.clipPos.xy / max(abs(in.clipPos.w), kEpsilon);
    float2 screenUv = float2(ndc.x * kHalfScale + kHalfScale, kHalfScale - ndc.y * kHalfScale);
-   float2 distort = float2(floorN.x * 1.15f, floorN.z * 1.75f) * mix(kReflDistortCalm, kReflDistortStorm, load) * exp(-dist * kReflDistortDistDecay);
-   float blurOff = mix(kReflBlurCalm, kReflBlurStorm, load);
-   float vertOff = blurOff * kReflVertStretch;
+   float2 distort = float2(floorN.x * 1.10f, floorN.z * 1.65f) * mix(kReflDistortCalm, kReflDistortStorm, load) * exp(-dist * kReflDistortDistDecay);
+   float blurH = mix(kReflBlurCalm, kReflBlurStorm, load);
+   float blurV = blurH * kReflVertStretch;
 
-   float3 refl = reflTex.sample(linearSampler, clamp(screenUv + distort, kUvClampMin, kUvClampMax)).rgb * kReflWeightCenter
-      + reflTex.sample(linearSampler, clamp(screenUv + distort + float2(blurOff, vertOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightTap
-      + reflTex.sample(linearSampler, clamp(screenUv + distort + float2(-blurOff, vertOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightTap
-      + reflTex.sample(linearSampler, clamp(screenUv + distort + float2(blurOff, -vertOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightTap
-      + reflTex.sample(linearSampler, clamp(screenUv + distort + float2(-blurOff, -vertOff), kUvClampMin, kUvClampMax)).rgb * kReflWeightTap;
+   float3 refl = sampleWaterReflection(reflTex, linearSampler, screenUv, distort, blurH, blurV);
    refl = sanitizeHdr(refl, kReflMaxClamp);
 
    float3 R = reflect(-V, floorN);
@@ -2488,54 +2636,74 @@ fragment float4 floorFragment(
    float3 moonDir = normalize(kKeyMoonDir);
    float backlit = 0.30f + 0.70f * pow(clamp(dot(-V, moonDir), 0.0f, 1.0f), 2.0f);
    float sssMask = pow(clamp((waveY + kSssHeightBias) * kSssHeightScale, 0.0f, 1.0f), kSssHeightExp) * (kSssBaseGain + kSssLoadGain * load) * backlit;
-   float3 waterBody = mix(kDeepWaterTint, u.floorBaseAndPadding.xyz * 0.45f, 0.25f) + kSssCrestTint * sssMask;
-   float3 envRefl = max(refl, skyRefl * 0.36f);
-   float3 col = mix(waterBody, envRefl, clamp(fresnel * 1.18f + 0.04f, 0.0f, 1.0f) * reflAtten);
+   float3 waterBody = mix(kDeepWaterTint, u.floorBaseAndPadding.xyz * 0.35f, 0.20f) + kSssCrestTint * sssMask;
+   float3 envRefl = max(refl, skyRefl * 0.42f);
+   float3 col = mix(waterBody, envRefl, clamp(fresnel * 1.24f + 0.03f, 0.0f, 1.0f) * reflAtten);
 
    float3 moonH = safeNormalize(V + moonDir, float3(0.0f, 1.0f, 0.0f));
    float NdotH = max(dot(floorN, moonH), 0.0f);
-   float waterRough = clamp(mix(kWaterGgxRoughCalm, kWaterGgxRoughStorm, load) + (1.0f - exp(-dist * kWaterGgxDistRoughDecay)) * kWaterGgxDistRoughGain, kWaterGgxRoughCalm, 0.26f);
+   float waterRough = clamp(mix(kWaterGgxRoughCalm, kWaterGgxRoughStorm, load) + (1.0f - exp(-dist * kWaterGgxDistRoughDecay)) * kWaterGgxDistRoughGain, kWaterGgxRoughCalm, 0.24f);
    float a = waterRough * waterRough;
    float a2 = a * a;
    float ggxDenom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
    float ggxD = a2 / max(kPi * ggxDenom * ggxDenom, kEpsilon);
-   float moonGlint = min(ggxD * fresnel * kWaterGgxMoonGain, 1.45f);
+   float wideRough = min(waterRough * 2.8f, 0.46f);
+   float wa = wideRough * wideRough;
+   float wa2 = wa * wa;
+   float wideDenom = (NdotH * NdotH) * (wa2 - 1.0f) + 1.0f;
+   float wideD = wa2 / max(kPi * wideDenom * wideDenom, kEpsilon);
+   float moonGlint = min((ggxD * kWaterGgxMoonGain + wideD * 0.28f) * (0.18f + 0.82f * fresnel), 1.60f);
    col += kMoonSpecColor * moonGlint;
 
-   float bottleneckPool = exp(-length(xz - kFloorBottleneckXZ) * kBottleneckPoolDecay) * (kBottleneckPoolBase + spike * kBottleneckPoolSpike);
-   float primaryPool = exp(-length(xz) * kPrimaryPoolDecay) * kPrimaryPoolGain;
-   float secondaryPool = exp(-length(xz - kFloorSecondaryXZ) * kSecondaryPoolDecay) * kSecondaryPoolGain;
+   // Liquid moonlight reflection path shimmering across ocean ripples directly beneath the Internet Moon
+   if (u.fogColorAndPadding.w > 0.5f) {
+      float3 internetMoonDir = safeNormalize(kInternetMoonWorldPos - in.worldPos, float3(-0.17f, 0.16f, -0.97f));
+      float3 internetMoonH = safeNormalize(V + internetMoonDir, float3(0.0f, 1.0f, 0.0f));
+      float iNdotH = max(dot(floorN, internetMoonH), 0.0f);
+      float iGgxDenom = (iNdotH * iNdotH) * (a2 - 1.0f) + 1.0f;
+      float iGgxD = a2 / max(kPi * iGgxDenom * iGgxDenom, kEpsilon);
+      float iWideDenom = (iNdotH * iNdotH) * (wa2 - 1.0f) + 1.0f;
+      float iWideD = wa2 / max(kPi * iWideDenom * iWideDenom, kEpsilon);
+      float internetMoonGlint = min((iGgxD * 0.42f + iWideD * 0.24f) * (0.22f + 0.78f * fresnel), 1.35f);
+      col += kMoonSpecColor * internetMoonGlint;
+   }
+
+   float alertW = clamp(u.accentLightAlert.w, 0.0f, 1.0f);
+   float primaryW = clamp(u.accentLightPrimary.w, 0.0f, 1.0f);
+   float secondaryW = clamp(u.accentLightSecondary.w, 0.0f, 1.0f);
+   float bottleneckPool = alertW > 0.005f ? (exp(-length(xz - u.accentLightAlert.xz) * kBottleneckPoolDecay) * (kBottleneckPoolBase + spike * kBottleneckPoolSpike) * alertW) : 0.0f;
+   float primaryPool = primaryW > 0.005f ? (exp(-length(xz - u.accentLightPrimary.xz) * kPrimaryPoolDecay) * kPrimaryPoolGain * primaryW) : 0.0f;
+   float secondaryPool = secondaryW > 0.005f ? (exp(-length(xz - u.accentLightSecondary.xz) * kSecondaryPoolDecay) * kSecondaryPoolGain * secondaryW) : 0.0f;
    float wavePoolShimmer = 0.55f + 0.55f * clamp(floorN.y * 0.5f + 0.5f, 0.0f, 1.0f) + 0.35f * sssMask;
    col += (u.crimsonAndPadding.xyz * bottleneckPool + u.brightAndPadding.xyz * primaryPool + u.secondaryAndPadding.xyz * secondaryPool) * wavePoolShimmer;
 
-   float loadCurve = pow(max(load, kOceanMinLoadPow), 1.35f);
+   float loadCurve = pow(max(load, kOceanMinLoadPow), 1.25f);
    float foamN1 = noiseTex.sample(wrapSampler, xz * kSurfFoamScale1 + surfClock * kSurfFoamDrift1).r;
    float foamN2 = noiseTex.sample(wrapSampler, xz * kSurfFoamScale2 + surfClock * kSurfFoamDrift2).g;
    float foamN3 = noiseTex.sample(wrapSampler, xz * kSurfFoamScale3 + surfClock * kSurfFoamDrift3).a;
-   float foamCell = foamN1 * 0.42f + foamN2 * 0.36f + foamN3 * 0.22f;
-   float lacyBreakup = smoothstep(0.40f, 0.78f, foamN2 * 0.52f + foamN3 * 0.48f) * (0.45f + 0.55f * foamN3);
+   float foamCell = foamN1 * 0.40f + foamN2 * 0.36f + foamN3 * 0.24f;
+   float lacyBreakup = smoothstep(0.32f, 0.74f, foamN2 * 0.50f + foamN3 * 0.50f) * (0.40f + 0.60f * foamN3);
 
    float dPos = max(dBuild, 0.0f);
-   float impactBoost = 0.30f + 0.85f * wallImpact;
-   float innerWidth = mix(kSurfInnerWidthCalm, kSurfInnerWidthStorm, loadCurve) * (0.72f + 0.48f * wallImpact);
-   float apronWidth = mix(kSurfApronWidthCalm, kSurfApronWidthStorm, loadCurve) * (0.68f + 0.52f * wallImpact);
-   float surfWave = kHalfScale + kHalfScale * sin(dPos * kSurfRingFreq - surfClock * kSurfRingCarrierSpeed + foamN1 * 4.2f);
-   float tightCollar = (1.0f - smoothstep(0.0f, innerWidth, dPos))
-      * smoothstep(0.32f, 0.76f, foamCell * 0.82f + surfWave * 0.28f)
-      * (0.35f + 0.65f * lacyBreakup) * kSurfTightBoost * (0.42f + 0.58f * loadCurve) * impactBoost;
+   float impactBoost = 0.45f + 0.70f * wallImpact;
+   float apronWidth = mix(kSurfApronWidthCalm, kSurfApronWidthStorm, loadCurve) * (0.72f + 0.48f * wallImpact);
+   float surfWave = kHalfScale + kHalfScale * sin(dPos * kSurfRingFreq - surfClock * kSurfRingCarrierSpeed + foamN1 * 4.4f);
+   float contactMeniscus = exp(-dPos * (2.6f - 0.9f * loadCurve)) * smoothstep(0.18f, 0.66f, foamCell + 0.26f + surfWave * 0.18f) * kSurfTightBoost * (0.65f + 0.35f * loadCurve);
    float surgingApron = (1.0f - smoothstep(0.0f, apronWidth, dPos))
-      * smoothstep(kSurfLacyMin, kSurfLacyMax, foamCell + surfWave * 0.34f - dPos / max(apronWidth, 1.0f) * 0.56f)
+      * smoothstep(kSurfLacyMin, kSurfLacyMax, foamCell + surfWave * 0.36f - dPos / max(apronWidth, 1.0f) * 0.52f)
       * lacyBreakup * mix(kSurfApronGainCalm, kSurfApronGainStorm, loadCurve) * impactBoost;
-   float buildingSurf = clamp(tightCollar + surgingApron, 0.0f, 1.0f);
+   float buildingSurf = clamp(contactMeniscus + surgingApron, 0.0f, 1.0f);
 
    float stormFactor = smoothstep(kWhitecapLoadStart, kWhitecapLoadFull, load);
-   float foamDistAtten = exp(-dist * 0.0048f);
-   float openWhitecap = smoothstep(kWhitecapCrestMin, kWhitecapCrestMax, crestSteep + waveY * kWhitecapHeightScale + (foamCell - 0.58f) * 0.58f)
-      * lacyBreakup * stormFactor * kWhitecapMaxGain * foamDistAtten;
-   float totalFoam = clamp(buildingSurf * (0.45f + 0.55f * foamDistAtten) + openWhitecap, 0.0f, 1.0f);
+   float foamDistAtten = exp(-dist * 0.0046f);
+   float softCrestFoam = smoothstep(0.38f, 0.80f, foamN1 * 0.55f + foamN2 * 0.45f);
+   float openWhitecap = smoothstep(kWhitecapCrestMin, kWhitecapCrestMax, crestSteep + waveY * kWhitecapHeightScale + (foamCell - 0.56f) * 0.48f)
+      * softCrestFoam * stormFactor * kWhitecapMaxGain * foamDistAtten;
+   float totalFoam = clamp(buildingSurf * (0.58f + 0.42f * foamDistAtten) + openWhitecap, 0.0f, 1.0f);
 
    if (totalFoam > 0.005f) {
       float3 foamCol = kFoamBaseColor * (kFoamAmbientLit + kFoamLoadLit * load)
+         + refl * 0.24f
          + u.crimsonAndPadding.xyz * (bottleneckPool * 1.15f)
          + u.primaryAndPadding.xyz * (primaryPool * 1.10f)
          + u.secondaryAndPadding.xyz * (secondaryPool * 1.05f);
@@ -2547,19 +2715,19 @@ fragment float4 floorFragment(
    float fogB = noiseTex.sample(wrapSampler, xz * kSeaFogNoiseScaleB - float2(fogClock * kSeaFogWindCarrier * 0.72f, fogClock * kSeaFogWindCarrier * 0.85f)).g;
    float fogPatch = fogA * kSeaFogWeightA + fogB * kSeaFogWeightB;
    float wallMistBoost = (1.0f - smoothstep(0.0f, kSeaFogNearWallRange, dPos)) * kSeaFogNearWallBoost;
-   float nearClearFactor = 1.0f - exp(-dist * kSeaFogDistFadeRate);
-   float seaVeil = clamp((kSeaFogBaseVeil + fogPatch * kSeaFogPatchAmp + wallMistBoost) * (0.28f + 0.72f * nearClearFactor), 0.0f, 1.0f);
+   float nearClearFactor = 0.22f + 0.78f * smoothstep(26.0f, 210.0f, dist);
+   float seaVeil = clamp((kSeaFogBaseVeil + fogPatch * kSeaFogPatchAmp + wallMistBoost) * nearClearFactor, 0.0f, 1.0f);
    seaVeil *= (1.0f - totalFoam * kSeaFogFoamPunch) * (1.0f - clamp(waveY * 0.35f, 0.0f, 1.0f) * kSeaFogCrestPunch);
 
    float distFog = clamp(1.0f - exp(-pow(max(dist * kFloorFogDensity, kEpsilon), kFloorFogExp)), 0.0f, 1.0f);
    float radialFog = smoothstep(kFloorFogRadiusStart, kFloorFogRadiusEnd, length(xz));
-   float horizonBlend = max(radialFog, smoothstep(0.55f, 0.98f, distFog));
+   float horizonBlend = clamp(max(radialFog, smoothstep(0.45f, 0.96f, distFog)), 0.0f, 1.0f);
    float fogAmt = clamp(max(max(distFog, radialFog), seaVeil), 0.0f, 1.0f);
 
-   float3 nearMistCol = mix(u.fogColorAndPadding.xyz * 1.12f, kSeaMistTint, kSeaMistTintMix);
+   float3 nearMistCol = mix(u.fogColorAndPadding.xyz * 1.08f, kSeaMistTint, kSeaMistTintMix);
    float3 skyHorizonExact = u.skyHorizonAndPadding.xyz * kFloorFogHorizonBoost;
    float3 baseFog = mix(nearMistCol, skyHorizonExact, horizonBlend);
-   baseFog += (u.crimsonAndPadding.xyz * bottleneckPool * 0.25f + u.primaryAndPadding.xyz * primaryPool * 0.22f + u.secondaryAndPadding.xyz * secondaryPool * 0.20f) * (1.0f - horizonBlend);
+   baseFog += (u.crimsonAndPadding.xyz * bottleneckPool * 0.22f + u.primaryAndPadding.xyz * primaryPool * 0.20f + u.secondaryAndPadding.xyz * secondaryPool * 0.18f) * (1.0f - horizonBlend);
    baseFog *= (1.0f - night * kFloorNightFogDim);
    col = mix(col, baseFog, fogAmt);
 
@@ -2571,9 +2739,9 @@ fragment float4 floorFragment(
 // ---------------------------------------------------------------------------
 constant float kHwyCongRouteLo = 0.38f;
 constant float kHwyCongRouteHi = 0.94f;
-constant float kHwyDistFadeDecay = 0.0034f;
-constant float kHwyTermFadeIn = 0.24f;
-constant float kHwyTermFadeOut = 0.76f;
+constant float kHwyDistFadeDecay = 0.0012f;
+constant float kHwyTermFadeIn = 0.09f;
+constant float kHwyTermFadeOut = 0.91f;
 constant float kHwySoftEdgeInner = 0.04f;
 constant float kHwyVeilSharpness = 1.65f;
 constant float kHwyCoreSharpness = 3.2f;
@@ -2611,14 +2779,14 @@ constant float kHwyVeilBase = 0.14f;
 constant float kHwyVeilOrganicAmp = 0.86f;
 constant float kHwyCoreBase = 0.18f;
 constant float kHwyCoreOrganicAmp = 0.82f;
-constant float kHwyConduitAlphaGain = 0.16f;
-constant float kHwyRibbonAlphaGain = 0.12f;
+constant float kHwyConduitAlphaGain = 0.25f;
+constant float kHwyRibbonAlphaGain = 0.14f;
 constant float kHwyAlphaDiscardMin = 0.002f;
-constant float kHwyConduitColorGain = 0.24f;
-constant float kHwyRibbonColorGain = 0.17f;
+constant float kHwyConduitColorGain = 0.40f;
+constant float kHwyRibbonColorGain = 0.20f;
 constant float kHwySpikeBoost = 0.14f;
 constant float kHwyNightDim = 0.22f;
-constant float kHwyHdrMax = 0.45f;
+constant float kHwyHdrMax = 0.68f;
 
 /**
  * Rasterizer output for gossamer optical energy connection ribbons.
@@ -2959,10 +3127,10 @@ constant float kMistWispLo = 0.20f;
 constant float kMistWispHi = 0.84f;
 constant float kMistWispWeightA = 0.62f;
 constant float kMistWispWeightB = 0.38f;
-constant float kMistDensityBase = 0.24f;
-constant float kMistDensityLoadGain = 0.10f;
+constant float kMistDensityBase = 0.34f;
+constant float kMistDensityLoadGain = 0.14f;
 constant float kMistFogBaseMix = 0.52f;
-constant float3 kMistScatterHighlight = float3(0.034f, 0.048f, 0.070f);
+constant float3 kMistScatterHighlight = float3(0.075f, 0.102f, 0.140f);
 constant float kMistScatterMix = 0.44f;
 constant float kMistNightAtten = 0.30f;
 constant float kMistDensityDiscardMin = 0.003f;

@@ -78,6 +78,11 @@ public sealed record VigiliaSettings
    public bool ShowFpsCounter { get; init; }
 
    /// <summary>
+   /// Gets a value indicating whether the bright cloud-veiled Internet Moon and skyward optical uplink wisps are rendered.
+   /// </summary>
+   public bool ShowInternetMoon { get; init; } = true;
+
+   /// <summary>
    /// Gets a value indicating whether sensitive project and task details should be redacted.
    /// </summary>
    public bool RedactedMode { get; init; }

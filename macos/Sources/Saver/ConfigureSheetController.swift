@@ -8,7 +8,7 @@ public final class ConfigureSheetController: NSObject {
    /// Window geometry, typography, spacing, control indices, and palette constants for the Configure Sheet UI.
    private enum Layout {
       static let sheetWidth: CGFloat = 480.0
-      static let sheetHeight: CGFloat = 620.0
+      static let sheetHeight: CGFloat = 648.0
       static let padding: CGFloat = 20.0
       static let mainStackSpacing: CGFloat = 10.0
       static let swatchRowSpacing: CGFloat = 10.0
@@ -59,6 +59,7 @@ public final class ConfigureSheetController: NSObject {
    private let hudDensityPopup: NSPopUpButton
    private let calloutsCheckbox: NSButton
    private let fpsCounterCheckbox: NSButton
+   private let internetMoonCheckbox: NSButton
    private let redactedCheckbox: NSButton
    private let demoCheckbox: NSButton
    private let monitorPopup: NSPopUpButton
@@ -94,6 +95,7 @@ public final class ConfigureSheetController: NSObject {
       self.hudDensityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
       self.calloutsCheckbox = NSButton(checkboxWithTitle: "Show Building Callouts (depth-occluded 3D tower labels)", target: nil, action: nil)
       self.fpsCounterCheckbox = NSButton(checkboxWithTitle: "Show FPS / EDR Counter (per-display top-right readout)", target: nil, action: nil)
+      self.internetMoonCheckbox = NSButton(checkboxWithTitle: "Show Internet Moon & Uplinks (cloud-veiled moon & skyward wisps)", target: nil, action: nil)
       self.redactedCheckbox = NSButton(checkboxWithTitle: "Public / Redacted Mode (hide hostnames, projects & code)", target: nil, action: nil)
       self.demoCheckbox = NSButton(checkboxWithTitle: "Demo Mode Preview (animated synthetic fleet)", target: nil, action: nil)
       self.monitorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -127,6 +129,7 @@ public final class ConfigureSheetController: NSObject {
       }
       calloutsCheckbox.state = settings.showBuildingCallouts ? .on : .off
       fpsCounterCheckbox.state = settings.showFpsCounter ? .on : .off
+      internetMoonCheckbox.state = settings.showInternetMoon ? .on : .off
       redactedCheckbox.state = settings.redactedMode ? .on : .off
       demoCheckbox.state = settings.demoMode ? .on : .off
       monitorPopup.selectItem(
@@ -256,13 +259,15 @@ public final class ConfigureSheetController: NSObject {
       fpsRow.addArrangedSubview(fpsControl)
       stack.addArrangedSubview(fpsRow)
 
-      // 6. HUD, Public/Redacted & Demo Mode Checkboxes
+      // 6. HUD, Internet Moon, Public/Redacted & Demo Mode Checkboxes
       calloutsCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       fpsCounterCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
+      internetMoonCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       redactedCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       demoCheckbox.font = NSFont.systemFont(ofSize: Layout.checkboxFontSize, weight: .regular)
       stack.addArrangedSubview(calloutsCheckbox)
       stack.addArrangedSubview(fpsCounterCheckbox)
+      stack.addArrangedSubview(internetMoonCheckbox)
       stack.addArrangedSubview(redactedCheckbox)
       stack.addArrangedSubview(demoCheckbox)
 
@@ -362,6 +367,7 @@ public final class ConfigureSheetController: NSObject {
          hudDensity: resolvedDensity,
          showBuildingCallouts: calloutsCheckbox.state == .on,
          showFpsCounter: fpsCounterCheckbox.state == .on,
+         showInternetMoon: internetMoonCheckbox.state == .on,
          redactedMode: redactedCheckbox.state == .on,
          multiMonitorMode: monitorPopup.indexOfSelectedItem == Layout.roleAwarePopupIndex ? .roleAware : .mirror,
          daemonUrl: daemonURLField.stringValue,
