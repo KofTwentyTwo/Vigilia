@@ -1,6 +1,6 @@
 # Releasing Vigilia
 
-Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR.MINOR.PATCH`, with optional `-alpha.N` / `-beta.N` / `-rc.N` prerelease suffixes). All CI builds, tests, signing, and releases run natively on **Gitea Actions** (`git.kof22.com/KofTwentyTwo/Vigilia`) via KofTwentyTwo's self-hosted Windows (`kof-windows-amd64`) and macOS (`kof-macos-arm64`) runners. GitHub is maintained automatically as a read-only push mirror from Gitea.
+Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR.MINOR.PATCH`, with optional `-alpha.N` / `-beta.N` / `-rc.N` prerelease suffixes). All CI builds, tests, signing, and releases run natively on **Gitea Actions** (`git.kof22.com/KofTwentyTwo/Vigilia`) via KofTwentyTwo's self-hosted Windows (`kof-windows-amd64`) and Grogu runners (`kof-macos-arm64` for macOS branch builds and `kof-macos-arm64-release` for approved version tags). GitHub is maintained automatically as a read-only push mirror from Gitea.
 
 ## Cutting a Release
 
@@ -13,19 +13,22 @@ Vigilia follows strict [Semantic Versioning 2.0.0](https://semver.org/) (`vMAJOR
    ```powershell
    pwsh -NoProfile -File scripts/Verify-Version.ps1 -Tag vX.Y.Z
    ```
-4. Commit on `main`, create an annotated tag, and push to Gitea (`origin`):
+4. Before tagging, verify that Grogu's protected account has Rust, XcodeGen and PowerShell 7.4 or later. Confirm the release controller can admit both `macos` and `release-notes` for the approved workflow and tag. Windows assets can become public while the Mac job is queued.
+5. After the reviewed change merges, set `$approvedCommit` to the approved commit on `main`. Push only the signed tag to Gitea.
    ```powershell
-   git tag -a vX.Y.Z -m "Vigilia vX.Y.Z"
-   git push origin main vX.Y.Z
+   git tag -s vX.Y.Z -m "Vigilia vX.Y.Z" $approvedCommit
+   git push origin refs/tags/vX.Y.Z
    ```
 
 Gitea Actions (`.gitea/workflows/build.yaml`) automatically verifies SemVer tag alignment, runs Rust/Windows/macOS tests, builds native installers (`Vigilia-X.Y.Z-Windows-Setup.exe`, `Vigilia-X.Y.Z-macOS.pkg`, `Vigilia-X.Y.Z-macOS.dmg`), signs & notarizes when signing credentials are configured, computes SHA-256 checksums, and publishes the Gitea Release with extracted `CHANGELOG.md` notes.
+
+Grogu checks PowerShell before packaging a release. After both platforms upload their assets, the protected `release-notes` job verifies Grogu before checkout, checks all five expected files and updates the title, notes and prerelease flag.
 
 ---
 
 ## Code Signing Configuration (Gitea Actions)
 
-Both `scripts/package-windows.ps1` and `scripts/package-macos.sh` support automatic code signing and verification when the Gitea repository/organization variables and secrets below are configured. Set `REQUIRE_WINDOWS_SIGNING=true` / `REQUIRE_MACOS_SIGNING=true` once configured so unsigned builds fail loudly.
+Configure Windows signing through the repository or organization settings. For macOS, provide the variables below through Grogu’s protected release environment. The shared workflow does not forward repository signing variables to the packaging script.
 
 ### Windows — Azure Artifact Signing (`kof22signing`)
 
@@ -46,7 +49,7 @@ Uses KofTwentyTwo's existing Azure Artifact Signing account (`https://eus.codesi
 
 Signs `vigilia-daemon`, `Vigilia.saver`, `Vigilia Preview.app`, and `Vigilia-<version>-macOS.dmg` with **Developer ID Application** (Hardened Runtime + secure timestamp), signs `Vigilia-<version>-macOS.pkg` with **Developer ID Installer**, and notarizes + staples both via `xcrun notarytool` + `xcrun stapler`.
 
-> **Account status:** Paid Individual Apple Developer team **`UC9R3P8ZUU`** (`James Maes` / `james@kof22.com`). Generate a **Developer ID Application** and **Developer ID Installer** certificate in Apple Developer Portal under team `UC9R3P8ZUU`, export both with private keys as `.p12` (or install into `/Library/Keychains/System.keychain` on `Grogu` so the `_gitea_kof` runner can access them), and generate an App Store Connect API `.p8` key for `xcrun notarytool`.
+> **Account status:** Paid Individual Apple Developer team **`UC9R3P8ZUU`** (`James Maes` / `james@kof22.com`). Generate a **Developer ID Application** and **Developer ID Installer** certificate in Apple Developer Portal under team `UC9R3P8ZUU`, and configure them and the notarization credentials only in the protected release account on Grogu. Keep them out of the system keychain and ordinary builds. Leave the job queued until the controller admits the approved tag and workflow.
 
 | Kind | Name | Value |
 | --- | --- | --- |
@@ -54,5 +57,6 @@ Signs `vigilia-daemon`, `Vigilia.saver`, `Vigilia Preview.app`, and `Vigilia-<ve
 | Variable | `APPLE_INSTALLER_IDENTITY` | `Developer ID Installer: James Maes (UC9R3P8ZUU)` |
 | Variable | `APPLE_API_KEY_ID` | App Store Connect API Key ID (for `notarytool`) |
 | Variable | `APPLE_API_ISSUER_ID` | App Store Connect Issuer UUID |
-| Variable | `REQUIRE_MACOS_SIGNING` | `true` (enforces signing once certs + `.p8` key are installed) |
-| Secret / Keychain | `APPLE_API_KEY_PATH` / `APPLE_NOTARY_PROFILE` | App Store Connect `.p8` key path or stored `notarytool` profile accessible to `_gitea_kof` |
+| Variable | `REQUIRE_SIGNING` | Set to `true` to require both Developer ID identities. |
+| Variable | `REQUIRE_NOTARIZATION` | Set to `true` to require signing and a notarization profile or API key. |
+| Secret / Keychain | `APPLE_API_KEY_PATH` / `APPLE_NOTARY_PROFILE` | App Store Connect `.p8` key path or stored `notarytool` profile accessible only to the protected release account on Grogu |
