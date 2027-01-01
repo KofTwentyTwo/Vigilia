@@ -210,6 +210,13 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Option<TailscaleStatus> {
 /// Returns the ordered list of [`ResolvedPeerTarget`] descriptors ready for HTTP polling.
 #[must_use]
 pub fn resolve_fleet_peers(t3_links: &[T3PeerLink], manual_peers: &[ManualPeerConfig], ts: &TailscaleStatus) -> Vec<ResolvedPeerTarget> {
+   resolve_fleet_peers_with_dns(t3_links, manual_peers, ts, resolve_via_magic_dns)
+}
+
+/////////////////////////////////////////////////////////////////////////////////
+// Inject the lookup so peer tests never depend on the host DNS configuration. //
+/////////////////////////////////////////////////////////////////////////////////
+fn resolve_fleet_peers_with_dns(t3_links: &[T3PeerLink], manual_peers: &[ManualPeerConfig], ts: &TailscaleStatus, lookup: impl Fn(&str, u16) -> Option<String>) -> Vec<ResolvedPeerTarget> {
    let mut manual_by_slug: HashMap<String, &ManualPeerConfig> = HashMap::new();
    for peer in manual_peers {
       manual_by_slug.insert(normalize_label(&peer.label), peer);
@@ -248,7 +255,7 @@ pub fn resolve_fleet_peers(t3_links: &[T3PeerLink], manual_peers: &[ManualPeerCo
             t3_last_reached_at: link.last_reached_at.clone(),
          });
       } else {
-         let dns_ip = resolve_via_magic_dns(&slug, DEFAULT_PORT);
+         let dns_ip = lookup(&slug, DEFAULT_PORT);
          resolved.push(ResolvedPeerTarget {
             id: link.environment_id.clone(),
             label: link.label.clone(),
@@ -354,7 +361,11 @@ mod tests {
          bearer_token: None,
       }];
 
-      let peers = resolve_fleet_peers(&t3_links, &manual, &ts);
+      let peers = resolve_fleet_peers_with_dns(&t3_links, &manual, &ts, |slug, port| {
+         assert_eq!(slug, "darth");
+         assert_eq!(port, DEFAULT_PORT);
+         None
+      });
       assert_eq!(peers.len(), EXPECTED_RESOLVED_PEER_COUNT);
       assert_eq!(peers[0].host.as_deref(), Some("100.83.9.85"));
       assert_eq!(peers[0].os_hint, HostOs::Macos);

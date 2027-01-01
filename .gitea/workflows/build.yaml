@@ -1,5 +1,5 @@
 # Gitea CI & automated signed Release pipeline for Vigilia on KofTwentyTwo's self-hosted runners.
-# - Push to main: verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
+# - Branch push: verifies SemVer manifest alignment, runs Rust/Windows/macOS tests, and builds installers.
 # - SemVer tag push (vX.Y.Z or vX.Y.Z-prerelease): verifies tag alignment, builds & Authenticode-signs Windows
 #   via Azure Artifact Signing (kof22signing/releases, -RequireSigning), builds macOS .pkg/.dmg, attaches all
 #   installers + SHA-256 checksums, and updates the Gitea Release title and CHANGELOG notes.
@@ -7,10 +7,8 @@ name: build
 
 on:
   push:
-    branches: ['main']
+    branches: ['**']
     tags: ['v*']
-  pull_request:
-    branches: ['main']
 
 permissions:
   contents: write
@@ -124,7 +122,7 @@ jobs:
           Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
 
   macos:
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@88d92df64eb71c12b59c49a67d258c63440460c1
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@a7d49b4f60241f2672b7cd1fa02857f16adb8202
     with:
       artifacts: |
         dist/Vigilia-*-macOS.pkg
