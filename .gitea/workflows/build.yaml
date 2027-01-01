@@ -122,7 +122,7 @@ jobs:
           Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
 
   macos:
-    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@a7d49b4f60241f2672b7cd1fa02857f16adb8202
+    uses: self:KofTwentyTwo/ci-workflows/.gitea/workflows/macos.yaml@cf4cd9e78cb82b3b59ca3aab1d2d23693b1e8dec
     with:
       artifacts: |
         dist/Vigilia-*-macOS.pkg
@@ -139,6 +139,7 @@ jobs:
         fi
         rustup default stable
         if [[ "${GITHUB_REF_TYPE:-}" == "tag" || "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+          pwsh -NoProfile -NonInteractive -Command "if (\$PSVersionTable.PSVersion -lt [version]'7.4') { exit 1 }"
           export VIGILIA_VERSION="${GITHUB_REF_NAME#v}"
         fi
         bash scripts/package-macos.sh
@@ -147,12 +148,21 @@ jobs:
     name: Update Gitea Release Notes
     needs: [windows-release, macos]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
-    runs-on: kof-windows-amd64
+    runs-on: kof-macos-arm64-release
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - name: Require Grogu
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=$(/usr/sbin/scutil --get LocalHostName)
+          [[ $host == [Gg][Rr][Oo][Gg][Uu] ]] || { echo "::error::Apple jobs require Grogu"; exit 1; }
+
       - uses: builtin:checkout
+        with:
+          persist-credentials: false
       - name: Verify Release Assets & Patch Gitea Release Notes
         shell: pwsh
         env:
