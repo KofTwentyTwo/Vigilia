@@ -11,6 +11,15 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
    exit 1
 fi
 
+if [[ -n "${APPLE_SIGN_IDENTITY:-}" && "$APPLE_SIGN_IDENTITY" != "Developer ID Application: James Maes (UC9R3P8ZUU)" ]]; then
+   echo "Expected the Grogu Developer ID Application identity" >&2
+   exit 1
+fi
+if [[ -n "${APPLE_INSTALLER_IDENTITY:-}" && "$APPLE_INSTALLER_IDENTITY" != "Developer ID Installer: James Maes (UC9R3P8ZUU)" ]]; then
+   echo "Expected the Grogu Developer ID Installer identity" >&2
+   exit 1
+fi
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${VIGILIA_VERSION:-$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' "$REPO_ROOT/daemon/Cargo.toml")}"
 VERSION="${VERSION:-0.2.0}"
