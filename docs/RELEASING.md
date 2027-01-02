@@ -49,7 +49,7 @@ Uses KofTwentyTwo's existing Azure Artifact Signing account (`https://eus.codesi
 
 Signs `vigilia-daemon`, `Vigilia.saver`, `Vigilia Preview.app`, and `Vigilia-<version>-macOS.dmg` with **Developer ID Application** (Hardened Runtime + secure timestamp), signs `Vigilia-<version>-macOS.pkg` with **Developer ID Installer**, and notarizes + staples both via `xcrun notarytool` + `xcrun stapler`.
 
-> **Account status:** Paid Individual Apple Developer team **`UC9R3P8ZUU`** (`James Maes` / `james@kof22.com`). Generate a **Developer ID Application** and **Developer ID Installer** certificate in Apple Developer Portal under team `UC9R3P8ZUU`, and configure them and the notarization credentials only in the protected release account on Grogu. Keep them out of the system keychain and ordinary builds. Leave the job queued until the controller admits the approved tag and workflow.
+> **Account status:** Paid Individual Apple Developer team **`UC9R3P8ZUU`** (`James Maes` / `james@kof22.com`). Use the issued **Developer ID Application** and **Developer ID Installer** identities and the protected notarization credentials on Grogu. Keep them out of the system keychain and ordinary builds. Leave the job queued until the controller admits the approved tag and workflow.
 
 | Kind | Name | Value |
 | --- | --- | --- |
